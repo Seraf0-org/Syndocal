@@ -22345,7 +22345,8 @@ async function measureSceneMatrixPane(client) {
         label: (name?.textContent || '').trim(),
         cardHeight: cardRect.height,
         baseCellHeight: triggerRect?.height ?? 0,
-        columnWidth: columnRect?.width ?? 0,
+        // Per-track width (the card's own grid track).
+        columnWidth: cardRect.width + 6,
         primaryWidthCoverage: triggerRect && primaryRect && triggerRect.width > 0
           ? primaryRect.width / triggerRect.width
           : 0,
@@ -22460,9 +22461,15 @@ async function measureSceneMatrixPane(client) {
     const firstColumnHeaderRect = headers[0]?.getBoundingClientRect() ?? null;
     const scrollerStyle = scroller ? getComputedStyle(scroller) : null;
     const scrollerRect = scroller?.getBoundingClientRect() ?? null;
-    const columnWidths = columns.map((column) => column.getBoundingClientRect().width);
+    // A bank wraps into N fixed scene tracks (Daslight matrix layout); the
+    // density contract applies to each track, so normalize to one track.
+    const bankTrackCount = (column) => Math.max(1, Number(column.getAttribute('data-scene-matrix-tracks') ?? 1) || 1);
+    const columnWidths = columns.map((column) =>
+      (column.getBoundingClientRect().width - 3) / bankTrackCount(column) + 3);
+    const bankTrackCounts = columns.map(bankTrackCount);
     const columnHeights = columns.map((column) => column.getBoundingClientRect().height);
     const bankJumpWidths = bankJumpButtons.map((button) => button.getBoundingClientRect().width);
+    const bankJumpOverflow = bankJumpButtons.filter((button) => button.scrollWidth > button.clientWidth + 1).length;
     const fullyVisibleColumnIds = scrollerRect
       ? columns
           .filter((column) => {
@@ -22536,8 +22543,10 @@ async function measureSceneMatrixPane(client) {
         : 0,
       columns: columns.map((column) => column.getAttribute('data-scene-matrix-column')),
       columnWidths,
+      bankTrackCounts,
       columnHeights,
       bankJumpWidths,
+      bankJumpOverflow,
       fullyVisibleColumnIds,
       fullyVisibleColumnCount: fullyVisibleColumnIds.length,
       headerHues: headers.map((header) => header.getAttribute('data-scene-matrix-group-hue')),
@@ -23203,7 +23212,9 @@ async function exerciseSceneMatrixCueListBanksV2(client) {
     const banks = columns.map((column) => ({
       id: column.getAttribute('data-scene-matrix-column') ?? '',
       label: column.querySelector('.sceneMatrixColumnHeader strong')?.textContent?.trim() ?? '',
-      width: column.getBoundingClientRect().width,
+      // Per-track width: a bank wraps into data-scene-matrix-tracks tracks.
+      width: (column.getBoundingClientRect().width - 3)
+        / Math.max(1, Number(column.getAttribute('data-scene-matrix-tracks') ?? 1) || 1) + 3,
       height: column.getBoundingClientRect().height,
       cards: [...column.querySelectorAll('[data-scene-matrix-cue-id]')].map((card) => card.getAttribute('data-scene-matrix-cue-id') ?? ''),
       cardListIds: [...column.querySelectorAll('[data-scene-matrix-cue-id]')].map((card) => card.getAttribute('data-scene-matrix-cue-list-id') ?? ''),
@@ -26876,7 +26887,11 @@ async function runSceneMatrixPaneCheck(client, viewport) {
       && bankJump.visibleWidth > 2
       && JSON.stringify(bankJump.activeIds) === JSON.stringify([bankJump.targetId])
       && Math.abs(bankJump.resetScrollLeft) <= 1],
-    ["matrixBankColumnsAndJumpChipsUseExactFixedWidths", () => {
+    // 2026-12-01: jump chips used one exact fixed width, which clipped long
+    // bank names on both sides in native Daslight side-by-side QA. Chips now
+    // keep a uniform minimum and grow to show the whole name; bank columns keep
+    // an exact per-track width (a large bank wraps into more tracks).
+    ["matrixBankColumnsUseExactTrackWidthsAndJumpChipsShowFullNames", () => {
       const columnWidths = before.columnWidths ?? [];
       const jumpWidths = before.bankJumpWidths ?? [];
       const columnHeights = before.columnHeights ?? [];
@@ -26885,7 +26900,8 @@ async function runSceneMatrixPaneCheck(client, viewport) {
       return columnWidths.length === expectedColumns.length
         && jumpWidths.length === expectedColumns.length
         && exact(columnWidths)
-        && exact(jumpWidths)
+        && jumpWidths.every((width) => width >= 72)
+        && before.bankJumpOverflow === 0
         && exact(columnHeights);
     }],
     ["matrixDocumentAndAppScrollZero", () => before.documentAndAppScrollZero && after.documentAndAppScrollZero],

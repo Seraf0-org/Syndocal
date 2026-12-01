@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { groupIdentityCss, groupIdentityHue } from "../identityColor";
 import { handleHorizontalWheel } from "../horizontalWheel";
@@ -508,6 +508,59 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
   });
   const columns = () => stableColumns;
 
+  // Rows a bank track can hold before wrapping into the next track. Measured
+  // from the shared card scrollport height and the natural (unstretched) card
+  // height; null until first measurement keeps the single-track fallback.
+  const [matrixRows, setMatrixRows] = createSignal<number | null>(null);
+  const bankTracks = (cueCount: number) => {
+    const rows = matrixRows();
+    return rows === null ? 1 : Math.max(1, Math.ceil(cueCount / rows));
+  };
+  // Each track is an independent vertical stack, so an expanded card (live
+  // modifiers) only pushes the scenes below it in its own track instead of
+  // stretching a row shared by every track.
+  const bankTrackCues = (cues: CueSummary[]) => {
+    const rows = matrixRows();
+    if (rows === null || cues.length <= rows) return [cues];
+    const tracks: CueSummary[][] = [];
+    for (let start = 0; start < cues.length; start += rows) {
+      tracks.push(cues.slice(start, start + rows));
+    }
+    return tracks;
+  };
+  const measureMatrixRows = () => {
+    if (!scrollerElement) return;
+    const cardsElement = scrollerElement.querySelector<HTMLElement>("[data-scene-matrix-column-scroll]");
+    const cards = [...scrollerElement.querySelectorAll<HTMLElement>("[data-scene-matrix-cue-id]")];
+    if (!cardsElement || cards.length === 0) return;
+    const style = getComputedStyle(cardsElement);
+    const available = cardsElement.clientHeight
+      - (Number.parseFloat(style.paddingTop) || 0)
+      - (Number.parseFloat(style.paddingBottom) || 0);
+    const gap = Number.parseFloat(style.rowGap) || 0;
+    const cellHeight = Math.min(...cards.map((card) => card.offsetHeight).filter((height) => height > 0));
+    if (!Number.isFinite(cellHeight) || cellHeight <= 0 || available <= 0) return;
+    const rows = Math.max(1, Math.floor((available + gap) / (cellHeight + gap)));
+    if (rows !== matrixRows()) setMatrixRows(rows);
+  };
+  let measureFrame = 0;
+  const scheduleMeasureMatrixRows = () => {
+    if (measureFrame) return;
+    measureFrame = window.requestAnimationFrame(() => {
+      measureFrame = 0;
+      measureMatrixRows();
+      syncVisibleBank();
+    });
+  };
+  createEffect(() => {
+    // Re-measure when the set of rendered cards changes.
+    columns().reduce((total, column) => total + column.cues.length, 0);
+    scheduleMeasureMatrixRows();
+  });
+  onCleanup(() => {
+    if (measureFrame) window.cancelAnimationFrame(measureFrame);
+  });
+
   const syncVisibleBank = () => {
     if (!scrollerElement) return;
     const scrollerRect = scrollerElement.getBoundingClientRect();
@@ -579,7 +632,8 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
 
   onMount(() => {
     syncVisibleBank();
-    const resizeObserver = new ResizeObserver(syncVisibleBank);
+    scheduleMeasureMatrixRows();
+    const resizeObserver = new ResizeObserver(scheduleMeasureMatrixRows);
     if (scrollerElement) resizeObserver.observe(scrollerElement);
     const closeMenuOnOutsidePointer = (event: PointerEvent) => {
       const target = event.target;
@@ -1091,7 +1145,7 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
             </p>
           )}
         </Show>
-        <div class="sceneMatrixColumns">
+        <div class="sceneMatrixColumns" data-scene-matrix-rows={matrixRows() ?? undefined}>
           <For each={columns()}>
             {(column) => {
               // The data attribute keeps the deterministic hash hue for the
@@ -1107,8 +1161,10 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
                   style={{
                     "--group-identity": groupCss("fill"),
                     "--group-identity-text": groupCss("text"),
+                    "--scene-matrix-tracks": String(bankTracks(column.cues.length)),
                   }}
                   data-scene-matrix-column={column.id}
+                  data-scene-matrix-tracks={bankTracks(column.cues.length)}
                   data-scene-matrix-drop-target={
                     dropTargetColumnId() === column.id ? "true" : undefined
                   }
@@ -1185,7 +1241,10 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
                         </button>
                       </div>
                     }>
-                      <For each={column.cues}>
+                      <Index each={bankTrackCues(column.cues)}>
+                        {(trackCues) => (
+                      <div class="sceneMatrixTrack" data-scene-matrix-track>
+                      <For each={trackCues()}>
                         {(cue) => {
                           const flashMode = () => authoredCueLiveModifier(cue).flash;
                           const kind = () => sceneCueKind(cue);
@@ -1477,6 +1536,9 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
                           );
                         }}
                       </For>
+                      </div>
+                        )}
+                      </Index>
                     </Show>
                   </div>
                 </section>

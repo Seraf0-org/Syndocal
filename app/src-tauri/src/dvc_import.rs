@@ -1,4 +1,4 @@
-use std::{
+﻿use std::{
     collections::{hash_map::Entry, BTreeMap, HashMap, HashSet},
     fs,
     io::Read,
@@ -186,7 +186,6 @@ struct ParsedProfile {
 #[derive(Debug, Clone)]
 struct FixtureImportRef {
     fixture_id: u64,
-    fixture_index: usize,
     profile_index: usize,
     supports_dimmer: bool,
     color_beam_count: u16,
@@ -316,7 +315,6 @@ fn import_bytes(bytes: &[u8], path_label: &str) -> Result<DvcImportOutcome, Stri
         root,
         &profiles,
         &fixture_refs,
-        &mut snapshot.fixtures,
         &mut snapshot.group_colors,
         &mut report,
     )?;
@@ -399,7 +397,7 @@ fn import_bytes(bytes: &[u8], path_label: &str) -> Result<DvcImportOutcome, Stri
             .iter()
             .map(|profile| profile.summary.clone())
             .collect(),
-        fixture_groups: dvc_project_fixture_groups(&fixture_group_plan, &snapshot.fixtures),
+        fixture_groups: fixture_group_plan.groups,
         snapshot,
     };
     Ok(DvcImportOutcome { project, report })
@@ -535,7 +533,6 @@ fn parse_patch(
                 .get(&fixture_uid)
                 .cloned()
                 .unwrap_or_default();
-            let fixture_index = fixtures.len();
             let controls = profile
                 .summary
                 .dmx_modes
@@ -631,7 +628,6 @@ fn parse_patch(
                     fixture_uid.clone(),
                     FixtureImportRef {
                         fixture_id,
-                        fixture_index,
                         profile_index,
                         supports_dimmer,
                         color_beam_count,
@@ -1124,40 +1120,6 @@ fn dvc_fixture_group_label(label: &str) -> String {
         .collect::<String>()
         .trim_end()
         .to_string()
-}
-
-/// The project's fixture group list: Daslight groups in Daslight order, then
-/// any group the import assigned by bank (scene membership) in fixture order.
-fn dvc_project_fixture_groups(
-    plan: &DvcFixtureGroupPlan,
-    fixtures: &[PatchedFixtureSummary],
-) -> Vec<FixtureGroupSummary> {
-    let mut groups = plan.groups.clone();
-    let mut ids = groups
-        .iter()
-        .map(|group| group.id.clone())
-        .collect::<HashSet<_>>();
-    let mut labels = groups
-        .iter()
-        .map(|group| group.label.to_lowercase())
-        .collect::<HashSet<_>>();
-    for group_id in fixtures.iter().flat_map(|fixture| fixture.group_ids.iter()) {
-        if !ids.insert(group_id.clone()) {
-            continue;
-        }
-        let mut label = dvc_fixture_group_label(group_id);
-        let mut suffix = 2_usize;
-        while !labels.insert(label.to_lowercase()) {
-            label = dvc_fixture_group_label(&format!("{group_id} {suffix}"));
-            suffix += 1;
-        }
-        groups.push(FixtureGroupSummary {
-            id: group_id.clone(),
-            label,
-            color: None,
-        });
-    }
-    groups
 }
 
 fn parse_touch_feature_preset_binding(
@@ -2155,7 +2117,6 @@ fn parse_scenes(
     root: Node<'_, '_>,
     profiles: &[ParsedProfile],
     fixture_refs: &HashMap<String, FixtureImportRef>,
-    fixtures: &mut [PatchedFixtureSummary],
     group_colors: &mut BTreeMap<String, String>,
     report: &mut DvcImportReport,
 ) -> Result<ParsedDvcScenes, String> {
@@ -2248,7 +2209,6 @@ fn parse_scenes(
     let mut expected_record_bytes = HashMap::<usize, usize>::new();
     let mut cue_cursor = 0_usize;
     for bank in banks.iter().copied() {
-        let bank_name = non_empty_label(bank.attribute("NAME"), "Bank");
         for scene in element_children(bank).filter(|node| node.has_tag_name("SCENE")) {
             let cue_index = cue_cursor;
             cue_cursor = cue_cursor.saturating_add(1);
@@ -2265,7 +2225,6 @@ fn parse_scenes(
                 .attribute("NB")
                 .and_then(|value| value.parse::<usize>().ok());
             let mut scene_targets = Vec::new();
-            let mut touched_fixture_indices = Vec::new();
             let mut beam_records = 0_usize;
             let mut beam_checks = 0_usize;
             let mut beam_mismatches: Vec<String> = Vec::new();
@@ -2327,7 +2286,6 @@ fn parse_scenes(
                             values,
                         });
                     }
-                    touched_fixture_indices.push(fixture_ref.fixture_index);
                 }
                 Ok(())
             })();
@@ -2335,13 +2293,6 @@ fn parse_scenes(
             match decode_result {
                 Ok(()) => {
                     cues[cue_index].targets = scene_targets;
-                    for fixture_index in touched_fixture_indices {
-                        if let Some(fixture) = fixtures.get_mut(fixture_index) {
-                            if !fixture.group_ids.contains(&bank_name) {
-                                fixture.group_ids.push(bank_name.clone());
-                            }
-                        }
-                    }
                     report.summary.values_decoded = report.summary.values_decoded.saturating_add(1);
                     report.summary.beam_records =
                         report.summary.beam_records.saturating_add(beam_records);
@@ -9822,7 +9773,6 @@ mod tests {
                 "fixture-1".to_string(),
                 FixtureImportRef {
                     fixture_id: 1,
-                    fixture_index: 0,
                     profile_index: 0,
                     supports_dimmer: true,
                     color_beam_count: 1,
@@ -9836,7 +9786,6 @@ mod tests {
                 "fixture-2".to_string(),
                 FixtureImportRef {
                     fixture_id: 2,
-                    fixture_index: 1,
                     profile_index: 0,
                     supports_dimmer: true,
                     color_beam_count: 1,
@@ -9942,7 +9891,6 @@ mod tests {
             "fixture-red".to_string(),
             FixtureImportRef {
                 fixture_id: 1,
-                fixture_index: 0,
                 profile_index: 0,
                 supports_dimmer: false,
                 color_beam_count: 2,
@@ -10032,7 +9980,6 @@ mod tests {
             .project
             .fixture_groups
             .iter()
-            .take(3)
             .map(|group| (group.id.as_str(), group.label.as_str()))
             .collect::<Vec<_>>();
         assert_eq!(
@@ -10043,19 +9990,11 @@ mod tests {
                 ("Wash (3)", "Wash (3)")
             ]
         );
-        assert!(!outcome
-            .project
-            .fixture_groups
-            .iter()
-            .any(|group| group.label.eq_ignore_ascii_case("All")));
+        // Only Daslight's own groups are imported: the patch-wide All folds into
+        // the built-in All selection and banks never become fixture groups.
+        assert!(!outcome.project.snapshot.cues[0].targets.is_empty());
         let fixture = &outcome.project.snapshot.fixtures[0];
-        assert_eq!(&fixture.group_ids[..3], ["Wash (1)", "Front", "Wash (3)"]);
-        assert!(!fixture.group_ids.iter().any(|group_id| group_id == "All"));
-        assert!(fixture.group_ids.iter().all(|group_id| outcome
-            .project
-            .fixture_groups
-            .iter()
-            .any(|group| &group.id == group_id)));
+        assert_eq!(fixture.group_ids, ["Wash (1)", "Front", "Wash (3)"]);
 
         let controls = &outcome.project.snapshot.touch_surface.pages[0].controls;
         assert!(matches!(
@@ -11354,7 +11293,6 @@ mod tests {
                 "fixture-a".to_string(),
                 FixtureImportRef {
                     fixture_id: 101,
-                    fixture_index: 0,
                     profile_index: 0,
                     supports_dimmer: false,
                     color_beam_count: 10,
@@ -11365,7 +11303,6 @@ mod tests {
                 "fixture-b".to_string(),
                 FixtureImportRef {
                     fixture_id: 202,
-                    fixture_index: 1,
                     profile_index: 0,
                     supports_dimmer: false,
                     color_beam_count: 10,
@@ -16986,7 +16923,6 @@ mod tests {
             "fixture-1".to_string(),
             FixtureImportRef {
                 fixture_id: 1,
-                fixture_index: 0,
                 profile_index: 0,
                 supports_dimmer: false,
                 color_beam_count: 1,
@@ -18782,7 +18718,6 @@ mod tests {
             fixture_uid.to_string(),
             FixtureImportRef {
                 fixture_id: 42,
-                fixture_index: 0,
                 profile_index: 0,
                 supports_dimmer: false,
                 color_beam_count: 8,
@@ -19799,7 +19734,6 @@ mod tests {
                 uid.to_string(),
                 FixtureImportRef {
                     fixture_id,
-                    fixture_index: fixture_id as usize - 1,
                     profile_index: 0,
                     supports_dimmer: true,
                     color_beam_count: 1,

@@ -10428,6 +10428,8 @@ progress {
 }
 
 .stageFixtureSegment {
+  stroke: inherit;
+  stroke-width: inherit;
   pointer-events: none;
 }
 
@@ -10569,7 +10571,8 @@ progress {
   filter: none;
 }
 
-.editableStage .stageFixtureShape {
+.editableStage .stageFixtureShape,
+.editableStage .stageFixtureSegment {
   vector-effect: non-scaling-stroke;
 }
 
@@ -22315,6 +22318,8 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   position: absolute;
   top: 0;
   z-index: 2;
+  box-sizing: border-box;
+  height: var(--dmx-cell-size);
   pointer-events: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -22345,6 +22350,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 .dmxPatchFixtureBlock strong,
 .dmxPatchFixtureBlock small {
   min-width: 0;
+  line-height: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

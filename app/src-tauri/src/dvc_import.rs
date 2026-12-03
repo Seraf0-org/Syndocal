@@ -8295,6 +8295,41 @@ fn configure_disabled_dmx_routes(snapshot: &mut EngineSnapshot) {
     snapshot.dmx_preview = vec![0; 512];
 }
 
+/// Centre of the stage grid square (one standard fixture cell, from the
+/// stage origin) that contains `value`; moves a coordinate by at most half a
+/// cell.
+fn snap_to_stage_grid_cell_center(value: f32) -> f32 {
+    let unit = SYNDOCAL_STANDARD_FIXTURE_GLYPH_WORLD_SIZE;
+    ((value / unit).floor() + 0.5) * unit
+}
+
+/// Grid-aligns one axis of imported fixture origins. The whole axis first
+/// moves by one shared shift that minimises the total per-fixture correction,
+/// so fixtures already on a common cell lattice keep their exact spacing; each
+/// origin then moves to the centre of the grid square it falls in.
+fn snap_axis_to_stage_grid_cells(values: &[f32]) -> Vec<f32> {
+    let correction = |value: f32| snap_to_stage_grid_cell_center(value) - value;
+    let mut best_shift = 0.0_f32;
+    let mut best_cost = f32::INFINITY;
+    for candidate in std::iter::once(0.0).chain(values.iter().map(|value| correction(*value))) {
+        let cost = values
+            .iter()
+            .map(|value| correction(value + candidate).abs())
+            .sum::<f32>();
+        let clearly_better = cost < best_cost - 0.000_1;
+        let tied_and_smaller =
+            (cost - best_cost).abs() <= 0.000_1 && candidate.abs() < best_shift.abs();
+        if clearly_better || tied_and_smaller {
+            best_cost = cost;
+            best_shift = candidate;
+        }
+    }
+    values
+        .iter()
+        .map(|value| snap_to_stage_grid_cell_center(value + best_shift))
+        .collect()
+}
+
 fn median_daslight_fixture_size(fixture_sizes: &[f32]) -> f32 {
     let mut sizes = fixture_sizes
         .iter()
@@ -8380,14 +8415,23 @@ fn scale_fixture_layout(
         return fail_safe_fixture_layout(fixtures);
     }
 
-    let scaled_positions = fixtures
-        .iter()
-        .map(|fixture| {
-            let x = (fixture.position.x - center_x) * scale;
-            let z = (fixture.position.z - center_z) * scale;
-            (x, z)
-        })
-        .collect::<Vec<_>>();
+    // Daslight places fixtures freely, so their scaled origins rarely meet the
+    // stage grid. Put each fixture origin (its first cell's centre) on a grid
+    // square centre; cells spaced by the fixture SIZE then cover whole grid
+    // squares instead of straddling grid lines.
+    let snapped_x = snap_axis_to_stage_grid_cells(
+        &fixtures
+            .iter()
+            .map(|fixture| (fixture.position.x - center_x) * scale)
+            .collect::<Vec<_>>(),
+    );
+    let snapped_z = snap_axis_to_stage_grid_cells(
+        &fixtures
+            .iter()
+            .map(|fixture| (fixture.position.z - center_z) * scale)
+            .collect::<Vec<_>>(),
+    );
+    let scaled_positions = snapped_x.into_iter().zip(snapped_z).collect::<Vec<_>>();
     if scaled_positions
         .iter()
         .any(|(x, z)| !x.is_finite() || !z.is_finite())
@@ -10008,6 +10052,32 @@ mod tests {
     }
 
     #[test]
+    fn dvc_stage_origins_land_on_grid_square_centres() {
+        let is_square_centre = |value: f32| {
+            let cells = value / SYNDOCAL_STANDARD_FIXTURE_GLYPH_WORLD_SIZE - 0.5;
+            (cells - cells.round()).abs() < 0.000_1
+        };
+        // A layout already on the cell lattice keeps its exact spacing.
+        assert_eq!(
+            snap_axis_to_stage_grid_cells(&[-25.0, -5.0, 25.0]),
+            vec![-22.5, -2.5, 27.5]
+        );
+        // ChaserCatalog's free Daslight X origins (scaled): every origin ends on
+        // a square centre and no pairwise spacing changes by more than one cell
+        // (at most half a cell per fixture after the shared shift).
+        let free = [
+            -43.33, 33.83, -6.17, -84.33, -47.83, 0.33, 39.0, -54.67, 62.67,
+        ];
+        let snapped = snap_axis_to_stage_grid_cells(&free);
+        assert!(snapped.iter().all(|value| is_square_centre(*value)));
+        for (left, right) in (0..free.len()).flat_map(|i| (0..free.len()).map(move |j| (i, j))) {
+            let before = free[right] - free[left];
+            let after = snapped[right] - snapped[left];
+            assert!((after - before).abs() <= SYNDOCAL_STANDARD_FIXTURE_GLYPH_WORLD_SIZE + 0.000_1);
+        }
+    }
+
+    #[test]
     fn dvc_all_group_missing_a_patched_fixture_stays_an_ordinary_group() {
         let source = synthetic_dvc().replacen(
             r#"<FIXTUREGROUP DASUID="group-1" NAME="All"><FIXTURES><FIXTURE DASUID="fixture-1"/></FIXTURES></FIXTUREGROUP>"#,
@@ -10125,7 +10195,10 @@ mod tests {
             .iter()
             .map(|fixture| (fixture.position.x, fixture.position.z))
             .collect::<Vec<_>>();
-        assert_eq!(positions, vec![(-25.0, 0.0), (-5.0, -10.0), (25.0, 10.0)]);
+        // The Daslight layout sits on a 30-unit lattice, so one shared half-cell
+        // shift puts every origin on a grid square centre without changing the
+        // spacing between fixtures.
+        assert_eq!(positions, vec![(-22.5, 2.5), (-2.5, -7.5), (27.5, 12.5)]);
         assert_eq!(
             layout
                 .project
@@ -10140,10 +10213,10 @@ mod tests {
             layout.project.snapshot.stage_map,
             StageMapConfig {
                 locked: true,
-                min_x: -30.0,
-                max_x: 30.0,
-                min_z: -15.0,
-                max_z: 15.0,
+                min_x: -27.5,
+                max_x: 32.5,
+                min_z: -12.5,
+                max_z: 17.5,
             }
         );
     }
@@ -10175,8 +10248,8 @@ mod tests {
                 locked: true,
                 min_x: -5.0,
                 max_x: 5.0,
-                min_z: -21.666_666,
-                max_z: 21.666_666,
+                min_z: -22.5,
+                max_z: 22.5,
             },
         );
 
@@ -10194,8 +10267,8 @@ mod tests {
             horizontal_map,
             StageMapConfig {
                 locked: true,
-                min_x: -21.666_666,
-                max_x: 21.666_666,
+                min_x: -22.5,
+                max_x: 22.5,
                 min_z: -5.0,
                 max_z: 5.0,
             },
@@ -10217,9 +10290,10 @@ mod tests {
                 max_z: 5.0,
             },
         );
+        // A collapsed layout still lands on one grid square centre.
         assert!(zero
             .iter()
-            .all(|fixture| fixture.position.x == 0.0 && fixture.position.z == 0.0));
+            .all(|fixture| fixture.position.x == 2.5 && fixture.position.z == 2.5));
 
         let mut single = imported.project.snapshot.fixtures[..1].to_vec();
         single[0].position = Vec3 {
@@ -10237,8 +10311,8 @@ mod tests {
                 max_z: 5.0,
             }
         );
-        assert_eq!(single[0].position.x, 0.0);
-        assert_eq!(single[0].position.z, 0.0);
+        assert_eq!(single[0].position.x, 2.5);
+        assert_eq!(single[0].position.z, 2.5);
 
         let mut nonfinite = imported.project.snapshot.fixtures[..2].to_vec();
         nonfinite[0].position.x = f32::NAN;
@@ -10323,15 +10397,15 @@ mod tests {
         assert!((layout.cells[0].offset_z - 5.0).abs() < 0.000_01);
         assert_eq!(layout.cells[3].logical_segment_index, Some(3));
         assert_eq!(fixture.position.x, -7.5);
-        assert_eq!(fixture.position.z, -5.0);
+        assert_eq!(fixture.position.z, -2.5);
         assert_eq!(
             outcome.project.snapshot.stage_map,
             StageMapConfig {
                 locked: true,
                 min_x: -15.0,
                 max_x: 15.0,
-                min_z: -7.5,
-                max_z: 7.5,
+                min_z: -5.0,
+                max_z: 10.0,
             }
         );
         assert!(outcome.report.converted.details.iter().any(|detail| {

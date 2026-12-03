@@ -49,10 +49,9 @@ export const fixtureVisualKind = (fixture: PatchedFixtureSummary): MappingFixtur
 // A standard fixture is five stage-world units, capped at one existing five-SVG-
 // unit minor-grid cell on compact stages. Broad imported stages scale the glyph
 // down with their world bounds so fixture spacing and glyph size stay comparable.
-// Multi-cell fixtures extend by one adjacent cell per rendered segment.
+// Multi-cell fixtures extend by one adjacent, edge-to-edge cell per rendered
+// segment, so every cell covers exactly one minor-grid square.
 export const mappingFixtureGridUnit = 5;
-export const mappingFixtureCellGap = 0.6;
-export const mappingFixtureCellInkSize = mappingFixtureGridUnit - mappingFixtureCellGap;
 
 export const mappingFixtureWorldToSvgScale = (bounds: StageWorldBounds) => {
   return mappingStageSvgFrame(bounds).worldToSvgScale;

@@ -41886,22 +41886,21 @@ async function main() {
               Math.abs(result.setup.mega.outlineWidth - result.setup.grid.minor.svgWidth * 8) <= 0.001
               && Math.abs(result.setup.mega.outlineHeight - result.setup.grid.minor.svgHeight) <= 0.001
               && result.setup.mega.segmentWidths.every((width) =>
-                Math.abs(width - result.setup.grid.minor.svgWidth * 0.88) <= 0.001)
+                Math.abs(width - result.setup.grid.minor.svgWidth) <= 0.001)
               && result.setup.mega.segmentHeights.every((height) =>
-                Math.abs(height - result.setup.grid.minor.svgHeight * 0.88) <= 0.001)
+                Math.abs(height - result.setup.grid.minor.svgHeight) <= 0.001)
               && result.setup.mega.segmentXs.slice(1).every((x, index) =>
                 Math.abs(x - result.setup.mega.segmentXs[index] - result.setup.grid.minor.svgWidth) <= 0.001)
               && Math.abs(
                 result.setup.mega.segmentXs[0]
-                - (-result.setup.mega.outlineWidth / 2 + result.setup.grid.minor.svgWidth * 0.06)
+                - (-result.setup.mega.outlineWidth / 2)
               ) <= 0.001,
-            megaBarUsesThinSixTenthsUnitInterCellGaps:
+            megaBarCellsSitEdgeToEdgeOnGridSquares:
               result.setup.mega.segmentXs.slice(1).every((x, index) =>
                 Math.abs(
                   x -
                   result.setup.mega.segmentXs[index] -
-                  result.setup.mega.segmentWidths[index] -
-                  result.setup.grid.minor.svgWidth * 0.12
+                  result.setup.mega.segmentWidths[index]
                 ) <= 0.001),
             multiCellSelectionUsesWholeFootprintOutline:
               result.setup.mega.className.includes("picked")

@@ -2,7 +2,6 @@ import { Show } from "solid-js";
 import type { FixtureLiveColorSegment } from "../fixtureLiveColor";
 import type { MappingFixturePhysicalCell2d } from "../mappingRuntime";
 import {
-  mappingFixtureCellGap,
   mappingFixtureGridUnit,
   mappingFixtureSegmentCell,
   type MappingFixtureSegmentOrder,
@@ -51,13 +50,6 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
   };
   const segmentPitchX = () => props.width / segmentColumns();
   const segmentPitchY = () => props.height / segmentRows();
-  // The gap is authored in stage-world units, so it must follow the same
-  // physical scale as the segment cell. Capping it at the raw 0.6 SVG value
-  // made bars look progressively denser than ordinary fixtures when the stage
-  // bounds changed or the viewport zoomed.
-  const segmentGap = () =>
-    Math.min(segmentPitchX(), segmentPitchY())
-    * (mappingFixtureCellGap / mappingFixtureGridUnit);
   const segmentCell = (index: number) => mappingFixtureSegmentCell(
     { columns: segmentColumns(), rows: segmentRows() },
     index,
@@ -65,14 +57,16 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
   );
   const segmentX = (index: number) => {
     const cell = segmentCell(index);
-    return -props.width / 2 + segmentGap() / 2 + cell.column * segmentPitchX();
+    return -props.width / 2 + cell.column * segmentPitchX();
   };
   const segmentY = (index: number) => {
     const cell = segmentCell(index);
-    return -props.height / 2 + segmentGap() / 2 + cell.row * segmentPitchY();
+    return -props.height / 2 + cell.row * segmentPitchY();
   };
-  const segmentWidth = () => Math.max(0.1, segmentPitchX() - segmentGap());
-  const segmentHeight = () => Math.max(0.1, segmentPitchY() - segmentGap());
+  // Cells fill their whole grid unit and sit edge to edge, like Daslight's
+  // patch cells; the cell outline separates neighbours instead of a gap.
+  const segmentWidth = () => segmentPitchX();
+  const segmentHeight = () => segmentPitchY();
   const fixtureCornerRadius = () => Math.min(0.8, props.height * 0.2);
   const physicalCells = () => props.physicalCells?.length ? props.physicalCells : null;
   const physicalBounds = () => {
@@ -162,10 +156,7 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
                     y={segmentY(index)}
                     width={segmentWidth()}
                     height={segmentHeight()}
-                    rx={fixtureCornerRadius()}
-                    ry={fixtureCornerRadius()}
                     fill={segment.color}
-                    stroke="none"
                   />
                 ))}
               </g>
@@ -181,12 +172,12 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
                 data-stage-physical-beam-index={cell.beamIndex}
                 data-stage-logical-segment-index={cell.logicalSegmentIndex ?? "none"}
                 class={`${shapeClass()} stageFixturePhysicalCell`}
-                x={cell.x - cell.width / 2 + Math.min(cell.width, cell.height) * 0.06}
-                y={cell.z - cell.height / 2 + Math.min(cell.width, cell.height) * 0.06}
-                width={Math.max(0.1, cell.width - Math.min(cell.width, cell.height) * 0.12)}
-                height={Math.max(0.1, cell.height - Math.min(cell.width, cell.height) * 0.12)}
-                rx={Math.min(0.8, cell.height * 0.2)}
-                ry={Math.min(0.8, cell.height * 0.2)}
+                x={cell.x - cell.width / 2}
+                y={cell.z - cell.height / 2}
+                width={cell.width}
+                height={cell.height}
+                rx={cells().length > 1 ? 0 : Math.min(0.8, cell.height * 0.2)}
+                ry={cells().length > 1 ? 0 : Math.min(0.8, cell.height * 0.2)}
                 fill={physicalCellColor(cell)}
               />
             ))}

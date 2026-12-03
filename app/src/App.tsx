@@ -3207,6 +3207,10 @@ function createAppView() {
   let mappingStageResizeObserver: ResizeObserver | undefined;
   const [mappingStageViewportPixelSize, setMappingStageViewportPixelSize] =
     createSignal({ width: 640, height: 390 });
+  // True only while the 2D stage SVG has a real on-screen size. The stage is
+  // drawn in the shared band on several pages (Setup Lighting included), so the
+  // first fit keys off this instead of a page list.
+  const [mappingStageOnScreen, setMappingStageOnScreen] = createSignal(false);
   const bindMappingStageSvgElement = (element: SVGSVGElement) => {
     mappingStageSvgElement = element;
     mappingStageResizeObserver?.disconnect();
@@ -3219,10 +3223,10 @@ function createAppView() {
       const contentHeight = rect.height
         - (Number.parseFloat(style.borderTopWidth) || 0)
         - (Number.parseFloat(style.borderBottomWidth) || 0);
-      setMappingStageViewportPixelSize({
-        width: Math.max(1, contentWidth || element.clientWidth),
-        height: Math.max(1, contentHeight || element.clientHeight),
-      });
+      const width = Math.max(1, contentWidth || element.clientWidth);
+      const height = Math.max(1, contentHeight || element.clientHeight);
+      setMappingStageViewportPixelSize({ width, height });
+      setMappingStageOnScreen(element.isConnected && width > 1 && height > 1);
     };
     measure();
     if (typeof ResizeObserver !== "undefined") {
@@ -10744,9 +10748,13 @@ function createAppView() {
       maxZ: Math.max(...bounds.map((bound) => bound.maxZ)),
     };
   };
-  const fitMappingViewportToSvgBounds = (bounds: MappingSvgBounds | null, label: string) => {
+  const fitMappingViewportToSvgBounds = (
+    bounds: MappingSvgBounds | null,
+    label: string,
+    options: { silent?: boolean } = {},
+  ) => {
     if (!bounds) {
-      setMessage(`Nothing to fit for ${label}.`);
+      if (!options.silent) setMessage(`Nothing to fit for ${label}.`);
       return;
     }
     const width = Math.max(1, bounds.maxX - bounds.minX);
@@ -10757,13 +10765,17 @@ function createAppView() {
       baseViewport.height / (height * 1.28),
     );
     setMappingViewport(zoom, (bounds.minX + bounds.maxX) / 2, (bounds.minZ + bounds.maxZ) / 2);
-    setMessage(`Fit 2D mapping viewport to ${label}.`);
+    if (!options.silent) setMessage(`Fit 2D mapping viewport to ${label}.`);
   };
-  const fitMappingViewportToVisible = () => {
+  const fitMappingViewportToVisible = (options: { silent?: boolean } = {}) => {
     const fixtureBounds = visualizerFixtures().map(fixtureSvgBounds);
     const surfaceBounds = visualizerVideoSurfaces2d().map(videoSurfaceSvgBounds);
     const objectBounds = visualizerStageObjects2d().map(stageObjectSvgBounds);
-    fitMappingViewportToSvgBounds(mergeSvgBounds([...fixtureBounds, ...surfaceBounds, ...objectBounds]), "visible stage items");
+    fitMappingViewportToSvgBounds(
+      mergeSvgBounds([...fixtureBounds, ...surfaceBounds, ...objectBounds]),
+      "visible stage items",
+      options,
+    );
   };
   const compactMappingStageViewBox = createMemo(() => {
     const bounds = mergeSvgBounds([
@@ -10811,11 +10823,13 @@ function createAppView() {
     const visibleItemCount = visualizerFixtures().length
       + visualizerVideoSurfaces2d().length
       + visualizerStageObjects2d().length;
-    if (!liveMappingStageVisible() || mappingViewportInitialFitDone() || visibleItemCount === 0) {
+    const stageShown = mappingStageOnScreen() && (persistentBandVisible() || liveMappingStageVisible());
+    if (!stageShown || mappingViewportInitialFitDone() || visibleItemCount === 0) {
       return;
     }
     setMappingViewportInitialFitDone(true);
-    fitMappingViewportToVisible();
+    // Automatic first fit: keep the import/load status message visible.
+    fitMappingViewportToVisible({ silent: true });
   });
   const effectVideoTargetPosition = () => ({
     x: effectVideoPositionX(),
@@ -16631,6 +16645,9 @@ function createAppView() {
     }
 
     lastAppliedProjectReplacement = candidate;
+    // The viewport is view state, not project data: a replaced project gets a
+    // fresh fit to its own stage items the next time the stage is on screen.
+    setMappingViewportInitialFitDone(false);
     const loadedMessage = loadedProjectMessage(result);
     setMessage(recoveryTombstoneWarningGeneration === bundle.authority_disposition_generation
       ? `${loadedMessage} Browser recovery storage is unavailable, so crash recovery remains unavailable until a later recovery save succeeds.`

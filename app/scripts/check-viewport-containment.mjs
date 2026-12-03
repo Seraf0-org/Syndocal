@@ -35610,7 +35610,12 @@ async function runMappingLiveColorViewport(client, viewport) {
     "document.querySelectorAll('.setupStageContext [data-stage-fixture-id]').length === 9",
     "mapping live-color fixture stage",
   );
+  // The stage auto-fits to its fixtures when it first appears. These audits
+  // measure from the reset view (zoom 1, centred on the stage), so reset first.
   await client.evaluate(`(async () => {
+    const reset = [...document.querySelectorAll('[data-mapping-viewport-action="reset"]')]
+      .find((candidate) => candidate.getClientRects().length > 0);
+    reset?.click();
     const toggle = [...document.querySelectorAll('[data-mapping-layer-toggle="projectors"]')]
       .find((candidate) => candidate.getClientRects().length > 0);
     if (toggle?.getAttribute('aria-pressed') !== 'true') toggle?.click();
@@ -35649,6 +35654,9 @@ async function runMappingLiveColorViewport(client, viewport) {
     "mapping live-color fixture stage reload",
   );
   await client.evaluate(`(async () => {
+    const reset = [...document.querySelectorAll('[data-mapping-viewport-action="reset"]')]
+      .find((candidate) => candidate.getClientRects().length > 0);
+    reset?.click();
     const toggle = [...document.querySelectorAll('[data-mapping-layer-toggle="projectors"]')]
       .find((candidate) => candidate.getClientRects().length > 0);
     if (toggle?.getAttribute('aria-pressed') !== 'true') toggle?.click();

@@ -13,6 +13,7 @@ import {
   mappingFixtureSegmentCell,
   mappingFixtureSegmentGrid,
   mappingFixtureSegmentOrder,
+  mappingFixtureGridUnit,
   mappingFixtureStageSize,
   mappingFixtureWorldToSvgScale,
 } from "./fixtureVisuals";
@@ -388,6 +389,18 @@ export const createMappingRenderModel = (options: MappingRenderModelOptions) => 
         }),
         { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity },
       );
+      // A fixture position marks one cell centre. A drawn glyph with an even
+      // cell count along an axis has no centre cell, so it extends half a cell
+      // further right/down; positions on grid square centres then keep every
+      // cell on a grid square. Exact Daslight cells already carry offsets.
+      const glyphCellSvg = mappingFixtureGridUnit * fixtureWorldToSvgScale;
+      const glyphShiftX = !physicalCells?.length && segmentGrid.columns % 2 === 0 ? glyphCellSvg / 2 : 0;
+      const glyphShiftZ = !physicalCells?.length && segmentGrid.rows % 2 === 0 ? glyphCellSvg / 2 : 0;
+      const yawRadians = (yaw * Math.PI) / 180;
+      const glyphCenter = {
+        x: point.x + glyphShiftX * Math.cos(yawRadians) - glyphShiftZ * Math.sin(yawRadians),
+        z: point.z + glyphShiftX * Math.sin(yawRadians) + glyphShiftZ * Math.cos(yawRadians),
+      };
       const size = physicalBounds
         ? {
             width: physicalBounds.maxX - physicalBounds.minX,
@@ -407,8 +420,8 @@ export const createMappingRenderModel = (options: MappingRenderModelOptions) => 
         groupLabel: fixture.group_ids.length > 0 ? fixture.group_ids.join(", ") : "No group",
         typeKey: fixtureTypeKey(fixture),
         visualKind,
-        x: point.x,
-        z: point.z,
+        x: glyphCenter.x,
+        z: glyphCenter.z,
         width: size.width,
         height: size.height,
         segmentColumns: segmentGrid.columns,
@@ -419,7 +432,7 @@ export const createMappingRenderModel = (options: MappingRenderModelOptions) => 
         beamShape,
         segmentBeamShapes,
         beamDescription: beamShape?.description ?? "ビーム定義が無効です",
-        beamPoints: mappingBeamPoints(point.x, point.z, beamShape),
+        beamPoints: mappingBeamPoints(glyphCenter.x, glyphCenter.z, beamShape),
         intensity,
         color,
         inGroupFilter: groupFilter ? fixture.group_ids.includes(groupFilter) : true,

@@ -4054,6 +4054,7 @@ const japaneseText: Record<string, string> = {
   EDIT: "EDIT",
   "Editable Touch surface": "編集可能タッチサーフェス",
   "Group select": "グループ選択",
+  "Select all fixtures": "全灯体を選択",
   "No controls on this page": "このページにはコントロールがありません",
   "Pan attribute": "Pan属性",
   "Switch to EDIT and add a control.": "EDITへ切り替えてコントロールを追加してください。",

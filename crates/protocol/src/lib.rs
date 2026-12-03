@@ -10199,6 +10199,8 @@ pub enum TouchControlBinding {
     GroupSelect {
         group_id: String,
     },
+    /// Selects every patched fixture (the built-in All group selection).
+    SelectAllFixtures,
     GroupSubmaster {
         group_id: String,
     },
@@ -18133,6 +18135,7 @@ mod tests {
             Binding::GroupSelect {
                 group_id: "front".to_string(),
             },
+            Binding::SelectAllFixtures,
             Binding::GroupSubmaster {
                 group_id: "front".to_string(),
             },

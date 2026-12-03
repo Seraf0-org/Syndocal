@@ -4552,6 +4552,7 @@ export type TouchControlBinding =
   | { kind: "group_pan_tilt"; group_id: string; pan_attribute: string; tilt_attribute: string }
   | { kind: "cue"; cue_id: number }
   | { kind: "group_select"; group_id: string }
+  | { kind: "select_all_fixtures" }
   | { kind: "group_submaster"; group_id: string }
   | { kind: "tap_tempo" }
   | { kind: "lighting_master" }

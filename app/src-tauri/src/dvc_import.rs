@@ -1,4 +1,4 @@
-﻿use std::{
+use std::{
     collections::{hash_map::Entry, BTreeMap, HashMap, HashSet},
     fs,
     io::Read,
@@ -18,15 +18,16 @@ use protocol::{
     CueListSummary, CueSummary, DaslightCurveSource, DaslightCustomCurvePoint,
     DaslightCustomCurveSource, DmxControlAction, DmxControlMapping, DmxModeSummary,
     DmxOutputConfig, DmxUniversePreview, EffectBeamTarget, EffectBlendMode, EffectClockSync,
-    EffectParamsSnapshot, EngineSnapshot, FixtureProfileSummary, GeometrySummary, LfoEffectRequest,
-    LfoShape, MidiControlAction, MidiControlFeedback, MidiControlMapping, MidiControlMessage,
-    MidiFeedbackMessage, MoveCoordinateMode, MoveDirection, MoveEffectBeamTarget,
-    MoveEffectRequest, MoveInterpolation, MovePathPoint, PatchedFixtureSummary, ProjectFile,
-    Rotation3, StageMapConfig, TimelineAudioClipSummary, TimelineCueEventSummary,
-    TimelineLayerKind, TimelineLayerSummary, TimelineTrackKind, TouchControlBinding,
-    TouchControlKind, TouchControlSummary, TouchFeaturePresetTarget, TouchPageSummary,
-    TouchSurfaceSummary, ValueEffectDirection, ValueEffectInterpolation, ValueEffectMode,
-    ValueEffectPoint, ValueEffectRequest, Vec3, COLOR_EFFECT_SPATIAL_PARAMETER_MODEL_VERSION,
+    EffectParamsSnapshot, EngineSnapshot, FixtureGroupSummary, FixtureProfileSummary,
+    GeometrySummary, LfoEffectRequest, LfoShape, MidiControlAction, MidiControlFeedback,
+    MidiControlMapping, MidiControlMessage, MidiFeedbackMessage, MoveCoordinateMode, MoveDirection,
+    MoveEffectBeamTarget, MoveEffectRequest, MoveInterpolation, MovePathPoint,
+    PatchedFixtureSummary, ProjectFile, Rotation3, StageMapConfig, TimelineAudioClipSummary,
+    TimelineCueEventSummary, TimelineLayerKind, TimelineLayerSummary, TimelineTrackKind,
+    TouchControlBinding, TouchControlKind, TouchControlSummary, TouchFeaturePresetTarget,
+    TouchPageSummary, TouchSurfaceSummary, ValueEffectDirection, ValueEffectInterpolation,
+    ValueEffectMode, ValueEffectPoint, ValueEffectRequest, Vec3,
+    COLOR_EFFECT_SPATIAL_PARAMETER_MODEL_VERSION,
 };
 use roxmltree::{Document, Node};
 use serde::Serialize;
@@ -300,8 +301,9 @@ fn import_bytes(bytes: &[u8], path_label: &str) -> Result<DvcImportOutcome, Stri
         ));
     }
 
+    let fixture_group_plan = dvc_fixture_group_plan(root, &dvc_patched_fixture_uids(patch_root));
     let (profiles, mut fixtures, fixture_refs, fixture_sizes) =
-        parse_patch(patch_root, root, &mut report)?;
+        parse_patch(patch_root, &fixture_group_plan.memberships, &mut report)?;
     let stage_map = scale_fixture_layout(&mut fixtures, &fixture_sizes);
 
     let mut snapshot = EngineSnapshot {
@@ -326,6 +328,7 @@ fn import_bytes(bytes: &[u8], path_label: &str) -> Result<DvcImportOutcome, Stri
     snapshot.cues = cues;
     snapshot.touch_surface = parse_touch_surface(
         root,
+        &fixture_group_plan.targets,
         &scene_indices,
         &snapshot.cues,
         &profiles,
@@ -396,7 +399,7 @@ fn import_bytes(bytes: &[u8], path_label: &str) -> Result<DvcImportOutcome, Stri
             .iter()
             .map(|profile| profile.summary.clone())
             .collect(),
-        fixture_groups: Vec::new(),
+        fixture_groups: dvc_project_fixture_groups(&fixture_group_plan, &snapshot.fixtures),
         snapshot,
     };
     Ok(DvcImportOutcome { project, report })
@@ -465,10 +468,9 @@ fn dvc_fixture_patch_beam_positions(
 
 fn parse_patch(
     patch_root: Node<'_, '_>,
-    dvc_root: Node<'_, '_>,
+    fixture_groups: &HashMap<String, Vec<String>>,
     report: &mut DvcImportReport,
 ) -> Result<ParsedDvcPatch, String> {
-    let fixture_groups = fixture_group_memberships(dvc_root);
     let mut profiles = Vec::new();
     let mut fixtures = Vec::new();
     let mut fixture_refs = HashMap::new();
@@ -992,56 +994,170 @@ fn profile_identity(library_name: &str) -> (String, String) {
     )
 }
 
-fn fixture_group_memberships(root: Node<'_, '_>) -> HashMap<String, Vec<String>> {
-    let mut memberships = HashMap::<String, Vec<String>>::new();
-    let Some(section) = direct_child(root, "FIXTUREGROUPS") else {
-        return memberships;
-    };
-    for (group_index, group) in element_children(section)
-        .filter(|node| node.has_tag_name("FIXTUREGROUP"))
-        .enumerate()
-    {
-        let group_name = non_empty_label(
-            group.attribute("NAME"),
-            &format!("Fixture Group {}", group_index + 1),
-        );
-        let Some(fixtures) = direct_child(group, "FIXTURES") else {
-            continue;
-        };
-        for fixture in element_children(fixtures).filter(|node| node.has_tag_name("FIXTURE")) {
-            let Some(uid) = fixture.attribute("DASUID") else {
-                continue;
-            };
-            let groups = memberships.entry(uid.to_string()).or_default();
-            if !groups.contains(&group_name) {
-                groups.push(group_name.clone());
-            }
-        }
-    }
-    memberships
+/// Where a Daslight FIXTUREGROUP lands in Syndocal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DvcFixtureGroupTarget {
+    /// An ordinary group, by its imported Syndocal group ID.
+    Group(String),
+    /// Daslight's "All" group, which holds every patched fixture. Syndocal's
+    /// built-in All selection already covers it, so no group is created.
+    AllFixtures,
 }
 
-fn fixture_group_identities(root: Node<'_, '_>) -> HashMap<String, String> {
-    let mut identities = HashMap::new();
+/// Daslight fixture groups in Daslight's order. Daslight shows groups with
+/// the same name separately ("1 - Wash", "5 - Wash"), so each keeps its own
+/// ID and label instead of merging into one group by name.
+#[derive(Debug, Default)]
+struct DvcFixtureGroupPlan {
+    groups: Vec<FixtureGroupSummary>,
+    memberships: HashMap<String, Vec<String>>,
+    targets: HashMap<String, DvcFixtureGroupTarget>,
+}
+
+const DVC_FIXTURE_GROUP_LABEL_MAX_CHARS: usize = 80;
+
+fn dvc_patched_fixture_uids(patch_root: Node<'_, '_>) -> HashSet<String> {
+    element_children(patch_root)
+        .filter(|node| node.has_tag_name("FIXTURES"))
+        .flat_map(element_children)
+        .filter(|node| node.has_tag_name("FIXTURE"))
+        .filter_map(|node| node.attribute("DASUID"))
+        .map(str::to_string)
+        .collect()
+}
+
+fn dvc_fixture_group_plan(
+    root: Node<'_, '_>,
+    patched_fixture_uids: &HashSet<String>,
+) -> DvcFixtureGroupPlan {
+    let mut plan = DvcFixtureGroupPlan::default();
     let Some(section) = direct_child(root, "FIXTUREGROUPS") else {
-        return identities;
+        return plan;
     };
-    for (group_index, group) in element_children(section)
+    let sources = element_children(section)
         .filter(|node| node.has_tag_name("FIXTUREGROUP"))
         .enumerate()
-    {
-        let Some(uid) = group.attribute("DASUID") else {
-            continue;
-        };
-        identities.insert(
-            uid.to_string(),
-            non_empty_label(
+        .map(|(group_index, group)| {
+            let name = non_empty_label(
                 group.attribute("NAME"),
                 &format!("Fixture Group {}", group_index + 1),
-            ),
-        );
+            );
+            let members = direct_child(group, "FIXTURES")
+                .map(|fixtures| {
+                    element_children(fixtures)
+                        .filter(|node| node.has_tag_name("FIXTURE"))
+                        .filter_map(|node| node.attribute("DASUID"))
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let covers_every_fixture = name.eq_ignore_ascii_case("All")
+                && patched_fixture_uids
+                    .iter()
+                    .all(|uid| members.iter().any(|member| member == uid));
+            (
+                group.attribute("DASUID"),
+                name,
+                members,
+                covers_every_fixture,
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut name_counts = HashMap::<String, usize>::new();
+    for (_, name, _, all_fixtures) in &sources {
+        if !all_fixtures {
+            *name_counts.entry(name.to_lowercase()).or_default() += 1;
+        }
     }
-    identities
+    let mut used_labels = HashSet::<String>::new();
+    let mut display_number = 0_usize;
+    for (uid, name, members, all_fixtures) in sources {
+        if all_fixtures {
+            if let Some(uid) = uid {
+                plan.targets
+                    .insert(uid.to_string(), DvcFixtureGroupTarget::AllFixtures);
+            }
+            continue;
+        }
+        display_number += 1;
+        let base = if name_counts.get(&name.to_lowercase()).copied().unwrap_or(0) > 1 {
+            // Daslight's own "N - name" numbering tells duplicates apart.
+            format!("{name} ({display_number})")
+        } else {
+            name
+        };
+        let base = dvc_fixture_group_label(&base);
+        let mut label = base.clone();
+        let mut suffix = 2_usize;
+        while !used_labels.insert(label.to_lowercase()) {
+            label = dvc_fixture_group_label(&format!("{base} {suffix}"));
+            suffix += 1;
+        }
+        let id = label.clone();
+        for member in members {
+            let groups = plan.memberships.entry(member).or_default();
+            if !groups.contains(&id) {
+                groups.push(id.clone());
+            }
+        }
+        if let Some(uid) = uid {
+            plan.targets
+                .insert(uid.to_string(), DvcFixtureGroupTarget::Group(id.clone()));
+        }
+        plan.groups.push(FixtureGroupSummary {
+            id,
+            label,
+            color: None,
+        });
+    }
+    plan
+}
+
+fn dvc_fixture_group_label(label: &str) -> String {
+    let label = label.trim();
+    if label.chars().count() <= DVC_FIXTURE_GROUP_LABEL_MAX_CHARS {
+        return label.to_string();
+    }
+    label
+        .chars()
+        .take(DVC_FIXTURE_GROUP_LABEL_MAX_CHARS)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+/// The project's fixture group list: Daslight groups in Daslight order, then
+/// any group the import assigned by bank (scene membership) in fixture order.
+fn dvc_project_fixture_groups(
+    plan: &DvcFixtureGroupPlan,
+    fixtures: &[PatchedFixtureSummary],
+) -> Vec<FixtureGroupSummary> {
+    let mut groups = plan.groups.clone();
+    let mut ids = groups
+        .iter()
+        .map(|group| group.id.clone())
+        .collect::<HashSet<_>>();
+    let mut labels = groups
+        .iter()
+        .map(|group| group.label.to_lowercase())
+        .collect::<HashSet<_>>();
+    for group_id in fixtures.iter().flat_map(|fixture| fixture.group_ids.iter()) {
+        if !ids.insert(group_id.clone()) {
+            continue;
+        }
+        let mut label = dvc_fixture_group_label(group_id);
+        let mut suffix = 2_usize;
+        while !labels.insert(label.to_lowercase()) {
+            label = dvc_fixture_group_label(&format!("{group_id} {suffix}"));
+            suffix += 1;
+        }
+        groups.push(FixtureGroupSummary {
+            id: group_id.clone(),
+            label,
+            color: None,
+        });
+    }
+    groups
 }
 
 fn parse_touch_feature_preset_binding(
@@ -1784,6 +1900,7 @@ fn parse_midi_shortcuts(
 
 fn parse_touch_surface(
     root: Node<'_, '_>,
+    group_targets: &HashMap<String, DvcFixtureGroupTarget>,
     scene_indices: &HashMap<String, usize>,
     cues: &[CueSummary],
     profiles: &[ParsedProfile],
@@ -1794,7 +1911,6 @@ fn parse_touch_surface(
     const TOUCH_GRID_COLUMNS: u16 = 12;
     const TOUCH_GRID_ROWS: u16 = 8;
 
-    let group_identities = fixture_group_identities(root);
     let mut bindings_by_control = HashMap::<String, TouchControlBinding>::new();
     let mut converted_mapping_count = 0_usize;
     if let Some(shortcuts) = direct_child(root, "SHORTCUTS") {
@@ -1833,9 +1949,17 @@ fn parse_touch_surface(
                 // Verified in Daslight's TOUCH MAPPINGS window as Group Select.
                 "30" => action
                     .attribute("TARGET")
-                    .and_then(|target| group_identities.get(target))
-                    .cloned()
-                    .map(|group_id| TouchControlBinding::GroupSelect { group_id }),
+                    .and_then(|target| group_targets.get(target))
+                    .map(|target| match target {
+                        DvcFixtureGroupTarget::Group(group_id) => {
+                            TouchControlBinding::GroupSelect {
+                                group_id: group_id.clone(),
+                            }
+                        }
+                        DvcFixtureGroupTarget::AllFixtures => {
+                            TouchControlBinding::SelectAllFixtures
+                        }
+                    }),
                 // A local Daslight project stores its Touch control named
                 // "Tap Tempo" as action 55.
                 "55" => Some(TouchControlBinding::TapTempo),
@@ -9888,6 +10012,74 @@ mod tests {
     }
 
     #[test]
+    fn dvc_fixture_groups_keep_daslight_order_split_same_names_and_fold_all() {
+        let groups = r#"<FIXTUREGROUPS><FIXTUREGROUP DASUID="group-all" NAME="All"><FIXTURES><FIXTURE DASUID="fixture-1"/></FIXTURES></FIXTUREGROUP><FIXTUREGROUP DASUID="group-wash-a" NAME="Wash"><FIXTURES><FIXTURE DASUID="fixture-1"/></FIXTURES></FIXTUREGROUP><FIXTUREGROUP DASUID="group-front" NAME="Front"><FIXTURES><FIXTURE DASUID="fixture-1"/></FIXTURES></FIXTUREGROUP><FIXTUREGROUP DASUID="group-wash-b" NAME="Wash"><FIXTURES><FIXTURE DASUID="fixture-1"/></FIXTURES></FIXTUREGROUP></FIXTUREGROUPS>"#;
+        let shortcuts = r#"<SHORTCUTS><SHORTCUT TYPE="2"><EVENT DATA="touch-all:0"/><ACTION TYPE="30" TARGET="group-all" TARGETINDEX="0"/><SETTINGS MIN="0" MAX="1" FLASH="1"/></SHORTCUT><SHORTCUT TYPE="2"><EVENT DATA="touch-wash-b:0"/><ACTION TYPE="30" TARGET="group-wash-b" TARGETINDEX="0"/><SETTINGS MIN="0" MAX="1" FLASH="1"/></SHORTCUT></SHORTCUTS><TOUCH><TOUCHPAGE DASUID="touch-page-1" NAME="Page 1" TOUCHCONTROL="2"><TOUCHCONTROL DASUID="touch-all" NAME="All" TYPE="2" GRIDWIDTH="1" GRIDHEIGHT="1" GRIDPOSX="0" GRIDPOSY="0"/><TOUCHCONTROL DASUID="touch-wash-b" NAME="Wash" TYPE="2" GRIDWIDTH="1" GRIDHEIGHT="1" GRIDPOSX="1" GRIDPOSY="0"/></TOUCHPAGE></TOUCH>"#;
+        let base = synthetic_dvc();
+        let touch_start = base
+            .find("<SHORTCUTS>")
+            .expect("synthetic DVC has shortcuts");
+        let touch_end = base.find("</TOUCH>").expect("synthetic DVC has touch") + "</TOUCH>".len();
+        let source = format!("{}{}{}", &base[..touch_start], shortcuts, &base[touch_end..])
+            .replacen(
+                r#"<FIXTUREGROUPS><FIXTUREGROUP DASUID="group-1" NAME="All"><FIXTURES><FIXTURE DASUID="fixture-1"/></FIXTURES></FIXTUREGROUP></FIXTUREGROUPS>"#,
+                groups,
+                1,
+            );
+        let outcome = import_bytes(source.as_bytes(), "groups.dvc").unwrap();
+
+        let daslight_groups = outcome
+            .project
+            .fixture_groups
+            .iter()
+            .take(3)
+            .map(|group| (group.id.as_str(), group.label.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            daslight_groups,
+            [
+                ("Wash (1)", "Wash (1)"),
+                ("Front", "Front"),
+                ("Wash (3)", "Wash (3)")
+            ]
+        );
+        assert!(!outcome
+            .project
+            .fixture_groups
+            .iter()
+            .any(|group| group.label.eq_ignore_ascii_case("All")));
+        let fixture = &outcome.project.snapshot.fixtures[0];
+        assert_eq!(&fixture.group_ids[..3], ["Wash (1)", "Front", "Wash (3)"]);
+        assert!(!fixture.group_ids.iter().any(|group_id| group_id == "All"));
+        assert!(fixture.group_ids.iter().all(|group_id| outcome
+            .project
+            .fixture_groups
+            .iter()
+            .any(|group| &group.id == group_id)));
+
+        let controls = &outcome.project.snapshot.touch_surface.pages[0].controls;
+        assert!(matches!(
+            controls[0].binding.as_ref(),
+            Some(TouchControlBinding::SelectAllFixtures)
+        ));
+        assert!(matches!(
+            controls[1].binding.as_ref(),
+            Some(TouchControlBinding::GroupSelect { group_id }) if group_id == "Wash (3)"
+        ));
+    }
+
+    #[test]
+    fn dvc_all_group_missing_a_patched_fixture_stays_an_ordinary_group() {
+        let source = synthetic_dvc().replacen(
+            r#"<FIXTUREGROUP DASUID="group-1" NAME="All"><FIXTURES><FIXTURE DASUID="fixture-1"/></FIXTURES></FIXTUREGROUP>"#,
+            r#"<FIXTUREGROUP DASUID="group-1" NAME="All"><FIXTURES/></FIXTUREGROUP>"#,
+            1,
+        );
+        let outcome = import_bytes(source.as_bytes(), "partial-all.dvc").unwrap();
+        assert_eq!(outcome.project.fixture_groups[0].label, "All");
+    }
+
+    #[test]
     fn dvc_synthetic_project_imports_patch_group_cues_and_super_scene() {
         let source = synthetic_dvc().replacen(
             r#"SSLPRESETDMXDEFAULT="0" SSLPRESETDEFAULTPRESET="1""#,
@@ -9956,7 +10148,9 @@ mod tests {
         assert_eq!(touch.pages[0].controls.len(), 3);
         assert!(matches!(
             touch.pages[0].controls[0].binding.as_ref(),
-            Some(TouchControlBinding::GroupSelect { group_id }) if group_id == "All"
+            // Daslight's All group holds every patched fixture, so it maps to
+            // Syndocal's built-in All selection instead of a duplicate group.
+            Some(TouchControlBinding::SelectAllFixtures)
         ));
         assert!(matches!(
             touch.pages[0].controls[1].binding.as_ref(),

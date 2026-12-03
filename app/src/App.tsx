@@ -17213,6 +17213,9 @@ function createAppView() {
       case "group_select":
         selectFixtureGroupFilter(binding.group_id);
         break;
+      case "select_all_fixtures":
+        selectFixtureGroupFilter(null);
+        break;
       case "tap_tempo":
         await tapBpm();
         break;

@@ -88,6 +88,7 @@ const bindingOptions: ReadonlyArray<{ value: string; label: string }> = [
   { value: "fixture_pan_tilt", label: "Fixture Pan/Tilt" },
   { value: "group_pan_tilt", label: "Group Pan/Tilt" },
   { value: "group_select", label: "Group select" },
+  { value: "select_all_fixtures", label: "Select all fixtures" },
   { value: "group_submaster", label: "Group submaster" },
   { value: "tap_tempo", label: "Tap tempo" },
   { value: "selected_fixture_attribute", label: "Selected fixture attribute" },
@@ -456,6 +457,7 @@ export function EditableTouchSurface(props: EditableTouchSurfaceProps) {
       case "blackout":
       case "video_blackout":
       case "all_blackout":
+      case "select_all_fixtures":
       case "selected_fixture_color":
         return { kind: option };
       default:
@@ -508,6 +510,8 @@ export function EditableTouchSurface(props: EditableTouchSurfaceProps) {
         return props.snapshot.active_fade?.paused ?? false;
       case "group_select":
         return props.selectedGroupId === control.binding.group_id;
+      case "select_all_fixtures":
+        return !props.selectedGroupId;
       case "blackout":
       case "video_blackout":
       case "all_blackout":

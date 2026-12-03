@@ -10414,10 +10414,12 @@ progress {
   pointer-events: all;
 }
 
+/* The group's transform attribute turns the fixture about its own position
+   (translate, then rotate). No CSS transform-origin: a fill-box centre would
+   pivot glyphs whose cells are not centred on the position, such as imported
+   Daslight bars whose position is their first cell. */
 .stageFixtureBlock {
   pointer-events: all;
-  transform-box: fill-box;
-  transform-origin: center;
   transition: stroke-width 120ms ease;
 }
 

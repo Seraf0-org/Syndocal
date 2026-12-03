@@ -269,17 +269,67 @@ pub(crate) fn project_dvc_stage_layout(input: DvcStageLayoutInput<'_>) -> DvcSta
             format!("physical cells converted exactly; logical segments omitted: {reason}"),
         ),
     };
+    // Daslight stores beam centres unrotated (a rotated bar still lists its
+    // beams along X) and draws the fixture turned by ANGLE about the centre of
+    // its beam bounds. Rebuild those drawn centres relative to the fixture
+    // origin, then persist fixture-local offsets so the shared renderer, which
+    // turns offsets about the origin by yaw, draws the same cells.
+    let points = beam_indices
+        .iter()
+        .map(|beam_index| {
+            let point = input.patch_beam_positions[beam_index];
+            (point.0 as f32, point.1 as f32)
+        })
+        .collect::<Vec<_>>();
+    if points.iter().any(|(x, z)| !x.is_finite() || !z.is_finite()) {
+        return fail("patch beam coordinate cannot be represented exactly".to_string());
+    }
+    let (min_x, max_x, min_z, max_z) = points.iter().fold(
+        (
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ),
+        |(min_x, max_x, min_z, max_z), (x, z)| {
+            (min_x.min(*x), max_x.max(*x), min_z.min(*z), max_z.max(*z))
+        },
+    );
+    let pivot_x = (min_x + max_x) * 0.5;
+    let pivot_z = (min_z + max_z) * 0.5;
+    let drawn = points
+        .iter()
+        .map(|(x, z)| {
+            let local_x = x - pivot_x;
+            let local_z = z - pivot_z;
+            (
+                pivot_x - input.fixture_x + local_x * cos_yaw - local_z * sin_yaw,
+                pivot_z - input.fixture_z + local_x * sin_yaw + local_z * cos_yaw,
+            )
+        })
+        .collect::<Vec<_>>();
+    // A quarter-turned even-length bar turns about a cell edge, so its drawn
+    // cells straddle the cell lattice by half a cell. Shift the whole fixture
+    // (never the cells relative to each other) back onto the lattice so the
+    // cells still fill whole stage grid squares after import scaling.
+    let quarter_turned = {
+        let turns = input.fixture_yaw_deg / 90.0;
+        (turns - turns.round()).abs() < 1e-4 && turns.round().rem_euclid(2.0) != 0.0
+    };
+    let (shift_x, shift_z) = if quarter_turned {
+        let lattice_shift = |value: f32| {
+            let cells = value / input.cell_size;
+            // Round half down; the tolerance absorbs f32 sin/cos error.
+            ((cells - 0.5 - 1e-4).ceil() - cells) * input.cell_size
+        };
+        (lattice_shift(drawn[0].0), lattice_shift(drawn[0].1))
+    } else {
+        (0.0, 0.0)
+    };
     let mut cells = Vec::with_capacity(beam_indices.len());
-    for beam_index in beam_indices {
-        let point = input.patch_beam_positions[&beam_index];
-        let dx = point.0 as f32 - input.fixture_x;
-        let dz = point.1 as f32 - input.fixture_z;
-        if !dx.is_finite() || !dz.is_finite() {
-            return fail("patch beam coordinate cannot be represented exactly".to_string());
-        }
-        // Daslight stores beam centres in stage/world coordinates. Persist
-        // fixture-local offsets so the shared renderer can apply fixture yaw
-        // exactly once at display time.
+    for (beam_index, (drawn_x, drawn_z)) in beam_indices.into_iter().zip(drawn) {
+        let dx = drawn_x + shift_x;
+        let dz = drawn_z + shift_z;
         let offset_x = dx * cos_yaw + dz * sin_yaw;
         let offset_z = -dx * sin_yaw + dz * cos_yaw;
         if !offset_x.is_finite() || !offset_z.is_finite() {
@@ -460,24 +510,86 @@ mod tests {
         assert_eq!(projected.layout.unwrap().cells.len(), 12);
     }
 
+    fn drawn_cell_centres(layout: &FixtureStageLayout, yaw_deg: f32) -> Vec<(f32, f32)> {
+        let (sin_yaw, cos_yaw) = yaw_deg.to_radians().sin_cos();
+        layout
+            .cells
+            .iter()
+            .map(|cell| {
+                (
+                    cell.offset_x * cos_yaw - cell.offset_z * sin_yaw,
+                    cell.offset_x * sin_yaw + cell.offset_z * cos_yaw,
+                )
+            })
+            .collect()
+    }
+
+    fn assert_close_points(actual: &[(f32, f32)], expected: &[(f32, f32)]) {
+        assert_eq!(actual.len(), expected.len());
+        for (got, want) in actual.iter().zip(expected) {
+            assert!(
+                (got.0 - want.0).abs() < 0.001 && (got.1 - want.1).abs() < 0.001,
+                "{actual:?} != {expected:?}"
+            );
+        }
+    }
+
+    // Daslight keeps a rotated bar's BEAM centres along X (ChaserCatalog mega
+    // bar rgba #4: ANGLE 270, beams 1758..1968 at y 35) and draws it upright,
+    // turned about the centre of its beams.
     #[test]
-    fn yaw_is_removed_from_persisted_fixture_local_offsets() {
-        let patch = BTreeMap::from([(0, (10, 20)), (1, (10, 50))]);
-        let channels = rgb_channels(&[&[0][..], &[1]]);
-        let projected = project_dvc_stage_layout(DvcStageLayoutInput {
-            fixture_label: "rotated bar",
-            profile_name: "Rotated Bar",
-            fixture_x: 10.0,
-            fixture_z: 20.0,
-            fixture_yaw_deg: 90.0,
-            cell_size: 30.0,
-            profile_beam_indices: Ok(vec![0, 1]),
-            patch_beam_positions: &patch,
-            channels: &channels,
-        });
-        let layout = projected.layout.unwrap();
-        assert!((layout.cells[1].offset_x - 30.0).abs() < 0.001);
-        assert!(layout.cells[1].offset_z.abs() < 0.001);
+    fn quarter_turned_bar_turns_about_its_beam_centre_onto_grid_cells() {
+        let patch = (0..8_u16)
+            .map(|beam| (beam, (1758 + i64::from(beam) * 30, 35)))
+            .collect::<BTreeMap<_, _>>();
+        let groups = (0..8_u16).map(|beam| vec![beam]).collect::<Vec<_>>();
+        let group_refs = groups.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        let channels = rgb_channels(&group_refs);
+        for (yaw, expected_z) in [
+            (270.0, [90.0, 60.0, 30.0, 0.0, -30.0, -60.0, -90.0, -120.0]),
+            (90.0, [-120.0, -90.0, -60.0, -30.0, 0.0, 30.0, 60.0, 90.0]),
+        ] {
+            let projected = project_dvc_stage_layout(DvcStageLayoutInput {
+                fixture_label: "mega bar rgba",
+                profile_name: "mega bar rgba",
+                fixture_x: 1758.0,
+                fixture_z: 35.0,
+                fixture_yaw_deg: yaw,
+                cell_size: 30.0,
+                profile_beam_indices: Ok((0..8).collect()),
+                patch_beam_positions: &patch,
+                channels: &channels,
+            });
+            let layout = projected.layout.unwrap();
+            // Upright column at the bar's centre (105 = 3.5 cells), moved half
+            // a cell left and up so each drawn cell sits on a whole cell.
+            let expected = expected_z.map(|z| (90.0, z));
+            assert_close_points(&drawn_cell_centres(&layout, yaw), &expected);
+        }
+    }
+
+    #[test]
+    fn unrotated_and_half_turned_bars_keep_their_cells() {
+        let patch = BTreeMap::from([(0, (10, 20)), (1, (40, 20)), (2, (70, 20))]);
+        let channels = rgb_channels(&[&[0][..], &[1], &[2]]);
+        for (yaw, expected) in [
+            (0.0, [(0.0, 0.0), (30.0, 0.0), (60.0, 0.0)]),
+            (180.0, [(60.0, 0.0), (30.0, 0.0), (0.0, 0.0)]),
+        ] {
+            let projected = project_dvc_stage_layout(DvcStageLayoutInput {
+                fixture_label: "bar",
+                profile_name: "Bar",
+                fixture_x: 10.0,
+                fixture_z: 20.0,
+                fixture_yaw_deg: yaw,
+                cell_size: 30.0,
+                profile_beam_indices: Ok(vec![0, 1, 2]),
+                patch_beam_positions: &patch,
+                channels: &channels,
+            });
+            let layout = projected.layout.unwrap();
+            assert_close_points(&drawn_cell_centres(&layout, yaw), &expected);
+        }
     }
 
     #[test]

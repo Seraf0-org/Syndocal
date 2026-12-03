@@ -10077,6 +10077,56 @@ mod tests {
         }
     }
 
+    // ChaserCatalog's mega bars #4 (ANGLE 270) and #7 (ANGLE 90) keep their
+    // BEAM centres along X; Daslight draws them upright. Every drawn cell of
+    // every fixture must still fill a whole stage grid square.
+    #[test]
+    fn dvc_local_golden_rotated_bars_draw_upright_on_grid_squares() {
+        let path = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../qa/specimens/ChaserCatalog-323-324.dvc"
+        ));
+        let outcome = import_path(path).unwrap();
+        let is_square_centre = |value: f32| {
+            let cells = value / SYNDOCAL_STANDARD_FIXTURE_GLYPH_WORLD_SIZE - 0.5;
+            (cells - cells.round()).abs() < 0.001
+        };
+        let mut upright = Vec::new();
+        for fixture in &outcome.project.snapshot.fixtures {
+            let Some(layout) = fixture.stage_layout.as_ref() else {
+                continue;
+            };
+            let (sin_yaw, cos_yaw) = fixture.rotation.yaw.to_radians().sin_cos();
+            let centres = layout
+                .cells
+                .iter()
+                .map(|cell| {
+                    (
+                        fixture.position.x + cell.offset_x * cos_yaw - cell.offset_z * sin_yaw,
+                        fixture.position.z + cell.offset_x * sin_yaw + cell.offset_z * cos_yaw,
+                    )
+                })
+                .collect::<Vec<_>>();
+            assert!(
+                centres
+                    .iter()
+                    .all(|(x, z)| is_square_centre(*x) && is_square_centre(*z)),
+                "{} (yaw {}) cells off the grid: {centres:?}",
+                fixture.label,
+                fixture.rotation.yaw
+            );
+            if centres.len() == 8
+                && centres
+                    .iter()
+                    .all(|(x, _)| (x - centres[0].0).abs() < 0.001)
+            {
+                upright.push(fixture.rotation.yaw);
+            }
+        }
+        upright.sort_by(f32::total_cmp);
+        assert_eq!(upright, vec![90.0, 270.0]);
+    }
+
     #[test]
     fn dvc_all_group_missing_a_patched_fixture_stays_an_ordinary_group() {
         let source = synthetic_dvc().replacen(

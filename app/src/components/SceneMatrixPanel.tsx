@@ -67,6 +67,8 @@ interface SceneMatrixPanelProps {
   ) => void | Promise<void>;
   onClearCueLiveModifier?: (cueId: number) => void | Promise<void>;
   onReleaseCue: (cueId: number) => void | Promise<void>;
+  /** Steps a bank to its previous/next scene (Daslight bank header transport). */
+  onTriggerCueList?: (cueListId: number, direction: "next" | "previous") => void | Promise<void>;
   onTriggerCue: (cueId: number) => void | Promise<void>;
   onSelectCue: (cueId: number) => void;
   onOpenSuperScene: (cueId: number) => void | Promise<void>;
@@ -816,6 +818,12 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
       ? props.activeGroupCueIds[cue.group_id] === cue.id
       : props.activeCueId === cue.id;
   };
+  const bankActiveCueId = (cueListId: number): number | null => {
+    const bank = cueLists().find((candidate) => candidate.id === cueListId);
+    if (bank?.active_cue_id !== null && bank?.active_cue_id !== undefined) return bank.active_cue_id;
+    const column = columns().find((candidate) => candidate.cueListId === cueListId);
+    return column?.cues.find(isActive)?.id ?? null;
+  };
   const effectsById = createMemo(() => new Map((props.effects ?? []).map((effect) => [effect.id, effect] as const)));
   const directChildTransportByCueId = createMemo(
     () => new Map((props.directChildTransports ?? []).map((transport) => [transport.cue_id, transport] as const)),
@@ -1206,18 +1214,67 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
                       <span>{column.cues.length}</span>
                     </div>
                     <Show when={column.cues.length > 0}>
-                      <button
-                        type="button"
-                        class="sceneMatrixCreateScene"
-                        data-scene-matrix-create-scene={column.cueListId}
-                        aria-label={`Add scene to ${column.label}`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          createScene(column.cueListId);
-                        }}
-                      >
-                        + Scene
-                      </button>
+                      <div class="sceneMatrixBankTransport" data-scene-matrix-bank-transport={column.cueListId}>
+                        <button
+                          type="button"
+                          class="sceneMatrixBankTransportButton"
+                          data-scene-matrix-bank-release={column.cueListId}
+                          aria-label={`Stop active scene in ${column.label}`}
+                          title="Stop active scene"
+                          disabled={bankActiveCueId(column.cueListId) === null}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            const cueId = bankActiveCueId(column.cueListId);
+                            if (cueId !== null) void props.onReleaseCue(cueId);
+                          }}
+                        >
+                          <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2" width="2.5" height="8" /><rect x="7" y="2" width="2.5" height="8" /></svg>
+                        </button>
+                        <Show when={props.onTriggerCueList}>
+                          {(stepBank) => (
+                            <>
+                              <button
+                                type="button"
+                                class="sceneMatrixBankTransportButton"
+                                data-scene-matrix-bank-step="previous"
+                                aria-label={`Previous scene in ${column.label}`}
+                                title="Previous scene"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void stepBank()(column.cueListId, "previous");
+                                }}
+                              >
+                                <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="1.8" height="8" /><path d="M10 2v8L4.2 6z" /></svg>
+                              </button>
+                              <button
+                                type="button"
+                                class="sceneMatrixBankTransportButton"
+                                data-scene-matrix-bank-step="next"
+                                aria-label={`Next scene in ${column.label}`}
+                                title="Next scene"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void stepBank()(column.cueListId, "next");
+                                }}
+                              >
+                                <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2v8l5.8-4z" /><rect x="8.2" y="2" width="1.8" height="8" /></svg>
+                              </button>
+                            </>
+                          )}
+                        </Show>
+                        <button
+                          type="button"
+                          class="sceneMatrixCreateScene"
+                          data-scene-matrix-create-scene={column.cueListId}
+                          aria-label={`Add scene to ${column.label}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            createScene(column.cueListId);
+                          }}
+                        >
+                          + Scene
+                        </button>
+                      </div>
                     </Show>
                   </header>
                   <div

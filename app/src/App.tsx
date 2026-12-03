@@ -28685,6 +28685,7 @@ function createAppView() {
     setCueLiveModifierLive,
     clearCueLiveModifierLive,
     releaseCueById,
+    triggerCueList,
     timelineTrack,
     triggerCue,
     selectSceneCue,

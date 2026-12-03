@@ -218,6 +218,7 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
     setCueLiveModifierLive,
     clearCueLiveModifierLive,
     releaseCueById,
+    triggerCueList,
     timelineTrack,
     triggerCue,
     selectSceneCue,
@@ -1150,6 +1151,7 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
               onSetCueLiveModifier={setCueLiveModifierLive}
               onClearCueLiveModifier={clearCueLiveModifierLive}
               onReleaseCue={releaseCueById}
+              onTriggerCueList={triggerCueList}
               timelineTrack={timelineTrack()}
               onTriggerCue={triggerCue}
               onSelectCue={selectSceneCue}

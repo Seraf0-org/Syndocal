@@ -22470,6 +22470,31 @@ async function measureSceneMatrixPane(client) {
     const columnHeights = columns.map((column) => column.getBoundingClientRect().height);
     const bankJumpWidths = bankJumpButtons.map((button) => button.getBoundingClientRect().width);
     const bankJumpOverflow = bankJumpButtons.filter((button) => button.scrollWidth > button.clientWidth + 1).length;
+    // Daslight bank header transport: stop / previous / next + add scene,
+    // on a row below the full-width bank name, inside the header.
+    const bankTransportHeaders = headers.filter((header) => header.querySelector('[data-scene-matrix-bank-transport]'));
+    const bankTransport = {
+      headerCount: bankTransportHeaders.length,
+      complete: bankTransportHeaders.every((header) =>
+        header.querySelector('[data-scene-matrix-bank-release]')
+        && header.querySelector('[data-scene-matrix-bank-step="previous"]')
+        && header.querySelector('[data-scene-matrix-bank-step="next"]')
+        && header.querySelector('[data-scene-matrix-bank-transport] [data-scene-matrix-create-scene]')),
+      contained: bankTransportHeaders.every((header) => {
+        const headerRect = header.getBoundingClientRect();
+        const identityRect = header.querySelector('.sceneMatrixColumnHeaderIdentity')?.getBoundingClientRect();
+        const controls = [...header.querySelectorAll('[data-scene-matrix-bank-transport] button')];
+        return identityRect !== undefined && controls.length >= 4 && controls.every((control) => {
+          const rect = control.getBoundingClientRect();
+          return rect.left >= headerRect.left - 0.5
+            && rect.right <= headerRect.right + 0.5
+            && rect.top >= identityRect.bottom - 0.5
+            && rect.bottom <= headerRect.bottom + 0.5
+            && rect.height >= 24
+            && control.scrollWidth <= control.clientWidth + 1;
+        });
+      }),
+    };
     const fullyVisibleColumnIds = scrollerRect
       ? columns
           .filter((column) => {
@@ -22547,6 +22572,7 @@ async function measureSceneMatrixPane(client) {
       columnHeights,
       bankJumpWidths,
       bankJumpOverflow,
+      bankTransport,
       fullyVisibleColumnIds,
       fullyVisibleColumnCount: fullyVisibleColumnIds.length,
       headerHues: headers.map((header) => header.getAttribute('data-scene-matrix-group-hue')),
@@ -26904,6 +26930,10 @@ async function runSceneMatrixPaneCheck(client, viewport) {
         && before.bankJumpOverflow === 0
         && exact(columnHeights);
     }],
+    ["matrixNonEmptyBankHeadersShowContainedStopPreviousNextTransport", () =>
+      before.bankTransport.headerCount > 0
+      && before.bankTransport.complete
+      && before.bankTransport.contained],
     ["matrixDocumentAndAppScrollZero", () => before.documentAndAppScrollZero && after.documentAndAppScrollZero],
     ["matrixBankAccentOverridesCueIdentityInAllCells", () =>
       Object.values(before.cardIdentityById).length > 0

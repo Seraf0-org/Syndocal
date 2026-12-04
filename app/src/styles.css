@@ -11762,6 +11762,13 @@ progress {
     var(--theme-raised);
 }
 
+.panTiltField {
+  position: absolute;
+  /* Cursor radius (18px ring + 1px halo): 0% and 100% sit this far inside. */
+  inset: 10px;
+  pointer-events: none;
+}
+
 .panTiltLimitWindow {
   position: absolute;
   display: block;
@@ -31855,8 +31862,8 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 }
 
 .attributeDeskSurface > .positionControlPanel {
-  flex-basis: 520px;
-  width: 520px;
+  flex-basis: 476px;
+  width: 476px;
   grid-template-rows: auto minmax(0, 1fr);
 }
 
@@ -31907,6 +31914,31 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
 .attributeDeskSurface .positionControlPanel .positionToolPane {
   min-height: 60px;
+}
+
+/* The pad is the primary position tool, as in Daslight's editor: the pad
+   column keeps its natural width (pad + axis sliders) and the numeric/limits
+   deck gets a fixed narrower column, which frees desk width for the faders.
+   Tabs size to their labels so "Movement Limits" stays on one line, and the
+   Nudge select gets the wider third so "Medium" is not clipped. */
+.layoutSharedWorkspace.layoutControl.controlModeEdit .controlContextPane .attributeDeskSurface .positionControlPanel .positionConsoleSurface,
+.attributeDeskSurface .positionControlPanel .positionConsoleSurface {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 232px);
+}
+
+.attributeDeskSurface .positionToolTabs,
+.attributeDeskSurface .positionDetailTabs {
+  grid-template-columns: auto auto;
+}
+
+.attributeDeskSurface .positionToolTabs button,
+.attributeDeskSurface .positionDetailTabs button {
+  white-space: nowrap;
+}
+
+.controlContextPane .attributeDeskSurface .positionToolPane .positionDirectGrid,
+.attributeDeskSurface .positionToolPane .positionDirectGrid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr);
 }
 
 .attributeDeskSurface > .colorWheelSlotPanel,

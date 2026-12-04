@@ -168,13 +168,15 @@ export function PositionControlPanel(props: PositionControlPanelProps) {
               onPointerCancel={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
               onKeyDown={props.onPadKeyDown}
             >
-              <b class="panTiltLimitWindow" style={props.limitOverlayStyle} />
-              <i
-                style={{
-                  left: `${(props.controls.panValue / 65535) * 100}%`,
-                  top: `${100 - (props.controls.tiltValue / 65535) * 100}%`,
-                }}
-              />
+              <span class="panTiltField">
+                <b class="panTiltLimitWindow" style={props.limitOverlayStyle} />
+                <i
+                  style={{
+                    left: `${(props.controls.panValue / 65535) * 100}%`,
+                    top: `${100 - (props.controls.tiltValue / 65535) * 100}%`,
+                  }}
+                />
+              </span>
             </div>
             <div class="axisSliderRack" aria-label="Pan tilt axis sliders">
               <label class="axisSlider">

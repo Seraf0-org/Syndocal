@@ -29,13 +29,15 @@ export function TouchPanTiltPad(props: TouchPanTiltPadProps) {
       }}
       onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
     >
-      <b class="panTiltLimitWindow" style={props.limitOverlayStyle} />
-      <i
-        style={{
-          left: `${(props.panValue / 65535) * 100}%`,
-          top: `${100 - (props.tiltValue / 65535) * 100}%`,
-        }}
-      />
+      <span class="panTiltField">
+        <b class="panTiltLimitWindow" style={props.limitOverlayStyle} />
+        <i
+          style={{
+            left: `${(props.panValue / 65535) * 100}%`,
+            top: `${100 - (props.tiltValue / 65535) * 100}%`,
+          }}
+        />
+      </span>
     </div>
   );
 }

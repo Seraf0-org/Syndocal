@@ -165,6 +165,7 @@ import { TouchDimmerControlPanel } from "./components/TouchDimmerControlPanel";
 import { TouchFixturePanel } from "./components/TouchFixturePanel";
 import { TouchGenericAttributeGrid } from "./components/TouchGenericAttributeGrid";
 import { TouchPanTiltPad } from "./components/TouchPanTiltPad";
+import { panTiltPadPointerFraction } from "./panTiltPadGeometry";
 import { TouchVideoPanel } from "./components/TouchVideoPanel";
 import {
   PROJECT_TRANSACTION_SCHEMA_VERSION,
@@ -17158,9 +17159,7 @@ function createAppView() {
     if (!fixture || !controls) {
       return;
     }
-    const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const x = clamp01((event.clientX - bounds.left) / bounds.width);
-    const y = clamp01((event.clientY - bounds.top) / bounds.height);
+    const { x, y } = panTiltPadPointerFraction(event);
     const panValue = Math.round(x * 65535);
     const tiltValue = Math.round((1 - y) * 65535);
     const sourceValues = sourcePanTiltValues(fixture, panValue, tiltValue);

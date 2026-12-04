@@ -14,6 +14,7 @@ import type { AttributeControl, PatchedFixtureSummary } from "../types";
 import type { ControlCategory } from "../uiModes";
 import { FaderGridPanel } from "./FaderGridPanel";
 import { TouchPanTiltPad } from "./TouchPanTiltPad";
+import { panTiltPadPointerFraction } from "../panTiltPadGeometry";
 import { VerticalFaderInput } from "./VerticalFaderInput";
 
 interface FixtureTypeAttributeColumnsProps {
@@ -183,9 +184,7 @@ export function FixtureTypeAttributeColumns(props: FixtureTypeAttributeColumnsPr
             );
           };
           const setPointerPosition = (event: PointerEvent) => {
-            const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
-            const x = Math.min(1, Math.max(0, (event.clientX - bounds.left) / Math.max(1, bounds.width)));
-            const y = Math.min(1, Math.max(0, (event.clientY - bounds.top) / Math.max(1, bounds.height)));
+            const { x, y } = panTiltPadPointerFraction(event);
             const pan = Math.round(x * 65_535);
             const tilt = Math.round((1 - y) * 65_535);
             const controls = positionControls();

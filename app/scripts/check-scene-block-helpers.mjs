@@ -56,6 +56,12 @@ assert.equal(gestures.timelineBlockGestureZone(97, 4, 100, true), "stretch-end")
 assert.equal(gestures.timelineBlockGestureZone(8, 17, 100, true), "fade-in");
 assert.equal(gestures.timelineBlockGestureZone(92, 17, 100, true), "fade-out");
 assert.equal(gestures.timelineBlockGestureZone(50, 17, 100, true), "select");
+// Scenes holding only effects with no runtime output (empty Media path,
+// zero-target rack) keep the FX label, as Daslight shows them.
+assert.equal(helpers.timelineSceneBlockCueKind({ child_timeline: null, effect_targets: [] }), "STATIC");
+assert.equal(helpers.timelineSceneBlockCueKind({ child_timeline: null, effect_targets: [], inert_effects: 0 }), "STATIC");
+assert.equal(helpers.timelineSceneBlockCueKind({ child_timeline: null, effect_targets: [], inert_effects: 2 }), "FX");
+assert.equal(helpers.timelineSceneBlockCueKind({ child_timeline: null, effect_targets: [{ effect_id: 1 }] }), "FX");
 
 const directItems = [
   { kind: "lighting_event", event_id: 10 },

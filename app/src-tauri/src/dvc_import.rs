@@ -202,6 +202,9 @@ struct DvcPatchCanvasPoint {
 struct ParsedSceneEffects {
     targets: Vec<CueEffectTarget>,
     notes: Vec<String>,
+    /// Source effects that produced no runtime target (verified no-ops and
+    /// skipped effects); Daslight still labels their scene FX.
+    inert: u32,
 }
 
 #[derive(Debug)]
@@ -2241,6 +2244,7 @@ fn parse_scenes(
                 // cue > bank > hash priority and lets imported scenes inherit.
                 color: None,
                 effect_targets: parsed_effects.targets,
+                inert_effects: parsed_effects.inert,
                 ..CueSummary::default()
             };
             let cue_index = cues.len();
@@ -2557,9 +2561,12 @@ fn parse_scene_effects(
                     if let Some(target) = converted.target {
                         parsed.targets.push(target);
                         *next_effect_id = (*next_effect_id).saturating_add(1);
+                    } else {
+                        parsed.inert = parsed.inert.saturating_add(1);
                     }
                 }
                 Err(error) => {
+                    parsed.inert = parsed.inert.saturating_add(1);
                     report.summary.effects_skipped =
                         report.summary.effects_skipped.saturating_add(1);
                     report.skipped.add(1, item, error.clone());
@@ -10202,6 +10209,33 @@ mod tests {
         assert!(!controls
             .iter()
             .any(|control| control.channel_name == "µX" || control.channel_name == "µY"));
+    }
+
+    #[test]
+    fn dvc_local_golden_source_noop_effect_scenes_keep_fx_identity() {
+        // Laser-Color 2.9 (Media with an empty path) and 2.13 (Rainbow with zero
+        // targets) output nothing in Daslight either, but Daslight labels both FX.
+        let path = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../qa/specimens/MappingCatalog-522-529.dvc"
+        ));
+        let outcome = import_path(path).unwrap();
+        let cues = &outcome.project.snapshot.cues;
+        for number in ["2.9", "2.13"] {
+            let cue = cues
+                .iter()
+                .find(|cue| cue.cue_number == number)
+                .unwrap_or_else(|| panic!("scene {number}"));
+            assert!(
+                cue.effect_targets.is_empty(),
+                "{number} creates no runtime effect"
+            );
+            assert_eq!(cue.inert_effects, 1, "{number} keeps its source effect");
+        }
+        // Scenes without any source effect still count none (STATIC).
+        assert!(cues
+            .iter()
+            .any(|cue| cue.effect_targets.is_empty() && cue.inert_effects == 0));
     }
 
     #[test]

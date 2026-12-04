@@ -191,7 +191,7 @@ export const timelineSceneBlockSourceSummary = (cue: CueSummary | undefined) => 
 // Timeline and Lighting deliberately share one classification authority.
 // The focused data-URL checkers inject this canonical module explicitly.
 export const timelineSceneBlockCueKind: (
-  cue: Pick<CueSummary, "child_timeline" | "effect_targets">,
+  cue: Pick<CueSummary, "child_timeline" | "effect_targets" | "inert_effects">,
 ) => SceneCueKind = sceneCueKind;
 
 export const buildTimelineSceneBlockCueOptions = (cues: CueSummary[]) => cues.map((cue) => ({

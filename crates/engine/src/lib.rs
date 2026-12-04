@@ -19876,6 +19876,7 @@ struct RuntimeCue {
     child_timeline: Option<ChildTimelineSummary>,
     color: Option<String>,
     live_modifiers: Option<CueLiveModifierSettings>,
+    inert_effects: u32,
     effect_activation_range: RuntimeEffectActivationRange,
     step_sequence: RuntimeCueStepSequence,
     step_activation_range: RuntimeCueStepActivationRange,
@@ -23373,6 +23374,7 @@ impl EngineRuntime {
                     child_timeline: cue.child_timeline,
                     color: cue.color,
                     live_modifiers: sanitize_cue_live_modifier_settings(cue.live_modifiers),
+                    inert_effects: cue.inert_effects,
                     effect_activation_range: RuntimeEffectActivationRange::default(),
                     step_sequence,
                     step_activation_range: RuntimeCueStepActivationRange::default(),
@@ -34984,6 +34986,8 @@ impl EngineRuntime {
             child_timeline: None,
             color: None,
             live_modifiers: previous_live_modifiers,
+            // A re-captured body replaces the source effects with what was captured.
+            inert_effects: 0,
             effect_activation_range: RuntimeEffectActivationRange::default(),
             step_sequence: RuntimeCueStepSequence::default(),
             step_activation_range: RuntimeCueStepActivationRange::default(),
@@ -54608,6 +54612,7 @@ fn cue_summary(cue: &RuntimeCue) -> CueSummary {
         child_timeline: cue.child_timeline.clone(),
         color: cue.color.clone(),
         live_modifiers: cue.live_modifiers,
+        inert_effects: cue.inert_effects,
     }
 }
 
@@ -54757,6 +54762,7 @@ fn runtime_cue_from_summary(cue: &CueSummary) -> RuntimeCue {
         child_timeline: cue.child_timeline.clone(),
         color: cue.color.clone(),
         live_modifiers,
+        inert_effects: cue.inert_effects,
         effect_activation_range: RuntimeEffectActivationRange::default(),
         step_sequence,
         step_activation_range: RuntimeCueStepActivationRange::default(),
@@ -114248,6 +114254,7 @@ mod tests {
             child_timeline: None,
             color: None,
             live_modifiers: None,
+            inert_effects: 0,
             effect_activation_range: RuntimeEffectActivationRange::default(),
             step_sequence: RuntimeCueStepSequence::default(),
             step_activation_range: RuntimeCueStepActivationRange::default(),

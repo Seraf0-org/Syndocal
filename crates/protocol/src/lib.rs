@@ -4061,6 +4061,12 @@ pub struct CueSummary {
     /// byte-identical and means the neutral position (1.0/1.0/0.0, no flash).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_modifiers: Option<CueLiveModifierSettings>,
+    /// Source effects this scene holds that create no runtime effect: verified
+    /// source no-ops (an empty Media path, a zero-target rack) and imported
+    /// effects that were skipped. They still mark the scene as an FX scene, as
+    /// Daslight labels it. Zero is skipped so other cues stay byte-identical.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub inert_effects: u32,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -4212,6 +4218,7 @@ impl Default for CueSummary {
             child_timeline: None,
             color: None,
             live_modifiers: None,
+            inert_effects: 0,
         }
     }
 }

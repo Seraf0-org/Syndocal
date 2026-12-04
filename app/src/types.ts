@@ -3014,6 +3014,8 @@ export interface CueSummary {
   color?: string | null;
   /** T17 authored live-modifier dial defaults; absent means neutral, no flash. */
   live_modifiers?: CueLiveModifierSettings | null;
+  /** Source effects that create no runtime effect (verified no-ops, skipped imports); they keep the FX label. */
+  inert_effects?: number;
 }
 
 export type CueLiveDirection = "Authored" | "Forward" | "Reverse" | "Bounce";

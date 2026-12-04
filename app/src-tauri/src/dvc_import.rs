@@ -655,6 +655,37 @@ fn parse_patch(
     Ok((profiles, fixtures, fixture_refs, fixture_sizes))
 }
 
+/// Daslight marks a 16-bit channel pair with flags, not offsets: the coarse
+/// channel has `SSLCHANNELMSB="1" SSLCHANNELLSB="0"`, the fine channel has
+/// `MSB="0" LSB="1"`, and each names its partner's 0-based channel index in
+/// `SSLCHANNEL16BITSINDEX` (Generic MOVING HEAD: X -> 2, µX -> 0). Returns
+/// coarse index -> fine index for pairs whose flags and back-references agree.
+fn dvc_sixteen_bit_pairs(channel_nodes: &[Node<'_, '_>]) -> HashMap<usize, usize> {
+    let flags = |node: &Node<'_, '_>| {
+        let read = |name: &str| {
+            node.attribute(name)
+                .and_then(|value| value.parse::<usize>().ok())
+        };
+        (
+            read("SSLCHANNELMSB").unwrap_or(0),
+            read("SSLCHANNELLSB").unwrap_or(0),
+            read("SSLCHANNEL16BITSINDEX"),
+        )
+    };
+    let mut pairs = HashMap::new();
+    for (coarse_index, coarse) in channel_nodes.iter().enumerate() {
+        let (msb, lsb, partner) = flags(coarse);
+        let Some(fine_index) = partner else { continue };
+        if (msb, lsb) != (1, 0) || fine_index == coarse_index || fine_index >= channel_nodes.len() {
+            continue;
+        }
+        let (fine_msb, fine_lsb, fine_partner) = flags(&channel_nodes[fine_index]);
+        if (fine_msb, fine_lsb) == (0, 1) && fine_partner == Some(coarse_index) {
+            pairs.insert(coarse_index, fine_index);
+        }
+    }
+    pairs
+}
 fn parse_profile(
     library: Node<'_, '_>,
     container_index: usize,
@@ -691,12 +722,20 @@ fn parse_profile(
         ));
     }
 
+    let sixteen_bit_pairs = dvc_sixteen_bit_pairs(&channel_nodes);
     let mut consumed = HashSet::new();
     let mut attribute_counts = HashMap::<String, usize>::new();
     let mut controls = Vec::new();
     let mut bindings = Vec::new();
     for (channel_index, channel) in channel_nodes.iter().copied().enumerate() {
         if consumed.contains(&channel_index) {
+            continue;
+        }
+        // The fine half of a flagged pair is imported with its coarse channel.
+        if sixteen_bit_pairs
+            .values()
+            .any(|&fine_index| fine_index == channel_index)
+        {
             continue;
         }
         let channel_type = channel
@@ -726,12 +765,19 @@ fn parse_profile(
             .attribute("SSLCHANNELLSB")
             .and_then(|value| value.parse::<usize>().ok())
             .unwrap_or(0);
-        let paired_offsets = (msb > 0
-            && lsb > 0
-            && msb != lsb
-            && msb <= channel_nodes.len()
-            && lsb <= channel_nodes.len())
-        .then(|| vec![msb - 1, lsb - 1]);
+        let flagged_pair = sixteen_bit_pairs
+            .get(&channel_index)
+            .map(|&fine_index| vec![channel_index, fine_index]);
+        let flag_form = (msb, lsb) == (1, 0) || (msb, lsb) == (0, 1);
+        let paired_offsets = flagged_pair.or_else(|| {
+            (!flag_form
+                && msb > 0
+                && lsb > 0
+                && msb != lsb
+                && msb <= channel_nodes.len()
+                && lsb <= channel_nodes.len())
+            .then(|| vec![msb - 1, lsb - 1])
+        });
         let (raw_offsets, resolution) = if let Some(offsets) = paired_offsets {
             consumed.extend(offsets.iter().copied());
             (offsets, AttributeResolution::SixteenBit)
@@ -941,12 +987,23 @@ fn dvc_channel_attribute(channel_type: u16, channel_name: &str) -> (String, bool
         5 => "Generic: ColorMacro".to_string(),
         7 => "Dimmer".to_string(),
         8 => "Gobo".to_string(),
+        // Types 9-30 follow Daslight's own order, confirmed by the Generic
+        // MOVING HEAD channel names (RotGobo, Iris, Zoom, Prism, Prism
+        // rotation, Cyan, Magenta, Yellow); names follow GDTF where it has one.
+        9 => "GoboRotating".to_string(),
+        13 => "Iris".to_string(),
+        14 => "Zoom".to_string(),
         15 => "ShutterStrobe".to_string(),
         18 => "Generic: PanTiltSpeed".to_string(),
+        19 => "Prism".to_string(),
+        20 => "PrismRotation".to_string(),
         24 => "Generic: Smoke".to_string(),
         25 => "ColorRed".to_string(),
         26 => "ColorGreen".to_string(),
         27 => "ColorBlue".to_string(),
+        28 => "ColorSub_C".to_string(),
+        29 => "ColorSub_M".to_string(),
+        30 => "ColorSub_Y".to_string(),
         31 => "ColorWhite".to_string(),
         37 => "Generic: AutoSound".to_string(),
         45 => "ColorAmber".to_string(),
@@ -9986,6 +10043,21 @@ mod tests {
             dvc_channel_attribute(46, "UV"),
             ("Generic: UV".to_string(), false)
         );
+        for (channel_type, name, attribute) in [
+            (9, "RotGobo", "GoboRotating"),
+            (13, "Iris", "Iris"),
+            (14, "Zoom", "Zoom"),
+            (19, "Prism", "Prism"),
+            (20, "Prism rotation", "PrismRotation"),
+            (28, "Cyan", "ColorSub_C"),
+            (29, "Magenta", "ColorSub_M"),
+            (30, "Yellow", "ColorSub_Y"),
+        ] {
+            assert_eq!(
+                dvc_channel_attribute(channel_type, name),
+                (attribute.to_string(), false)
+            );
+        }
         assert_eq!(
             dvc_channel_attribute(999, "Mystery"),
             ("Generic: Mystery".to_string(), true)
@@ -10080,6 +10152,58 @@ mod tests {
     // ChaserCatalog's mega bars #4 (ANGLE 270) and #7 (ANGLE 90) keep their
     // BEAM centres along X; Daslight draws them upright. Every drawn cell of
     // every fixture must still fill a whole stage grid square.
+    #[test]
+    fn dvc_local_golden_moving_head_pan_tilt_keep_flagged_sixteen_bit_pairs() {
+        // Generic MOVING HEAD flags X/Y as MSB (16BITSINDEX -> µX/µY) and
+        // µX/µY as LSB pointing back; both must import as one 16-bit control.
+        let path = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../qa/specimens/MappingCatalog-522-529.dvc"
+        ));
+        let outcome = import_path(path).unwrap();
+        assert!(!outcome
+            .report
+            .approximate
+            .details
+            .iter()
+            .any(|detail| { detail.message.contains("Invalid MSB/LSB pair") }));
+        // Every Generic MOVING HEAD channel type now has a named attribute.
+        assert!(!outcome
+            .report
+            .approximate
+            .details
+            .iter()
+            .any(|detail| detail.message.contains("MOVING HEAD.ssl2")
+                && detail.message.contains("imported as Generic")));
+        let moving_head = outcome
+            .project
+            .custom_profiles
+            .iter()
+            .find(|profile| {
+                profile.dmx_modes[0]
+                    .controls
+                    .iter()
+                    .any(|control| control.channel_name == "X")
+            })
+            .expect("moving head profile");
+        let controls = &moving_head.dmx_modes[0].controls;
+        let x = controls
+            .iter()
+            .find(|control| control.channel_name == "X")
+            .unwrap();
+        let y = controls
+            .iter()
+            .find(|control| control.channel_name == "Y")
+            .unwrap();
+        assert_eq!(x.resolution, AttributeResolution::SixteenBit);
+        assert_eq!(x.offsets, vec![1, 3]);
+        assert_eq!(y.resolution, AttributeResolution::SixteenBit);
+        assert_eq!(y.offsets, vec![2, 4]);
+        assert!(!controls
+            .iter()
+            .any(|control| control.channel_name == "µX" || control.channel_name == "µY"));
+    }
+
     #[test]
     fn dvc_local_golden_rotated_bars_draw_upright_on_grid_squares() {
         let path = Path::new(concat!(

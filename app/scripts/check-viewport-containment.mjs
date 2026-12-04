@@ -26485,6 +26485,7 @@ async function exerciseSceneMatrixSelectedAccent(client) {
       return {
         cueId: card.getAttribute('data-scene-matrix-cue-id') ?? '',
         selected: card.getAttribute('data-scene-matrix-selected') === 'true',
+        active: card.classList.contains('active'),
         strip: band ? getComputedStyle(band).backgroundColor : '',
         identity: resolveColor(style.getPropertyValue('--cue-identity')),
       };
@@ -26710,7 +26711,9 @@ async function runSceneMatrixPaneCheck(client, viewport) {
       before.cueLayouts.every((layout) =>
         layout.primaryWidthCoverage >= 0.9 &&
         layout.primaryBeforeMeta &&
-        layout.nameSingleLine &&
+        // Names wrap to at most two lines (Daslight wraps long scene names) and
+        // must never be clipped.
+        layout.nameFullyDisplayed &&
         layout.nameIdentityMatchesNumber &&
         layout.kindInMetaRow &&
         layout.timeInMetaRow &&
@@ -26785,21 +26788,27 @@ async function runSceneMatrixPaneCheck(client, viewport) {
         && Math.abs(entry.visualWidth - entry.hitWidth) <= 0.1
         && entry.visualHeight >= 48
         && entry.rightEdgeAligned)
+      // The playing Scene lights its whole strip in its identity colour
+      // (vivid active glow); every other strip stays dimmed.
       && before.editStrips
         .every((entry) =>
-          entry.visualColor !== entry.identityColor)
+          entry.active
+            ? entry.visualColor === entry.identityColor
+            : entry.visualColor !== entry.identityColor)
       && new Set(before.editStrips.map((entry) => entry.visualColor)).size > 1],
     ["matrixOnlySelectedSceneUsesBrightBankAccent", () => {
       const beforeSelected = selectedAccent.before.filter((entry) => entry.selected);
       const afterSelected = selectedAccent.after.filter((entry) => entry.selected);
+      // The playing Scene keeps its bright strip (vivid active glow); among the
+      // rest, only the selected Scene uses the bright bank accent.
+      const brightOnlyWhenSelectedOrActive = (entry) =>
+        (entry.selected || entry.active) === (entry.strip === entry.identity);
       return beforeSelected.length === 0
-        && selectedAccent.before.every((entry) => entry.strip !== entry.identity)
+        && selectedAccent.before.every(brightOnlyWhenSelectedOrActive)
         && afterSelected.length === 1
         && afterSelected[0]?.cueId === "302"
         && afterSelected[0]?.strip === afterSelected[0]?.identity
-        && selectedAccent.after
-          .filter((entry) => !entry.selected)
-          .every((entry) => entry.strip !== entry.identity);
+        && selectedAccent.after.every(brightOnlyWhenSelectedOrActive);
     }],
     ["matrixEditStripsReplaceLegacyHandleWithoutLosingDragSources", () =>
       before.dedicatedDragHandleCount === 0 &&
@@ -41452,9 +41461,12 @@ async function main() {
           && new Set(result.on.quad.origins).size === 4,
         existingSingleCellBeamStaysSingle: result.on.single.count === 1,
         existingBeamGeometryAndIntensityScaleReused:
-          renderModelSource.includes("beamPoints(x, z, base.beamYaw, segment.intensity)")
-          && beamLayerSource.includes("fixture.beams ?? [{")
-          && beamLayerSource.includes("points: fixture.beamPoints"),
+          // Per-cell beams reuse the fixture's beam shape and carry the
+          // segment's own intensity into the shared opacity scale.
+          renderModelSource.includes("points: mappingBeamPoints(x, z, segmentBeamShapes[index] === undefined ? beamShape : segmentBeamShapes[index])")
+          && renderModelSource.includes("intensity: segment.intensity,")
+          && beamLayerSource.includes("fixture().beams ?? [{")
+          && beamLayerSource.includes("points: fixture().beamPoints"),
         beamsOnlyBuiltForLiveViewportFixtures: result.on.onlyVisibleFixtures,
         beamToggleStartsOn: result.on.togglePressed === "true",
         beamToggleOffRemovesEveryBeam:
@@ -41634,6 +41646,10 @@ async function main() {
       const liveColorSource = readFileSync(join(appRoot, "src", "fixtureLiveColor.ts"), "utf8");
       const stagePreviewSource = readFileSync(join(appRoot, "src", "components", "StagePreview2D.tsx"), "utf8");
       const mappingBeamSource = readFileSync(join(appRoot, "src", "components", "MappingBeamsLayer.tsx"), "utf8");
+      // The raw DMX monitor and the Touch stage preview moved out of App.tsx
+      // into their workspace views.
+      const setupIoSource = readFileSync(join(appRoot, "src", "components", "SetupIoWorkspaceView.tsx"), "utf8");
+      const appWorkspaceSource = readFileSync(join(appRoot, "src", "components", "AppWorkspaceView.tsx"), "utf8");
       const dark = "rgb(31, 38, 46)";
       const expectedSegments = [
         "rgb(128, 0, 0)",
@@ -41733,8 +41749,8 @@ async function main() {
             ...screenFixedAuditChecks,
             bridgeAvailable: result.initial.bridgeAvailable,
             existingReadOnlyDeltaRoute: appSource.includes('invoke<EngineSnapshotSyncResponse>("get_snapshot_delta"')
-              && appSource.includes("<DmxRawMonitor")
-              && appSource.includes("previews={dmxPreviewOptions()}"),
+              && setupIoSource.includes("<DmxRawMonitor")
+              && setupIoSource.includes("previews={dmxPreviewOptions()}"),
             singleExistingPollLoop: (appSource.match(/let snapshotPollTimer/g) ?? []).length === 1
               && !liveColorSource.includes("setInterval")
               && !liveColorSource.includes("setTimeout"),
@@ -41756,8 +41772,8 @@ async function main() {
             liveAttributeDeltaRoute: appSource.includes("setLiveFixtures(snapshotLiveFixtures(next))")
               && appSource.includes("liveFixtures,")
               && appSource.includes("setLiveDmxPreviews(engineDmxPreviews(next))"),
-            stagePreviewLivePropsWired: appSource.includes("fixtures={mappingStageFixtures()}")
-              && stagePreviewSource.includes("segments={fixture.liveSegments}")
+            stagePreviewLivePropsWired: appWorkspaceSource.includes("fixtures={mappingStageFixtures()}")
+              && stagePreviewSource.includes("segments={fixture().liveSegments}")
               && stagePreviewSource.includes("data-live-color-applied")
               && stagePreviewSource.includes("data-live-segment-count"),
             previewEmptyFixturePresent: result.initial.attributeFallback.found,
@@ -41815,8 +41831,8 @@ async function main() {
                   && fixture.beamFills[0] === "rgb(128, 128, 128)"
                   && fixture.beamOpacities[0] > 0),
             unlitBeamConsumersGuarded:
-              mappingBeamSource.includes("fixture.intensity > 0")
-              && stagePreviewSource.includes("fixture.intensity > 0"),
+              mappingBeamSource.includes("fixture().intensity > 0")
+              && stagePreviewSource.includes("fixture().intensity > 0"),
             setupRgbFromDmx: result.setup.single.shapeFill === "rgb(64, 128, 255)",
             previewInjectionUsesPreview: result.setup.single.liveColorSource === "preview"
               && result.setup.mega.liveColorSource === "preview",

@@ -545,6 +545,63 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
     const rows = Math.max(1, Math.floor((available + gap) / (cellHeight + gap)));
     if (rows !== matrixRows()) setMatrixRows(rows);
   };
+  // The bank scroller hides its native horizontal scrollbar: a layout
+  // scrollbar takes ~10px from the card height, so opening the Scene settings
+  // pane (which narrows the matrix until it overflows) re-measured 4 rows as 3
+  // and moved every scene. This overlay shows and drives the same position
+  // without taking layout space, so scene positions stay put as in Daslight.
+  const [scrollIndicator, setScrollIndicator] = createSignal<{ left: number; width: number } | null>(null);
+  const updateScrollIndicator = () => {
+    if (!scrollerElement) return;
+    const { scrollWidth, clientWidth, scrollLeft } = scrollerElement;
+    if (scrollWidth <= clientWidth + 1) {
+      if (scrollIndicator() !== null) setScrollIndicator(null);
+      return;
+    }
+    const width = Math.max(0.06, clientWidth / scrollWidth);
+    const left = Math.min(1, Math.max(0, scrollLeft / (scrollWidth - clientWidth))) * (1 - width);
+    const current = scrollIndicator();
+    if (current && Math.abs(current.left - left) < 0.0005 && Math.abs(current.width - width) < 0.0005) return;
+    setScrollIndicator({ left, width });
+  };
+  let indicatorDrag: { pointerId: number; startX: number; startScroll: number } | null = null;
+  const scrollPerIndicatorPixel = (track: HTMLElement) => {
+    if (!scrollerElement) return 0;
+    const width = scrollIndicator()?.width ?? 1;
+    const travel = track.getBoundingClientRect().width * (1 - width);
+    return travel > 0 ? (scrollerElement.scrollWidth - scrollerElement.clientWidth) / travel : 0;
+  };
+  const startIndicatorDrag = (event: PointerEvent & { currentTarget: HTMLDivElement }) => {
+    if (!scrollerElement || event.button !== 0) return;
+    event.preventDefault();
+    const track = event.currentTarget;
+    const indicator = scrollIndicator();
+    if (indicator && !(event.target instanceof Element && event.target.closest("[data-scene-matrix-scroll-thumb]"))) {
+      // A track press centers the thumb under the pointer, then drags from there.
+      const rect = track.getBoundingClientRect();
+      const thumbLeft = (event.clientX - rect.left) / rect.width - indicator.width / 2;
+      const ratio = Math.min(1, Math.max(0, thumbLeft / Math.max(0.0001, 1 - indicator.width)));
+      scrollerElement.scrollLeft = ratio * (scrollerElement.scrollWidth - scrollerElement.clientWidth);
+    }
+    indicatorDrag = { pointerId: event.pointerId, startX: event.clientX, startScroll: scrollerElement.scrollLeft };
+    try {
+      track.setPointerCapture(event.pointerId);
+    } catch {
+      // Capture is best effort; moves over the track still drag.
+    }
+  };
+  const moveIndicatorDrag = (event: PointerEvent & { currentTarget: HTMLDivElement }) => {
+    if (!scrollerElement || !indicatorDrag || indicatorDrag.pointerId !== event.pointerId) return;
+    scrollerElement.scrollLeft =
+      indicatorDrag.startScroll + (event.clientX - indicatorDrag.startX) * scrollPerIndicatorPixel(event.currentTarget);
+  };
+  const endIndicatorDrag = (event: PointerEvent & { currentTarget: HTMLDivElement }) => {
+    if (indicatorDrag?.pointerId !== event.pointerId) return;
+    indicatorDrag = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
   let measureFrame = 0;
   const scheduleMeasureMatrixRows = () => {
     if (measureFrame) return;
@@ -552,6 +609,7 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
       measureFrame = 0;
       measureMatrixRows();
       syncVisibleBank();
+      updateScrollIndicator();
     });
   };
   createEffect(() => {
@@ -636,7 +694,11 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
     syncVisibleBank();
     scheduleMeasureMatrixRows();
     const resizeObserver = new ResizeObserver(scheduleMeasureMatrixRows);
-    if (scrollerElement) resizeObserver.observe(scrollerElement);
+    if (scrollerElement) {
+      resizeObserver.observe(scrollerElement);
+      const content = scrollerElement.querySelector<HTMLElement>(".sceneMatrixColumns");
+      if (content) resizeObserver.observe(content);
+    }
     const closeMenuOnOutsidePointer = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
@@ -1138,7 +1200,10 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
         ref={(element) => {
           scrollerElement = element;
         }}
-        onScroll={syncVisibleBank}
+        onScroll={() => {
+          syncVisibleBank();
+          updateScrollIndicator();
+        }}
         data-wheel-scroll-surface="scene-matrix-banks"
         onWheel={handleMatrixWheel}
       >
@@ -1604,6 +1669,25 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
           </For>
         </div>
       </div>
+      <Show when={scrollIndicator()}>
+        {(indicator) => (
+          <div
+            class="sceneMatrixScrollIndicator"
+            data-scene-matrix-scroll-indicator
+            aria-hidden="true"
+            onPointerDown={startIndicatorDrag}
+            onPointerMove={moveIndicatorDrag}
+            onPointerUp={endIndicatorDrag}
+            onPointerCancel={endIndicatorDrag}
+          >
+            <span
+              class="sceneMatrixScrollThumb"
+              data-scene-matrix-scroll-thumb
+              style={{ left: `${indicator().left * 100}%`, width: `${indicator().width * 100}%` }}
+            />
+          </div>
+        )}
+      </Show>
     </section>
   );
 }

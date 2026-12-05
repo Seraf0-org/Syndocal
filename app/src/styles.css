@@ -32478,7 +32478,43 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  /* Hidden: a layout scrollbar steals card height and drops a matrix row when
+     the bank overflows. .sceneMatrixScrollIndicator overlays the position. */
+  scrollbar-width: none;
+}
+
+.sceneMatrixScroller::-webkit-scrollbar {
+  display: none;
+}
+
+.sceneMatrixPanel {
+  position: relative;
+}
+
+.sceneMatrixScrollIndicator {
+  position: absolute;
+  right: 6px;
+  bottom: 1px;
+  left: 6px;
+  z-index: 3;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--theme-text) 7%, transparent);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.sceneMatrixScrollThumb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--theme-text) 32%, transparent);
+}
+
+.sceneMatrixScrollIndicator:hover .sceneMatrixScrollThumb,
+.sceneMatrixScrollIndicator:active .sceneMatrixScrollThumb {
+  background: color-mix(in srgb, var(--theme-text) 55%, transparent);
 }
 
 .sceneMatrixAuthorityUnavailable {

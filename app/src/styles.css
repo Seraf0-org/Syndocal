@@ -11285,7 +11285,8 @@ progress {
 
 .positionToolDeck {
   display: grid;
-  grid-template-rows: 29px minmax(0, 1fr);
+  /* One pane: movement limits are edited in Setup, so the deck has no tabs. */
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .positionToolTabs {
@@ -31862,8 +31863,8 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 }
 
 .attributeDeskSurface > .positionControlPanel {
-  flex-basis: 476px;
-  width: 476px;
+  flex-basis: 432px;
+  width: 432px;
   grid-template-rows: auto minmax(0, 1fr);
 }
 
@@ -31917,28 +31918,48 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 }
 
 /* The pad is the primary position tool, as in Daslight's editor: the pad
-   column keeps its natural width (pad + axis sliders) and the numeric/limits
-   deck gets a fixed narrower column, which frees desk width for the faders.
-   Tabs size to their labels so "Movement Limits" stays on one line, and the
-   Nudge select gets the wider third so "Medium" is not clipped. */
+   column takes the rest and the numeric/nudge deck gets a fixed narrow column,
+   which frees desk width for the faders. Tabs size to their labels so
+   "Numeric / Nudge" stays on one line, and the Nudge select gets the wider
+   third so "Medium" is not clipped. */
 .layoutSharedWorkspace.layoutControl.controlModeEdit .controlContextPane .attributeDeskSurface .positionControlPanel .positionConsoleSurface,
 .attributeDeskSurface .positionControlPanel .positionConsoleSurface {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 232px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--position-tool-deck-width, 212px));
 }
 
-.attributeDeskSurface .positionToolTabs,
+/* The header is hidden in the desk, so the console fills the second row
+   instead of sizing to its content. */
+.layoutControl.controlModeEdit .attributeDeskSurface > .visualControlPanel.positionControlPanel:has(.positionReadoutStrip),
+.attributeDeskSurface > .positionControlPanel {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+/* Pan and Tilt have their own channel faders right of the panel (as in
+   Daslight), so the pad stands alone without duplicate axis sliders. */
+.layoutSharedWorkspace.layoutControl.controlModeEdit .controlContextPane .attributeDeskSurface .positionControlPanel .positionPadRow,
+.attributeDeskSurface .positionControlPanel .positionPadRow {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .attributeDeskSurface .positionDetailTabs {
   grid-template-columns: auto auto;
 }
 
-.attributeDeskSurface .positionToolTabs button,
 .attributeDeskSurface .positionDetailTabs button {
+  min-height: 30px;
+  padding-inline: 6px;
+  letter-spacing: 0;
   white-space: nowrap;
 }
 
 .controlContextPane .attributeDeskSurface .positionToolPane .positionDirectGrid,
 .attributeDeskSurface .positionToolPane .positionDirectGrid {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.8fr);
+}
+
+.controlContextPane .attributeDeskSurface .positionToolPane .positionDirectGrid select,
+.attributeDeskSurface .positionToolPane .positionDirectGrid select {
+  padding-inline: 4px 2px;
 }
 
 .attributeDeskSurface > .colorWheelSlotPanel,

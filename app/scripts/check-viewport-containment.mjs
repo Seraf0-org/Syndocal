@@ -12867,9 +12867,10 @@ function hasExpectedControlModeSurface(result) {
       result.visiblePositionReadoutCount >= 1 &&
       result.visiblePositionConsoleCount === 1 &&
       result.visiblePositionToolDeckCount === 1 &&
-      result.visiblePositionToolTabCount === 2 &&
-      result.visibleActivePositionToolTabCount === 1 &&
-      result.visiblePositionAxisSliderCount === 2 &&
+      // Movement limits are edited in Setup and Pan/Tilt have channel
+      // faders, so the desk panel shows no tool tabs and no axis sliders.
+      result.visiblePositionToolTabCount === 0 &&
+      result.visiblePositionAxisSliderCount === 0 &&
       result.positionConsoleHorizontalOverflowPx <= 1 &&
       result.positionToolPaneHorizontalOverflowPx <= 1 &&
       ["auto", "scroll"].includes(result.positionToolPaneOverflowY) &&
@@ -12885,17 +12886,6 @@ function hasExpectedControlModeSurface(result) {
       result.visibleCuePanelCount === 0 &&
       result.visibleTimelinePanelCount === 0 &&
       result.visibleVideoControlPanelCount === 0;
-    if (result.label.startsWith("control-edit-position-limits-")) {
-      return (
-        hasPositionConsole &&
-        result.visibleControlLimitPanelCount === 1 &&
-        result.visiblePositionDirectControlCount === 0 &&
-        result.visiblePositionNudgeButtonCount === 0 &&
-        result.visiblePositionTargetButtonCount === 0 &&
-        result.visiblePositionTransformButtonCount === 0 &&
-        result.visiblePositionFavoriteButtonCount === 0
-      );
-    }
     if (result.label.startsWith("control-edit-position-presets-")) {
       // Presets surface: nine target points and the favorites, nudge tools hidden.
       return (
@@ -18417,20 +18407,6 @@ async function runViewport(client, viewport, { recycleForLayeredTimeline = null 
       await sleep(80);
       results.push(await measure(client, `control-edit-position-presets-${viewport.width}x${viewport.height}`));
       await clickVisibleByText(client, ".positionDetailTabs button", "Numeric / Nudge");
-      await sleep(80);
-      await client.evaluate("document.querySelector('#position-tool-tab-position')?.focus()");
-      await pressKey(client, "ArrowRight");
-      await sleep(120);
-      if (shouldCaptureViewport(viewport)) {
-        const screenshot = await client.send("Page.captureScreenshot", { format: "png", fromSurface: true });
-        writeFileSync(
-          join(screenshotDir, `control-edit-static-position-limits-${viewport.width}x${viewport.height}.png`),
-          screenshot.data,
-          "base64",
-        );
-      }
-      results.push(await measure(client, `control-edit-position-limits-${viewport.width}x${viewport.height}`));
-      await clickVisibleSelector(client, "#position-tool-tab-position");
       await sleep(80);
       await clickVisibleByText(client, ".attributeCategoryRail button", "Color");
       await sleep(120);
@@ -39796,15 +39772,12 @@ async function runControlEditPositionViewport(client, viewport) {
     };
     const writeHeader = document.querySelector("[data-control-fader-write-header]");
     const compactReadout = document.querySelector("[data-control-fader-compact-readout]");
-    const positionTab = document.querySelector("#position-tool-tab-position");
-    const limitsTab = document.querySelector("#position-tool-tab-limits");
     return {
-      positionTabVisible: visible(positionTab),
-      positionTabSelected: positionTab?.getAttribute("aria-selected") === "true",
       positionPaneVisible: visible(document.querySelector("#position-tool-pane-position")),
-      limitsTabVisible: visible(limitsTab),
-      limitsTabSelected: limitsTab?.getAttribute("aria-selected") === "true",
-      limitsPaneVisible: visible(document.querySelector("#position-tool-pane-limits")),
+      // Movement limits moved to Setup: no tab, pane or limit editor here.
+      limitsTabPresent: Boolean(document.querySelector("#position-tool-tab-limits, .positionToolTabs")),
+      limitsPanePresent: Boolean(document.querySelector("#position-tool-pane-limits, .positionControlPanel .controlLimitPanel")),
+      axisSliderCount: document.querySelectorAll(".positionControlPanel .axisSlider").length,
       panTiltPadVisible: visible(document.querySelector(".positionControlPanel .panTiltPad")),
       fixtureTypeColumnCount: [...document.querySelectorAll("[data-fixture-type-column]")].filter(visible).length,
       targetKind: writeHeader?.getAttribute("data-control-fader-target-kind") ?? "empty",
@@ -39813,23 +39786,13 @@ async function runControlEditPositionViewport(client, viewport) {
   })()`);
 
   const initial = await measurePositionConsole();
-  await client.evaluate("document.querySelector('#position-tool-tab-position')?.focus()");
-  await pressKey(client, "ArrowRight");
-  await sleep(120);
-  const limits = await measurePositionConsole();
-  await clickVisibleSelector(client, "#position-tool-tab-position");
-  await sleep(80);
-  const restored = await measurePositionConsole();
 
   const conditions = [
-    ["positionTabVisible", () => initial.positionTabVisible],
-    ["positionTabSelected", () => initial.positionTabSelected],
     ["positionPaneVisible", () => initial.positionPaneVisible],
-    ["limitsTabVisible", () => initial.limitsTabVisible],
     ["panTiltPadVisible", () => initial.panTiltPadVisible],
+    ["movementLimitsLiveInSetup", () => !initial.limitsTabPresent && !initial.limitsPanePresent],
+    ["noDuplicateAxisSliders", () => initial.axisSliderCount === 0],
     ["legacyGroupEditorPreserved", () => initial.targetKind === "group" && initial.fixtureTypeColumnCount === 0],
-    ["arrowRightOpensLimits", () => limits.limitsTabSelected && limits.limitsPaneVisible],
-    ["positionTabRestoresPositionPane", () => restored.positionTabSelected && restored.positionPaneVisible],
   ];
   const checks = Object.fromEntries(conditions.map(([name, check]) => {
     try {
@@ -39845,8 +39808,6 @@ async function runControlEditPositionViewport(client, viewport) {
     checks,
     failedChecks,
     initial,
-    limits,
-    restored,
   };
 }
 
@@ -40224,9 +40185,9 @@ async function main() {
         positionResults.push(result);
         console.log(
           `${result.passed ? "pass" : "fail"} ${result.label} ` +
-            `tab=${result.initial.positionTabVisible}/${result.initial.positionTabSelected} ` +
-            `pad=${result.initial.panTiltPadVisible} limits=${result.limits.limitsPaneVisible} ` +
-            `restored=${result.restored.positionPaneVisible} target=${result.initial.targetKind} ` +
+            `pane=${result.initial.positionPaneVisible} pad=${result.initial.panTiltPadVisible} ` +
+            `limitsHere=${result.initial.limitsTabPresent || result.initial.limitsPanePresent} ` +
+            `axisSliders=${result.initial.axisSliderCount} target=${result.initial.targetKind} ` +
             `columns=${result.initial.fixtureTypeColumnCount} failed=${JSON.stringify(result.failedChecks)}`,
         );
       }

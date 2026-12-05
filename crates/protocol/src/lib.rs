@@ -10120,6 +10120,25 @@ pub enum StageObjectKind {
     Mask,
 }
 
+/// One member of a saved fixture selection. `cell` names a 1-based cell of a
+/// multi-cell fixture; absence means the whole fixture.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FixtureSelectionMember {
+    pub fixture_id: FixtureId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell: Option<u32>,
+}
+
+/// A user-saved fixture selection (Daslight "Selections"). Unlike fixture
+/// groups it is not a fixture attribute: it is an ordered member list, and the
+/// order is the pick order that recall restores.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FixtureSelectionSummary {
+    pub id: u32,
+    pub label: String,
+    pub members: Vec<FixtureSelectionMember>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StageObjectSummary {
     pub id: StageObjectId,
@@ -10379,6 +10398,10 @@ pub struct EngineSnapshot {
     pub stage_map_presets: Vec<StageMapPresetSummary>,
     #[serde(default)]
     pub stage_objects: Vec<StageObjectSummary>,
+    /// Saved fixture selections. Skipped when empty so older snapshots keep
+    /// their exact serialized bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fixture_selections: Vec<FixtureSelectionSummary>,
     /// T11 show-owned composed Touch layout. Empty layouts are skipped so a
     /// legacy v1 snapshot serializes to exactly the same bytes as before T11.
     #[serde(default, skip_serializing_if = "TouchSurfaceSummary::is_empty")]
@@ -13404,6 +13427,7 @@ impl Default for EngineSnapshot {
             stage_map: StageMapConfig::default(),
             stage_map_presets: Vec::new(),
             stage_objects: Vec::new(),
+            fixture_selections: Vec::new(),
             touch_surface: TouchSurfaceSummary::default(),
             dmx_preview: vec![0; 512],
             dmx_previews: vec![DmxUniversePreview {

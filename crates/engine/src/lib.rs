@@ -144,6 +144,7 @@ use io::{
 };
 #[cfg(test)]
 use protocol::StageObjectKind;
+use protocol::FixtureSelectionSummary;
 use protocol::{
     normalize_legacy_video_clip_slots, normalize_legacy_video_effect_chains,
     normalize_legacy_video_media_assets, normalize_timeline_bank,
@@ -3530,6 +3531,9 @@ pub enum StageProjectMutation {
     /// recreated.
     SetStageObject(StageObjectSummary),
     RemoveStageObject(StageObjectId),
+    /// Replaces the whole saved-selection list. Create, rename, delete and
+    /// reorder are all list edits, so one Set keeps each an atomic step.
+    SetFixtureSelections(Vec<FixtureSelectionSummary>),
 }
 
 /// Explicit outcome of an acknowledged Stage project mutation. `Unchanged`
@@ -20871,6 +20875,7 @@ enum PendingCommandRollback {
         stage_map: StageMapConfig,
         stage_map_presets: Vec<StageMapPresetSummary>,
         stage_objects: Vec<StageObjectSummary>,
+        fixture_selections: Vec<FixtureSelectionSummary>,
         last_error: Option<String>,
     },
     RestoreCueLists {
@@ -21488,6 +21493,7 @@ struct EngineRuntime {
     stage_map: StageMapConfig,
     stage_map_presets: Vec<StageMapPresetSummary>,
     stage_objects: Vec<StageObjectSummary>,
+    fixture_selections: Vec<FixtureSelectionSummary>,
     touch_surface: TouchSurfaceSummary,
     touch_surface_dirty: bool,
     active_cue_id: Option<CueId>,
@@ -21937,6 +21943,7 @@ impl EngineRuntime {
             stage_map: StageMapConfig::default(),
             stage_map_presets: Vec::new(),
             stage_objects: Vec::new(),
+            fixture_selections: Vec::new(),
             touch_surface: TouchSurfaceSummary::default(),
             touch_surface_dirty: false,
             active_cue_id: None,
@@ -22588,6 +22595,14 @@ impl EngineRuntime {
                 }
                 Ok(StageProjectMutationOutcome::Applied)
             }
+            StageProjectMutation::SetFixtureSelections(selections) => {
+                let selections = validate_fixture_selections(selections)?;
+                if self.fixture_selections == selections {
+                    return Ok(StageProjectMutationOutcome::Unchanged);
+                }
+                self.fixture_selections = selections;
+                Ok(StageProjectMutationOutcome::Applied)
+            }
         }
     }
 
@@ -23028,6 +23043,7 @@ impl EngineRuntime {
             .filter_map(sanitize_stage_map_preset)
             .collect();
         self.stage_objects = sanitize_stage_objects(snapshot.stage_objects);
+        self.fixture_selections = sanitize_fixture_selections(snapshot.fixture_selections);
         self.touch_surface = snapshot.touch_surface;
         self.touch_surface_dirty = true;
         self.blackout = snapshot.blackout;
@@ -24841,6 +24857,7 @@ impl EngineRuntime {
                     stage_map: self.stage_map,
                     stage_map_presets: self.stage_map_presets.clone(),
                     stage_objects: self.stage_objects.clone(),
+                    fixture_selections: self.fixture_selections.clone(),
                     last_error: previous_last_error.clone(),
                 };
                 let result = if admission.try_admit_before(expires_at) {
@@ -32425,12 +32442,14 @@ impl EngineRuntime {
                 stage_map,
                 stage_map_presets,
                 stage_objects,
+                fixture_selections,
                 last_error,
             } => {
                 self.fixtures = fixtures;
                 self.stage_map = stage_map;
                 self.stage_map_presets = stage_map_presets;
                 self.stage_objects = stage_objects;
+                self.fixture_selections = fixture_selections;
                 self.last_error = last_error;
             }
             PendingCommandRollback::RestoreCueLists {
@@ -51827,6 +51846,7 @@ impl EngineRuntime {
             stage_map: self.stage_map,
             stage_map_presets: self.stage_map_presets.clone(),
             stage_objects: self.stage_objects.clone(),
+            fixture_selections: self.fixture_selections.clone(),
             touch_surface,
             dmx_preview: self.last_frame.to_vec(),
             dmx_previews: self.dmx_preview_snapshot(),
@@ -69579,6 +69599,69 @@ fn sanitize_stage_map_preset(mut preset: StageMapPresetSummary) -> Option<StageM
     Some(preset)
 }
 
+pub const MAX_FIXTURE_SELECTIONS: usize = 256;
+pub const MAX_FIXTURE_SELECTION_MEMBERS: usize = 4096;
+
+fn normalize_fixture_selection(
+    mut selection: FixtureSelectionSummary,
+) -> Result<FixtureSelectionSummary, String> {
+    selection.label = selection.label.trim().to_string();
+    if selection.id == 0 {
+        return Err("Selection id must be positive".to_string());
+    }
+    if selection.label.is_empty() {
+        return Err("Selection name is required".to_string());
+    }
+    if selection.label.chars().count() > 80 {
+        return Err("Selection name must be 80 characters or fewer".to_string());
+    }
+    if selection.members.len() > MAX_FIXTURE_SELECTION_MEMBERS {
+        return Err(format!(
+            "A selection can hold at most {MAX_FIXTURE_SELECTION_MEMBERS} members"
+        ));
+    }
+    // Keep the first occurrence so the saved pick order survives.
+    let mut seen = HashSet::new();
+    selection
+        .members
+        .retain(|member| member.cell != Some(0) && seen.insert((member.fixture_id, member.cell)));
+    Ok(selection)
+}
+
+/// Authoring path: any invalid entry rejects the whole list.
+fn validate_fixture_selections(
+    selections: Vec<FixtureSelectionSummary>,
+) -> Result<Vec<FixtureSelectionSummary>, String> {
+    if selections.len() > MAX_FIXTURE_SELECTIONS {
+        return Err(format!(
+            "A project can contain at most {MAX_FIXTURE_SELECTIONS} selections"
+        ));
+    }
+    let mut ids = HashSet::new();
+    let mut normalized = Vec::with_capacity(selections.len());
+    for selection in selections {
+        let selection = normalize_fixture_selection(selection)?;
+        if !ids.insert(selection.id) {
+            return Err(format!("Selection {} is listed twice", selection.id));
+        }
+        normalized.push(selection);
+    }
+    Ok(normalized)
+}
+
+/// Load path: drop invalid entries instead of refusing the project.
+fn sanitize_fixture_selections(
+    selections: Vec<FixtureSelectionSummary>,
+) -> Vec<FixtureSelectionSummary> {
+    let mut ids = HashSet::new();
+    selections
+        .into_iter()
+        .filter_map(|selection| normalize_fixture_selection(selection).ok())
+        .filter(|selection| ids.insert(selection.id))
+        .take(MAX_FIXTURE_SELECTIONS)
+        .collect()
+}
+
 fn sanitize_stage_objects(objects: Vec<StageObjectSummary>) -> Vec<StageObjectSummary> {
     let mut seen = HashSet::new();
     let mut sanitized = objects
@@ -80276,6 +80359,99 @@ mod tests {
         runtime.stage_objects = vec![allocator_stage_object(1)];
         runtime.last_error = Some("A diagnostic".to_string());
         runtime
+    }
+
+    fn saved_selection(id: u32, label: &str, fixture_ids: &[FixtureId]) -> FixtureSelectionSummary {
+        FixtureSelectionSummary {
+            id,
+            label: label.to_string(),
+            members: fixture_ids
+                .iter()
+                .map(|fixture_id| protocol::FixtureSelectionMember {
+                    fixture_id: *fixture_id,
+                    cell: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn saved_fixture_selections_keep_pick_order_and_round_trip_through_snapshot() {
+        let mut runtime = stage_transaction_d4_seed_runtime();
+        let mut first = saved_selection(1, "  Front wash  ", &[7, 3, 7, 5]);
+        first.members.push(protocol::FixtureSelectionMember {
+            fixture_id: 3,
+            cell: Some(2),
+        });
+        let outcome = runtime
+            .apply_classified_stage_project_mutation(StageProjectMutation::SetFixtureSelections(
+                vec![first, saved_selection(2, "Backs", &[9])],
+            ))
+            .expect("valid selections apply");
+        assert_eq!(outcome, StageProjectMutationOutcome::Applied);
+        let saved = &runtime.fixture_selections[0];
+        assert_eq!(saved.label, "Front wash");
+        assert_eq!(
+            saved
+                .members
+                .iter()
+                .map(|member| (member.fixture_id, member.cell))
+                .collect::<Vec<_>>(),
+            vec![(7, None), (3, None), (5, None), (3, Some(2))],
+            "duplicates drop and the first-pick order survives"
+        );
+
+        let same = runtime.fixture_selections.clone();
+        assert_eq!(
+            runtime
+                .apply_classified_stage_project_mutation(
+                    StageProjectMutation::SetFixtureSelections(same)
+                )
+                .unwrap(),
+            StageProjectMutationOutcome::Unchanged
+        );
+
+        let snapshot = runtime.build_snapshot(0);
+        assert_eq!(snapshot.fixture_selections, runtime.fixture_selections);
+        let json = serde_json::to_string(&snapshot.fixture_selections).unwrap();
+        assert!(!json.contains("\"cell\":null"), "whole-fixture members omit cell");
+        let mut reloaded = stage_transaction_d4_seed_runtime();
+        reloaded.fixture_selections =
+            sanitize_fixture_selections(snapshot.fixture_selections.clone());
+        assert_eq!(reloaded.fixture_selections, runtime.fixture_selections);
+    }
+
+    #[test]
+    fn saved_fixture_selections_reject_invalid_lists_without_partial_writes() {
+        let mut runtime = stage_transaction_d4_seed_runtime();
+        runtime
+            .apply_classified_stage_project_mutation(StageProjectMutation::SetFixtureSelections(
+                vec![saved_selection(1, "Keep", &[1])],
+            ))
+            .unwrap();
+        let before = runtime.fixture_selections.clone();
+        for invalid in [
+            vec![saved_selection(1, "   ", &[1])],
+            vec![saved_selection(0, "Zero", &[1])],
+            vec![saved_selection(1, "A", &[1]), saved_selection(1, "B", &[2])],
+            vec![saved_selection(1, &"x".repeat(81), &[1])],
+        ] {
+            assert!(runtime
+                .apply_classified_stage_project_mutation(
+                    StageProjectMutation::SetFixtureSelections(invalid)
+                )
+                .is_err());
+            assert_eq!(runtime.fixture_selections, before);
+        }
+        assert_eq!(
+            sanitize_fixture_selections(vec![
+                saved_selection(1, "   ", &[1]),
+                saved_selection(2, "Valid", &[4]),
+                saved_selection(2, "Duplicate id", &[5]),
+            ]),
+            vec![saved_selection(2, "Valid", &[4])],
+            "load drops invalid entries instead of refusing the project"
+        );
     }
 
     #[test]

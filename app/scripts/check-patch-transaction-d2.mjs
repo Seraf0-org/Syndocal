@@ -211,6 +211,7 @@ const stageRoutes = {
     "remove_stage_map_preset",
     "set_stage_object",
     "remove_stage_object",
+    "set_fixture_selections",
   ],
   stageObjectId: ["add_stage_object"],
   label: ["save_stage_map_preset", "import_stage_map_preset"],
@@ -236,7 +237,7 @@ const stageArgsByRoute = new Map([
   ["import_stage_map_preset", { preset: { label: "  Imported  " } }],
 ]);
 const stageArgs = (route) => stageArgsByRoute.get(route) ?? {};
-assert.equal(allStageRoutes.length, 10, "ten Stage routes include the atomic fixture group transform");
+assert.equal(allStageRoutes.length, 11, "eleven Stage routes include the atomic fixture group transform and saved selections");
 for (const route of allStageRoutes) {
   const receipt = validStageReceiptByRoute.get(route);
   assert.equal(

@@ -383,6 +383,7 @@ export const FRONTEND_TAURI_INVOKE_COMMANDS = [
   "set_fixture_park",
   "set_fixture_patch",
   "set_fixture_patches",
+  "set_fixture_selections",
   "set_fixture_solo",
   "set_fixture_transform",
   "set_fixture_transforms",

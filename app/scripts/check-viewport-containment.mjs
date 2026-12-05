@@ -6227,9 +6227,11 @@ async function runControlStageChromeViewport(client, viewport) {
     ["controlSelectionDrawerAndEditorsAbsent", () =>
       control.visibleControlSelectionSearchCount === 0 &&
       control.visibleControlSelectionEditActionCount === 0],
-    ["controlSelectionNameListPresent", () =>
+    // Saved Selections (Daslight list beside the stage): the list and its
+    // create button are always present; rows exist only once saved.
+    ["controlSavedSelectionListPresent", () =>
       control.visibleControlStageSelectionListCount === 1 &&
-      control.visibleControlStageSelectionNameCount >= 1],
+      control.visibleControlStageSelectionCreateCount === 1],
     ["controlToolRowHasThirteenItemsAndTwelveSvgIcons", () =>
       control.visibleControlStageToolRowCount === 1 &&
       control.visibleControlStageToolItemCount === 13 &&
@@ -10379,6 +10381,7 @@ async function measure(client, label) {
       visibleControlStageSelectionNameCount: visibleCount(
         '[data-control-stage-selection-list] [role="listitem"]'
       ),
+      visibleControlStageSelectionCreateCount: visibleCount('[data-control-stage-selection-create]'),
       controlStageToolItemsShareOneRow: (() => {
         const items = visibleElements('[data-control-stage-tool-item], [data-control-stage-mapping-link]');
         if (items.length !== 14) return false;

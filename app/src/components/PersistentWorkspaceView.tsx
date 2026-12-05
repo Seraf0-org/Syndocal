@@ -57,6 +57,12 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
   const invoke = props.invokeCommand;
   const {
     poppedPanes,
+    fixtureSelectionRows,
+    activeFixtureSelectionId,
+    createFixtureSelection,
+    recallFixtureSelection,
+    renameFixtureSelection,
+    deleteFixtureSelection,
     lowerSplitRatio,
     timelinePaneExpanded,
     togglePaneWindow,
@@ -835,6 +841,15 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
               if (fixture && mappingStageTool() === "rotate") selectMappingFixture(fixture, event);
               beginMappingFixtureDrag(event, fixtureId);
             },
+          }}
+          savedSelections={{
+            rows: fixtureSelectionRows(),
+            activeSelectionId: activeFixtureSelectionId(),
+            canCreate: selectedMappingFixtures().length > 0,
+            onCreate: () => void createFixtureSelection(),
+            onRecall: recallFixtureSelection,
+            onRename: (selectionId, label) => void renameFixtureSelection(selectionId, label),
+            onDelete: (selectionId) => void deleteFixtureSelection(selectionId),
           }}
           selection={{
             selectedFixtureCount: selectedMappingFixtures().length,

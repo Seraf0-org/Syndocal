@@ -484,6 +484,7 @@ import type {
   StageMapPresetSummary,
   StageObjectKind,
   StageObjectSummary,
+  FixtureSelectionSummary,
   ChildTimelineSummary,
   TimelineCueEventSummary,
   TimelineEventPlacementUpdate,
@@ -1343,6 +1344,7 @@ const projectMutationCommands = new Set([
   "import_stage_map_preset",
   "add_stage_object",
   "set_stage_object",
+  "set_fixture_selections",
   "remove_stage_object",
   "set_touch_surface",
   "set_operator_policy",
@@ -11035,6 +11037,91 @@ function createAppView() {
     setSelectedMappingFixtureIds([]);
     setSelectedFixtureId(null);
     setMessage(count > 0 ? `Cleared ${count} mapped fixture pick${count === 1 ? "" : "s"}.` : "No mapped fixtures are picked.");
+  };
+
+  // Saved fixture selections (Daslight "Selections"). The pick is fixture
+  // level today, so recall restores whole fixtures in the saved order.
+  const fixtureSelections = createMemo(() => snapshot().fixture_selections ?? []);
+  const fixtureSelectionFixtureIds = (selection: FixtureSelectionSummary) => {
+    const fixtures = mappingFixtureById();
+    const ids: number[] = [];
+    for (const member of selection.members) {
+      if (fixtures.has(member.fixture_id) && !ids.includes(member.fixture_id)) ids.push(member.fixture_id);
+    }
+    return ids;
+  };
+  const fixtureSelectionRows = createMemo(() =>
+    fixtureSelections().map((selection) => ({
+      id: selection.id,
+      label: selection.label,
+      memberCount: fixtureSelectionFixtureIds(selection).length,
+    })),
+  );
+  /** The row outlined as active: the saved set equal to the current pick. */
+  const activeFixtureSelectionId = createMemo(() => {
+    const picked = selectedMappingFixtureIds();
+    if (picked.length === 0) return null;
+    const pickedSet = new Set(picked);
+    const match = fixtureSelections().find((selection) => {
+      const ids = fixtureSelectionFixtureIds(selection);
+      return ids.length === pickedSet.size && ids.every((id) => pickedSet.has(id));
+    });
+    return match?.id ?? null;
+  });
+  const writeFixtureSelections = async (selections: FixtureSelectionSummary[], successMessage: string) => {
+    try {
+      await invoke("set_fixture_selections", { selections });
+      await refreshSnapshot();
+      setMessage(successMessage);
+    } catch (error) {
+      setMessage(String(error));
+    }
+  };
+  const createFixtureSelection = async () => {
+    const picked = selectedMappingFixtureIds();
+    if (picked.length === 0) {
+      setMessage("Pick fixtures before saving a selection.");
+      return;
+    }
+    const current = fixtureSelections();
+    const id = current.reduce((max, selection) => Math.max(max, selection.id), 0) + 1;
+    const usedLabels = new Set(current.map((selection) => selection.label));
+    let number = current.length + 1;
+    while (usedLabels.has(`Selection ${number}`)) number += 1;
+    const label = `Selection ${number}`;
+    await writeFixtureSelections(
+      [...current, { id, label, members: picked.map((fixtureId) => ({ fixture_id: fixtureId })) }],
+      `Saved ${label} (${picked.length} fixture${picked.length === 1 ? "" : "s"}).`,
+    );
+  };
+  const recallFixtureSelection = (selectionId: number) => {
+    const selection = fixtureSelections().find((candidate) => candidate.id === selectionId);
+    if (!selection) return;
+    const ids = fixtureSelectionFixtureIds(selection);
+    const first = ids.length > 0 ? mappingFixtureById().get(ids[0]) : undefined;
+    if (!first) {
+      setMessage(`${selection.label} has no patched fixtures.`);
+      return;
+    }
+    activateFixture(first);
+    setSelectedMappingFixtureIds(ids);
+  };
+  const renameFixtureSelection = async (selectionId: number, label: string) => {
+    const current = fixtureSelections();
+    if (!current.some((selection) => selection.id === selectionId)) return;
+    await writeFixtureSelections(
+      current.map((selection) => (selection.id === selectionId ? { ...selection, label } : selection)),
+      `Renamed selection to ${label}.`,
+    );
+  };
+  const deleteFixtureSelection = async (selectionId: number) => {
+    const current = fixtureSelections();
+    const removed = current.find((selection) => selection.id === selectionId);
+    if (!removed) return;
+    await writeFixtureSelections(
+      current.filter((selection) => selection.id !== selectionId),
+      `Deleted ${removed.label}.`,
+    );
   };
 
   const openSceneFxFromMapping = () => {
@@ -27798,6 +27885,12 @@ function createAppView() {
   };
 
   const persistentWorkspaceModel = {
+    fixtureSelectionRows,
+    activeFixtureSelectionId,
+    createFixtureSelection,
+    recallFixtureSelection,
+    renameFixtureSelection,
+    deleteFixtureSelection,
     poppedPanes,
     lowerSplitRatio,
     timelinePaneExpanded,

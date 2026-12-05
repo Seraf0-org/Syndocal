@@ -38,6 +38,7 @@ pub(super) fn clone_public_snapshot(snapshot: &EngineSnapshot) -> EngineSnapshot
         stage_map: snapshot.stage_map,
         stage_map_presets: snapshot.stage_map_presets.clone(),
         stage_objects: snapshot.stage_objects.clone(),
+        fixture_selections: snapshot.fixture_selections.clone(),
         touch_surface: snapshot.touch_surface.clone(),
         dmx_preview: snapshot.dmx_preview.clone(),
         dmx_previews: snapshot.dmx_previews.clone(),

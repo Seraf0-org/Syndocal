@@ -232,6 +232,7 @@ for (const stageRoute of [
   "add_stage_object",
   "set_stage_object",
   "remove_stage_object",
+  "set_fixture_selections",
 ]) {
   assert.match(
     mutationSection,

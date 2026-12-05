@@ -23,7 +23,8 @@ export type StageRendererTicketedCommand =
   | "import_stage_map_preset"
   | "add_stage_object"
   | "set_stage_object"
-  | "remove_stage_object";
+  | "remove_stage_object"
+  | "set_fixture_selections";
 
 const stageRendererTicketedCommands: readonly string[] = [
   "set_fixture_transform",
@@ -36,6 +37,7 @@ const stageRendererTicketedCommands: readonly string[] = [
   "add_stage_object",
   "set_stage_object",
   "remove_stage_object",
+  "set_fixture_selections",
 ];
 
 export const isStageRendererTicketedCommand = (command: string): command is StageRendererTicketedCommand =>
@@ -54,6 +56,7 @@ const stageRoutePayloadFamily = (
     case "remove_stage_map_preset":
     case "set_stage_object":
     case "remove_stage_object":
+    case "set_fixture_selections":
       return "unit";
     case "add_stage_object":
       return "stage_object_id";

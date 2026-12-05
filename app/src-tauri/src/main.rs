@@ -214,7 +214,7 @@ use protocol::{
     CustomFixtureProfileRequest, DmxControlMapping, DmxInputConfig, DmxInputProtocol,
     DmxInputStatus, DmxModeSummary, DmxOutputConfig, DmxOutputProtocol, EffectBeamTarget, EffectId,
     EffectKind, EffectParamsSnapshot, EffectPreset, EffectSummary, EngineSnapshot, EngineTelemetry,
-    ExclusiveVideoTakeRequest, FixtureGroupSummary, FixtureId, FixtureLimits, FixturePreset,
+    ExclusiveVideoTakeRequest, FixtureGroupSummary, FixtureId, FixtureSelectionSummary, FixtureLimits, FixturePreset,
     FixtureProfileSummary, GeometrySummary, LearnedDmxControl, LearnedMidiControl,
     LearnedOscControl, LfoEffectRequest, MachineOutputRole, MappingEffectRequest,
     MediaAssetAvailability, MediaAssetId, MediaAssetRelinkOutcome, MediaAssetRelinkPolicy,
@@ -25540,7 +25540,7 @@ fn is_full_lock_correlated_terminal_recovery_runtime_route(command: &str) -> boo
         .is_ok()
 }
 
-const RECEIPT_BACKED_SELF_ADMITTED_RENDERER_ROUTES: [&str; 12] = [
+const RECEIPT_BACKED_SELF_ADMITTED_RENDERER_ROUTES: [&str; 13] = [
     "add_stage_object",
     "apply_stage_map_preset",
     "import_stage_map_preset",
@@ -25549,6 +25549,7 @@ const RECEIPT_BACKED_SELF_ADMITTED_RENDERER_ROUTES: [&str; 12] = [
     "remove_stage_object",
     "repair_fixture_profile",
     "save_stage_map_preset",
+    "set_fixture_selections",
     "set_fixture_transform",
     "set_fixture_transforms",
     "set_stage_map_config",
@@ -60991,6 +60992,7 @@ fn is_stage_project_transaction_command(command_name: &str) -> bool {
             | "add_stage_object"
             | "set_stage_object"
             | "remove_stage_object"
+            | "set_fixture_selections"
     )
 }
 
@@ -73687,6 +73689,41 @@ fn set_stage_object(
             },
         )?,
         "set_stage_object",
+    )
+}
+
+/// Replaces the saved fixture selections (Daslight "Selections"). The list is
+/// small and every edit is a list edit, so one whole-list Set keeps create,
+/// rename, delete and reorder each a single undoable Stage step.
+#[tauri::command]
+fn set_fixture_selections(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    selections: Vec<FixtureSelectionSummary>,
+    project_transaction_id: u64,
+    expected_epoch: u64,
+    owner_id: String,
+) -> Result<(), String> {
+    stage_project_transaction_unit_result(
+        apply_stage_project_mutation_in_project_transaction(
+            &state,
+            StageProjectTransactionRequest {
+                project_transaction_id,
+                expected_epoch,
+                owner_id,
+                window_label: window.label().to_string(),
+                command_name: "set_fixture_selections",
+            },
+            |_| Ok(selections),
+            |_, selections| {
+                Ok(PreparedStageProjectMutation {
+                    mutation: StageProjectMutation::SetFixtureSelections(selections),
+                    stage_object_id: None,
+                    label: None,
+                })
+            },
+        )?,
+        "set_fixture_selections",
     )
 }
 
@@ -99440,7 +99477,7 @@ pub(crate) mod tests {
 
     #[test]
     fn self_admitted_renderer_routes_are_exact_and_preserve_reply_loss_retry() {
-        const ROUTE_ADMISSION_TARGETS: [(&str, &str, &str); 12] = [
+        const ROUTE_ADMISSION_TARGETS: [(&str, &str, &str); 13] = [
             (
                 "add_stage_object",
                 "apply_stage_project_mutation_in_project_transaction",
@@ -99478,6 +99515,11 @@ pub(crate) mod tests {
             ),
             (
                 "save_stage_map_preset",
+                "apply_stage_project_mutation_in_project_transaction",
+                "apply_stage_project_mutation_in_project_transaction_with_publish",
+            ),
+            (
+                "set_fixture_selections",
                 "apply_stage_project_mutation_in_project_transaction",
                 "apply_stage_project_mutation_in_project_transaction_with_publish",
             ),
@@ -137788,6 +137830,7 @@ fn main() {
             add_stage_object,
             set_stage_object,
             remove_stage_object,
+            set_fixture_selections,
             save_stage_map_preset_file,
             load_stage_map_preset_file,
             import_stage_map_preset,

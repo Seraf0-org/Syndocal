@@ -4505,6 +4505,19 @@ export interface StageMapConfig {
 
 export type StageObjectKind = "Stage" | "Truss" | "Screen" | "Riser" | "Mask";
 
+export interface FixtureSelectionMember {
+  fixture_id: number;
+  /** 1-based cell of a multi-cell fixture; absent for the whole fixture. */
+  cell?: number | null;
+}
+
+/** A user-saved fixture selection (Daslight "Selections"), in pick order. */
+export interface FixtureSelectionSummary {
+  id: number;
+  label: string;
+  members: FixtureSelectionMember[];
+}
+
 export interface StageObjectSummary {
   id: number;
   label: string;
@@ -4641,6 +4654,8 @@ export interface EngineSnapshot {
   stage_map: StageMapConfig;
   stage_map_presets: StageMapPresetSummary[];
   stage_objects: StageObjectSummary[];
+  /** Saved fixture selections; omitted by the backend when empty. */
+  fixture_selections?: FixtureSelectionSummary[];
   touch_surface?: TouchSurfaceSummary;
   dmx_preview: number[];
   dmx_previews: DmxUniversePreview[];

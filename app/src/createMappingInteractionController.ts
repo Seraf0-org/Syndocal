@@ -90,6 +90,12 @@ interface MappingInteractionControllerOptions {
   mappingVideoOutputPreviewMapping: (drag: MappingOutputDrag, output: VideoOutputSummary) => VideoOutputMapping;
   setVideoOutputMapping: (outputId: number, mapping: VideoOutputMapping) => Promise<boolean>;
   visualizerFixtures: Accessor<VisualizerFixture[]>;
+  /**
+   * Cell-level marquee (EDIT stage). Receives the cells and single-cell
+   * fixtures inside the box in patch order; returns false to fall back to the
+   * fixture-level marquee.
+   */
+  pickMarqueeCells?: (units: { fixtureId: number; cell: number | null }[], additive: boolean) => boolean;
 }
 
 export function createMappingInteractionController(options: MappingInteractionControllerOptions) {
@@ -239,7 +245,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
     }
   };
 
-  const beginMappingFixtureDrag = (event: PointerEvent, fixtureId: number, onClick?: () => void) => {
+  const beginMappingFixtureDrag = (event: PointerEvent, fixtureId: number) => {
     if (event.button !== 0 || options.mappingStageTool() !== "select") return;
     invalidatePendingStageRotation();
     const fixture = options.snapshot().fixtures.find((candidate) => candidate.id === fixtureId);
@@ -270,7 +276,6 @@ export function createMappingInteractionController(options: MappingInteractionCo
       startClient: { x: event.clientX, y: event.clientY },
       currentClient: { x: event.clientX, y: event.clientY },
       startPositions,
-      onClick,
     });
   };
 
@@ -677,7 +682,6 @@ export function createMappingInteractionController(options: MappingInteractionCo
         || (Math.abs(delta.x) < 0.01 && Math.abs(delta.z) < 0.01)
       ) {
         options.setMappingDrag(null);
-        if (drag.kind === "fixture" && event.type !== "pointercancel") drag.onClick?.();
         return;
       }
       if (drag.kind === "fixture") {
@@ -767,13 +771,47 @@ export function createMappingInteractionController(options: MappingInteractionCo
       if (!marquee.additive) options.clearMappingFixtureSelection();
       return;
     }
+    const inBox = (point: { x: number; z: number }) =>
+      point.x >= box.x &&
+      point.x <= box.x + box.width &&
+      point.z >= box.z &&
+      point.z <= box.z + box.height;
+    if (options.pickMarqueeCells) {
+      // Daslight picks every cell the box touches, so a box can take part of
+      // a bar; single-cell fixtures are picked when their body is touched.
+      const svg = event.currentTarget;
+      const touchesBox = (element: Element) => {
+        const rect = element.getBoundingClientRect();
+        const topLeft = stageSvgPointFromClient(rect.left, rect.top, svg);
+        const bottomRight = stageSvgPointFromClient(rect.right, rect.bottom, svg);
+        return topLeft.x <= box.x + box.width && bottomRight.x >= box.x
+          && topLeft.z <= box.z + box.height && bottomRight.z >= box.z;
+      };
+      const fixtureIdOf = (element: Element) =>
+        Number(element.closest("[data-stage-fixture-id]")?.getAttribute("data-stage-fixture-id"));
+      const cellsByFixture = new Map<number, number[]>();
+      for (const element of svg.querySelectorAll("[data-stage-fixture-cell]")) {
+        const fixtureId = fixtureIdOf(element);
+        const cell = Number(element.getAttribute("data-stage-fixture-cell"));
+        if (!Number.isInteger(fixtureId) || !Number.isInteger(cell)) continue;
+        const cells = cellsByFixture.get(fixtureId) ?? [];
+        cellsByFixture.set(fixtureId, cells);
+        if (touchesBox(element) && !cells.includes(cell)) cells.push(cell);
+      }
+      const touchedBodies = new Set<number>();
+      for (const element of svg.querySelectorAll("[data-stage-fixture-shape]")) {
+        const fixtureId = fixtureIdOf(element);
+        if (Number.isInteger(fixtureId) && touchesBox(element)) touchedBodies.add(fixtureId);
+      }
+      const units = options.visualizerFixtures().flatMap((fixture): { fixtureId: number; cell: number | null }[] => {
+        const cells = cellsByFixture.get(fixture.id);
+        if (cells) return [...cells].sort((left, right) => left - right).map((cell) => ({ fixtureId: fixture.id, cell }));
+        return touchedBodies.has(fixture.id) || inBox(fixture) ? [{ fixtureId: fixture.id, cell: null }] : [];
+      });
+      if (options.pickMarqueeCells(units, marquee.additive)) return;
+    }
     const pickedIds = options.visualizerFixtures()
-      .filter((fixture) =>
-        fixture.x >= box.x &&
-        fixture.x <= box.x + box.width &&
-        fixture.z >= box.z &&
-        fixture.z <= box.z + box.height,
-      )
+      .filter(inBox)
       .map((fixture) => fixture.id);
     const nextIds = marquee.additive
       ? [...new Set([...options.selectedMappingFixtureIds(), ...pickedIds])]

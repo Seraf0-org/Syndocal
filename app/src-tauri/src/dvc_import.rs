@@ -1,4 +1,4 @@
-﻿use std::{
+use std::{
     collections::{hash_map::Entry, BTreeMap, HashMap, HashSet},
     fs,
     io::Read,
@@ -19,15 +19,15 @@ use protocol::{
     DaslightCustomCurveSource, DmxControlAction, DmxControlMapping, DmxModeSummary,
     DmxOutputConfig, DmxUniversePreview, EffectBeamTarget, EffectBlendMode, EffectClockSync,
     EffectParamsSnapshot, EngineSnapshot, FixtureGroupSummary, FixtureProfileSummary,
-    GeometrySummary, LfoEffectRequest, LfoShape, MidiControlAction, MidiControlFeedback,
-    MidiControlMapping, MidiControlMessage, MidiFeedbackMessage, MoveCoordinateMode, MoveDirection,
-    MoveEffectBeamTarget, MoveEffectRequest, MoveInterpolation, MovePathPoint,
-    PatchedFixtureSummary, ProjectFile, Rotation3, StageMapConfig, TimelineAudioClipSummary,
-    TimelineCueEventSummary, TimelineLayerKind, TimelineLayerSummary, TimelineTrackKind,
-    TouchControlBinding, TouchControlKind, TouchControlSummary, TouchFeaturePresetTarget,
-    TouchPageSummary, TouchSurfaceSummary, ValueEffectDirection, ValueEffectInterpolation,
-    ValueEffectMode, ValueEffectPoint, ValueEffectRequest, Vec3,
-    COLOR_EFFECT_SPATIAL_PARAMETER_MODEL_VERSION,
+    FixtureSelectionMember, FixtureSelectionSummary, GeometrySummary, LfoEffectRequest, LfoShape,
+    MidiControlAction, MidiControlFeedback, MidiControlMapping, MidiControlMessage,
+    MidiFeedbackMessage, MoveCoordinateMode, MoveDirection, MoveEffectBeamTarget,
+    MoveEffectRequest, MoveInterpolation, MovePathPoint, PatchedFixtureSummary, ProjectFile,
+    Rotation3, StageMapConfig, TimelineAudioClipSummary, TimelineCueEventSummary,
+    TimelineLayerKind, TimelineLayerSummary, TimelineTrackKind, TouchControlBinding,
+    TouchControlKind, TouchControlSummary, TouchFeaturePresetTarget, TouchPageSummary,
+    TouchSurfaceSummary, ValueEffectDirection, ValueEffectInterpolation, ValueEffectMode,
+    ValueEffectPoint, ValueEffectRequest, Vec3, COLOR_EFFECT_SPATIAL_PARAMETER_MODEL_VERSION,
 };
 use roxmltree::{Document, Node};
 use serde::Serialize;
@@ -341,6 +341,7 @@ fn import_bytes(bytes: &[u8], path_label: &str) -> Result<DvcImportOutcome, Stri
     report.midi_mappings = midi_mappings;
     report.dmx_mappings = parse_dmx_shortcuts(root, &profiles, &fixture_refs, &mut report);
     configure_disabled_dmx_routes(&mut snapshot);
+    snapshot.fixture_selections = parse_beam_selections(root, &fixture_refs);
 
     let fixture_group_count = direct_child(root, "FIXTUREGROUPS")
         .map(|section| element_children(section).count())
@@ -367,6 +368,12 @@ fn import_bytes(bytes: &[u8], path_label: &str) -> Result<DvcImportOutcome, Stri
         fixture_group_count,
         "Fixture groups",
         format!("{fixture_group_count} Daslight fixture group(s)"),
+    );
+    let selection_count = snapshot.fixture_selections.len();
+    report.converted.add(
+        selection_count,
+        "Selections",
+        format!("{selection_count} saved Daslight beam selection(s)"),
     );
     report.converted.add(
         bank_count,
@@ -1080,6 +1087,73 @@ fn dvc_patched_fixture_uids(patch_root: Node<'_, '_>) -> HashSet<String> {
         .filter_map(|node| node.attribute("DASUID"))
         .map(str::to_string)
         .collect()
+}
+
+/// Daslight keeps saved Selections under each fixture group as
+/// `BEAMSELECTION > BEAMS(NAME) > BEAM(FIXTURE, BEAMID, IDSELECTION)`.
+/// BEAMID is the 0-based beam (cell) and IDSELECTION the pick order. Each
+/// BEAMS becomes one Syndocal selection, in group order then file order.
+fn parse_beam_selections(
+    root: Node<'_, '_>,
+    fixture_refs: &HashMap<String, FixtureImportRef>,
+) -> Vec<FixtureSelectionSummary> {
+    let Some(section) = direct_child(root, "FIXTUREGROUPS") else {
+        return Vec::new();
+    };
+    let mut selections = Vec::new();
+    for group in element_children(section).filter(|node| node.has_tag_name("FIXTUREGROUP")) {
+        let Some(beam_selection) = direct_child(group, "BEAMSELECTION") else {
+            continue;
+        };
+        for beams in element_children(beam_selection).filter(|node| node.has_tag_name("BEAMS")) {
+            if selections.len() >= engine::MAX_FIXTURE_SELECTIONS {
+                return selections;
+            }
+            let mut picks = element_children(beams)
+                .filter(|node| node.has_tag_name("BEAM"))
+                .enumerate()
+                .filter_map(|(position, beam)| {
+                    let fixture_ref = fixture_refs.get(beam.attribute("FIXTURE")?)?;
+                    let beam_id = beam.attribute("BEAMID")?.parse::<u32>().ok()?;
+                    let order = beam
+                        .attribute("IDSELECTION")
+                        .and_then(|value| value.parse::<u32>().ok())
+                        .unwrap_or(u32::MAX);
+                    let cell = if fixture_ref.color_beam_count > 1 {
+                        if beam_id >= u32::from(fixture_ref.color_beam_count) {
+                            return None;
+                        }
+                        Some(beam_id + 1)
+                    } else if beam_id == 0 {
+                        None
+                    } else {
+                        return None;
+                    };
+                    Some((order, position, fixture_ref.fixture_id, cell))
+                })
+                .collect::<Vec<_>>();
+            picks.sort_by_key(|(order, position, _, _)| (*order, *position));
+            let mut seen = HashSet::new();
+            let members = picks
+                .into_iter()
+                .filter(|(_, _, fixture_id, cell)| seen.insert((*fixture_id, *cell)))
+                .take(engine::MAX_FIXTURE_SELECTION_MEMBERS)
+                .map(|(_, _, fixture_id, cell)| FixtureSelectionMember { fixture_id, cell })
+                .collect::<Vec<_>>();
+            if members.is_empty() {
+                continue;
+            }
+            let id = u32::try_from(selections.len() + 1).unwrap_or(u32::MAX);
+            let label = beams
+                .attribute("NAME")
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(|name| name.chars().take(80).collect::<String>())
+                .unwrap_or_else(|| format!("Selection {id}"));
+            selections.push(FixtureSelectionSummary { id, label, members });
+        }
+    }
+    selections
 }
 
 fn dvc_fixture_group_plan(
@@ -10159,6 +10233,49 @@ mod tests {
     // ChaserCatalog's mega bars #4 (ANGLE 270) and #7 (ANGLE 90) keep their
     // BEAM centres along X; Daslight draws them upright. Every drawn cell of
     // every fixture must still fill a whole stage grid square.
+    #[test]
+    fn dvc_saved_beam_selection_imports_as_ordered_cell_selection() {
+        // Saved in Daslight 5: group "mega bar rgba" holds "Selection 1" with
+        // beams 0-4 of one bar then beam 2 of the second bar (IDSELECTION 1-6).
+        let path = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../qa/specimens/MappingCatalog-Selections.dvc"
+        ));
+        let outcome = import_path(path).unwrap();
+        let selections = &outcome.project.snapshot.fixture_selections;
+        assert_eq!(selections.len(), 1);
+        let selection = &selections[0];
+        assert_eq!(selection.id, 1);
+        assert_eq!(selection.label, "Selection 1");
+        assert_eq!(selection.members.len(), 6);
+        let first_bar = selection.members[0].fixture_id;
+        let second_bar = selection.members[5].fixture_id;
+        assert_ne!(first_bar, second_bar);
+        for (index, member) in selection.members[..5].iter().enumerate() {
+            assert_eq!(member.fixture_id, first_bar);
+            assert_eq!(member.cell, Some(index as u32 + 1));
+        }
+        assert_eq!(selection.members[5].cell, Some(3));
+        assert!(outcome
+            .report
+            .converted
+            .details
+            .iter()
+            .any(|detail| detail.message.contains("1 saved Daslight beam selection")));
+
+        // A project without saved selections imports none.
+        let plain = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../qa/specimens/MappingCatalog-522-529.dvc"
+        ));
+        assert!(import_path(plain)
+            .unwrap()
+            .project
+            .snapshot
+            .fixture_selections
+            .is_empty());
+    }
+
     #[test]
     fn dvc_local_golden_moving_head_pan_tilt_keep_flagged_sixteen_bit_pairs() {
         // Generic MOVING HEAD flags X/Y as MSB (16BITSINDEX -> µX/µY) and

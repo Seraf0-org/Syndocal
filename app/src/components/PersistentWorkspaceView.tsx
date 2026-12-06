@@ -408,6 +408,7 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
     controlIsWritten,
     setAttribute,
     setGroupAttribute,
+    setGroupLiveAttribute,
     pickedFixtureTypeGroups,
     selectPickedFixtureType,
     setFixtureTypeControlValue,
@@ -867,12 +868,13 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
                     pickMappingFixtureCell(fixture, cell, true);
                     return;
                   }
-                  if (!selectedMappingFixtureIdSet().has(fixtureId)) {
-                    pickMappingFixtureCell(fixture, cell, false);
-                    beginMappingFixtureDrag(event, fixtureId);
-                    return;
-                  }
-                  beginMappingFixtureDrag(event, fixtureId, () => pickMappingFixtureCell(fixture, cell, false));
+                  // Daslight keeps the pick when a picked cell is clicked; an
+                  // unpicked cell becomes the whole pick.
+                  const pickedCells = fixturePickedCells(fixtureId);
+                  const cellIsPicked = selectedMappingFixtureIdSet().has(fixtureId)
+                    && (pickedCells === null || pickedCells.includes(cell));
+                  if (!cellIsPicked) pickMappingFixtureCell(fixture, cell, false);
+                  beginMappingFixtureDrag(event, fixtureId);
                   return;
                 }
                 beginMappingFixtureDrag(event, fixtureId);
@@ -1197,7 +1199,7 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
             }}
             isControlWritten={controlIsWritten}
             onSetFixtureAttribute={(fixtureId, attribute, value) => void setPickedAttribute(fixtureId, attribute, value)}
-            onSetGroupAttribute={setGroupAttribute}
+            onSetGroupAttribute={setGroupLiveAttribute}
           />
               </>
             }

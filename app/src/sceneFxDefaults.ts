@@ -7,7 +7,7 @@ import {
   transformMovePreview,
   movePointToPreview,
 } from "./effectVisualization";
-import { chaserDefaultSeed, chaserStepsFromTargets } from "./chaserDraft";
+import { chaserDefaultLevel, chaserDefaultSeed, chaserStepsFromTargets } from "./chaserDraft";
 import { defaultMovePathPoints } from "./moveEffect";
 import type {
   CueSummary,
@@ -91,15 +91,76 @@ const rainbowStops = [
   color: { red, green, blue },
 }));
 
+/** One picked stage cell: 1-based cell, or null for a single-cell fixture. */
+export interface SceneFxCellTarget {
+  fixtureId: number;
+  cell: number | null;
+}
+
+/**
+ * Daslight lists an FX's target cells as BEAMS in pick order. A COLOR FX made
+ * while cells are picked runs over exactly those cells.
+ */
+export const sceneFxColorBeamTargets = (cells: readonly SceneFxCellTarget[]) =>
+  cells.map((target, index) => ({
+    fixture_id: target.fixtureId,
+    beam_index: Math.max(0, (target.cell ?? 1) - 1),
+    selection_index: index,
+  }));
+
+/**
+ * The fixture's generic Dimmer feature. On a segmented RGB/RGBA fixture the
+ * engine treats a beam-targeted generic Dimmer as virtual per-cell intensity
+ * (it scales only that cell's colour), the way Daslight does.
+ */
+const genericDimmerAttribute = (fixture: PatchedFixtureSummary) =>
+  [
+    ...fixture.controls.map((control) => control.attribute),
+    ...fixture.attribute_values.map((entry) => entry.attribute),
+  ].find((attribute) => normalizedAttribute(attribute) === "dimmer") ?? null;
+
+/** Picked cells as value-domain beam targets, keeping only fixtures with a Dimmer. */
+const sceneFxDimmerBeamTargets = (
+  cells: readonly SceneFxCellTarget[],
+  fixtures: PatchedFixtureSummary[],
+) => {
+  const dimmerById = new Map(fixtures.map((fixture) => [fixture.id, genericDimmerAttribute(fixture)]));
+  return cells
+    .filter((target) => dimmerById.get(target.fixtureId))
+    .map((target, index) => ({
+      fixture_id: target.fixtureId,
+      beam_index: Math.max(0, (target.cell ?? 1) - 1),
+      selection_index: index,
+      feature_attribute: dimmerById.get(target.fixtureId) as string,
+    }));
+};
+
 export const defaultSceneFxParams = (
   family: QuickSceneFxFamily,
   cue: CueSummary,
   fixtures: PatchedFixtureSummary[],
+  pickedCells: readonly SceneFxCellTarget[] = [],
 ): EffectParamsSnapshot | null => {
-  const targets = sceneFxTargetFixtures(cue, fixtures);
-  const fixtureIds = targets.map((fixture) => fixture.id);
+  const pickedTargets = pickedCells.filter((target) =>
+    fixtures.some((fixture) => fixture.id === target.fixtureId));
+  // COLOR runs over any picked cell; CHASER and VALUE need a Dimmer feature
+  // to modulate per cell. MOVE folds picked cells to their fixtures because
+  // a cell has no Pan/Tilt of its own.
+  const dimmerBeams = family === "CHASER FX" || family === "VALUE FX"
+    ? sceneFxDimmerBeamTargets(pickedTargets, fixtures)
+    : [];
+  const cellTargets = family === "COLOR FX" || family === "MOVE FX"
+    ? pickedTargets
+    : pickedTargets.filter((target) =>
+      dimmerBeams.some((beam) => beam.fixture_id === target.fixtureId));
+  const targets = cellTargets.length > 0
+    ? fixtures.filter((fixture) => cellTargets.some((target) => target.fixtureId === fixture.id))
+    : sceneFxTargetFixtures(cue, fixtures);
+  const fixtureIds = cellTargets.length > 0
+    ? [...new Set(cellTargets.map((target) => target.fixtureId))]
+    : targets.map((fixture) => fixture.id);
   if (fixtureIds.length === 0) return null;
-  const attribute = sceneScalarAttribute(targets);
+  const attribute = dimmerBeams[0]?.feature_attribute ?? sceneScalarAttribute(targets);
   if (!attribute && family !== "COLOR FX" && family !== "MOVE FX") return null;
   if (family === "COLOR FX") {
     return {
@@ -126,7 +187,7 @@ export const defaultSceneFxParams = (
               gradient: 100,
             },
           },
-          beam_targets: [],
+          beam_targets: sceneFxColorBeamTargets(cellTargets),
         },
       },
     };
@@ -135,7 +196,19 @@ export const defaultSceneFxParams = (
     return {
       Chaser: {
         label: "Dimmer Chaser",
-        steps: chaserStepsFromTargets(fixtureIds, [], true),
+        steps: dimmerBeams.length > 0
+          ? [
+            ...dimmerBeams.map((beam) => ({
+              fixture_ids: [],
+              target_group_ids: [],
+              beam_targets: [beam],
+              level: chaserDefaultLevel,
+            })),
+            ...(dimmerBeams.length === 1
+              ? [{ fixture_ids: [], target_group_ids: [], level: 0 }]
+              : []),
+          ]
+          : chaserStepsFromTargets(fixtureIds, [], true),
         features: [{ attribute, low: 0, high: 65_535 }],
         step_duration_ms: 250,
         clock_sync: null,
@@ -145,7 +218,7 @@ export const defaultSceneFxParams = (
         duty_cycle: 1,
         overlap: 0,
         phase: 0,
-        fixture_spread: fixtureIds.length > 1 ? 1 : 0,
+        fixture_spread: fixtureIds.length > 1 || dimmerBeams.length > 1 ? 1 : 0,
         random_seed: chaserDefaultSeed,
         blend_mode: "Override",
       },
@@ -175,7 +248,7 @@ export const defaultSceneFxParams = (
               gradient: 100,
             },
           },
-          beam_targets: [],
+          beam_targets: dimmerBeams,
         },
         interpolation: "Line",
         mode: "Absolute",

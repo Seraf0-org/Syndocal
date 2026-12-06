@@ -82,11 +82,11 @@ export function ColorControlPanel(props: ColorControlPanelProps) {
           <i style={{ "background-color": props.controls.value }} />
           <strong>{props.controls.value.toUpperCase()}</strong>
         </span>
-        <span>
+        <span title="Hue">
           <small>Hue</small>
-          <strong>{Math.round(props.hsv.hue)} deg</strong>
+          <strong>{Math.round(props.hsv.hue)}°</strong>
         </span>
-        <span>
+        <span title="Sat / Val">
           <small>Sat / Val</small>
           <strong>{Math.round(props.hsv.saturation * 100)}% / {Math.round(props.hsv.value * 100)}%</strong>
         </span>

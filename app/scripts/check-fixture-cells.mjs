@@ -135,6 +135,47 @@ try {
   assert.deepEqual(stepPickUnits(universe, [unit(1, 1)], -1), [unit(2, null)], "↓ wraps to the last cell in patch order");
   assert.deepEqual(stepPickUnits(universe, [unit(1, 3)], 1), [unit(2, null)], "↑ crosses into the next fixture");
   assert.deepEqual(stepPickUnits(universe, [unit(2, null)], 1), [unit(1, 1)]);
+
+  // A COLOR FX made while cells are picked runs over those cells, in pick
+  // order, like Daslight's BEAMS; without a cell pick it keeps scene targets.
+  const { defaultSceneFxParams } = await server.ssrLoadModule("/src/sceneFxDefaults.ts");
+  const sceneBar = { ...bar, id: 11 };
+  const scenePar = { ...par, id: 12 };
+  const cue = { targets: [{ fixture_id: 12, values: [] }], effect_targets: [], group_id: null };
+  const cellColor = defaultSceneFxParams("COLOR FX", cue, [sceneBar, scenePar], [unit(11, 3), unit(11, 1), unit(12, null)]);
+  assert.deepEqual(cellColor.Color.fixture_ids, [11, 12]);
+  assert.deepEqual(cellColor.Color.spatial_pattern.beam_targets, [
+    { fixture_id: 11, beam_index: 2, selection_index: 0 },
+    { fixture_id: 11, beam_index: 0, selection_index: 1 },
+    { fixture_id: 12, beam_index: 0, selection_index: 2 },
+  ]);
+  const sceneColor = defaultSceneFxParams("COLOR FX", cue, [sceneBar, scenePar]);
+  assert.deepEqual(sceneColor.Color.fixture_ids, [12]);
+  assert.deepEqual(sceneColor.Color.spatial_pattern.beam_targets, []);
+  // CHASER and VALUE run a virtual per-cell Dimmer over the picked cells.
+  const cellChaser = defaultSceneFxParams("CHASER FX", cue, [sceneBar, scenePar], [unit(11, 3), unit(11, 1)]);
+  assert.deepEqual(cellChaser.Chaser.steps.map((step) => step.beam_targets), [
+    [{ fixture_id: 11, beam_index: 2, selection_index: 0, feature_attribute: "Dimmer" }],
+    [{ fixture_id: 11, beam_index: 0, selection_index: 1, feature_attribute: "Dimmer" }],
+  ]);
+  assert.deepEqual(cellChaser.Chaser.steps.flatMap((step) => step.fixture_ids), []);
+  assert.deepEqual(cellChaser.Chaser.features.map((feature) => feature.attribute), ["Dimmer"]);
+  const oneCellChaser = defaultSceneFxParams("CHASER FX", cue, [sceneBar, scenePar], [unit(11, 2)]);
+  assert.equal(oneCellChaser.Chaser.steps.length, 2, "a one-cell chaser keeps its off step");
+  const cellValue = defaultSceneFxParams("VALUE FX", cue, [sceneBar, scenePar], [unit(11, 2), unit(12, null)]);
+  assert.deepEqual(cellValue.Value.fixture_ids, [11, 12]);
+  assert.deepEqual(cellValue.Value.spatial_pattern.beam_targets, [
+    { fixture_id: 11, beam_index: 1, selection_index: 0, feature_attribute: "Dimmer" },
+    { fixture_id: 12, beam_index: 0, selection_index: 1, feature_attribute: "Dimmer" },
+  ]);
+  // Without a generic Dimmer feature there is nothing to modulate per cell.
+  const noDimmerBar = { ...daslightBar, id: 14 };
+  const fallbackChaser = defaultSceneFxParams("CHASER FX", cue, [noDimmerBar, scenePar], [unit(14, 1)]);
+  assert.deepEqual(fallbackChaser.Chaser.steps.flatMap((step) => step.fixture_ids), [12], "no Dimmer keeps scene targets");
+  // MOVE folds picked cells to their fixtures.
+  const mover = { ...fixture(["Pan", "Tilt", "Dimmer"]), id: 13 };
+  const cellMove = defaultSceneFxParams("MOVE FX", cue, [sceneBar, scenePar, mover], [unit(11, 1), unit(13, null)]);
+  assert.deepEqual(cellMove.Move.fixture_ids, [13]);
   console.log("fixture cell checks passed");
 } finally {
   await server.close();

@@ -919,6 +919,7 @@ import {
   expandCellAttribute,
   expandPickUnitsToCells,
   fixtureCellCount,
+  fixtureCellModel,
   fixturePickUnits,
   fixtureReferenceCellControls,
   invertPickUnits,
@@ -3347,6 +3348,8 @@ function createAppView() {
   const [valueFixtureSpread, setValueFixtureSpread] = createSignal(0);
   const [valueSpatialPattern, setValueSpatialPattern] =
     createSignal<ColorEffectSpatialPattern | null>(null);
+  /** The stage pick a loaded cell-targeted FX was shown with. */
+  const [draftBeamPickKey, setDraftBeamPickKey] = createSignal<string | null>(null);
   const [curvePoints, setCurvePoints] = createSignal<CurveEffectPoint[]>([
     { position: 0, value: 0, in_tangent: 0, out_tangent: 1 },
     { position: 1, value: 1, in_tangent: 1, out_tangent: 0 },
@@ -7190,7 +7193,13 @@ function createAppView() {
   });
   const activeControls = createMemo(() => {
     const groupId = selectedFixtureGroupFilter();
-    if (groupId) return activeChannelControls();
+    if (groupId) {
+      // A group of multi-cell fixtures also shows one set of cell controls;
+      // setGroupLiveAttribute fans each write out to every cell.
+      const reference = selectedControlTargetFixtures()[0];
+      const cellOf = reference ? fixtureCellModel(reference).cellOfAttribute : new Map<string, number>();
+      return activeChannelControls().filter((control) => (cellOf.get(control.attribute) ?? 1) === 1);
+    }
     const fixture = selectedFixture();
     // A multi-cell fixture shows one set of cell controls; writes fan out to
     // every picked cell through setPickedAttribute.
@@ -11281,6 +11290,68 @@ function createAppView() {
     return units.length;
   };
   const expandedMappingPick = () => expandPickUnitsToCells(mappingPickUnits(), mappingCellCountOf);
+  const mappingPickKey = () =>
+    expandedMappingPick().map((unit) => `${unit.fixtureId}:${unit.cell ?? 0}`).join(",");
+  /**
+   * A loaded cell-targeted FX keeps its authored beams while the stage pick
+   * is the one it was shown with. Once the operator picks something else in
+   * selection mode, the beams follow the new pick in pick order, so the FX
+   * never names a cell outside its fixture targets.
+   */
+  const spatialPatternForTargets = (
+    pattern: ColorEffectSpatialPattern | null,
+    fixtureIds: readonly number[],
+    targetMode: string,
+  ): ColorEffectSpatialPattern | null => {
+    const beams = pattern?.beam_targets ?? [];
+    if (!pattern || beams.length === 0) return pattern;
+    const fixtureSet = new Set(fixtureIds);
+    if (targetMode === "selection" && mappingPickKey() !== draftBeamPickKey()) {
+      const feature = beams[0]?.feature_attribute ?? null;
+      const fixturesById = mappingFixtureById();
+      const units = expandedMappingPick().filter((unit) => {
+        if (!fixtureSet.has(unit.fixtureId)) return false;
+        if (!feature) return true;
+        const fixture = fixturesById.get(unit.fixtureId);
+        return !!fixture && (fixture.controls.some((control) => control.attribute === feature)
+          || fixture.attribute_values.some((entry) => entry.attribute === feature));
+      });
+      return {
+        ...pattern,
+        beam_targets: units.map((unit, index) => ({
+          fixture_id: unit.fixtureId,
+          beam_index: Math.max(0, (unit.cell ?? 1) - 1),
+          selection_index: index,
+          ...(feature ? { feature_attribute: feature } : {}),
+        })),
+      };
+    }
+    return beams.every((beam) => fixtureSet.has(beam.fixture_id))
+      ? pattern
+      : { ...pattern, beam_targets: beams.filter((beam) => fixtureSet.has(beam.fixture_id)) };
+  };
+  /** The EDIT cell pick as FX targets, or none when no cell is singled out. */
+  const mappingCellPickTargets = () =>
+    workspaceTab() === "control" && mappingPickedCellsByFixture().size > 0 ? expandedMappingPick() : [];
+  const pickMappingUnitsFromMarquee = (units: readonly FixturePickUnit[], additive: boolean) => {
+    // Glyph cells beyond the fixture's cell model pick the fixture whole.
+    const expanded = expandPickUnitsToCells(
+      units.map((unit) => {
+        const count = mappingCellCountOf(unit.fixtureId);
+        return unit.cell !== null && (count < 2 || unit.cell > count) ? { fixtureId: unit.fixtureId, cell: null } : unit;
+      }),
+      mappingCellCountOf,
+    );
+    const keys = new Set<string>();
+    const next = (additive ? [...expandedMappingPick(), ...expanded] : expanded).filter((unit) => {
+      const key = `${unit.fixtureId}:${unit.cell ?? 0}`;
+      if (keys.has(key)) return false;
+      keys.add(key);
+      return true;
+    });
+    const count = applyMappingPickUnits(next);
+    setMessage(count === 0 ? "Cleared the pick." : `Picked ${count} cell${count === 1 ? "" : "s"}.`);
+  };
   const invertMappingPick = () => {
     const count = applyMappingPickUnits(
       invertPickUnits(pickUnitsOfFixtures(mappingFilteredFixtures()), expandedMappingPick()),
@@ -13983,7 +14054,17 @@ function createAppView() {
     }
   });
 
-  const setGroupAttribute = (groupId: string, attribute: string, value: number) => sceneEditWriteBarrier.track(async () => {
+  /**
+   * The attributes a folded group write reaches: the matching control of every
+   * cell of the group's first fixture, kept to those every member has.
+   */
+  const groupCellAttributes = (groupId: string, attribute: string) => {
+    const members = snapshot().fixtures.filter((fixture) => fixture.group_ids.includes(groupId));
+    if (members.length === 0) return [attribute];
+    return expandCellAttribute(members[0], attribute, null).filter((candidate) =>
+      candidate === attribute || members.every((fixture) => fixture.controls.some((control) => control.attribute === candidate)));
+  };
+  const setGroupAttribute = (groupId: string, attribute: string, value: number, foldCells = false) => sceneEditWriteBarrier.track(async () => {
     setSceneFxStagePreview(null);
     if (!allowControlFaderWrite()) return;
     const editCueId = controlEditCueIdForWrite();
@@ -13991,11 +14072,13 @@ function createAppView() {
       .fixtures
       .filter((fixture) => fixture.group_ids.includes(groupId))
       .map((fixture) => fixture.id);
-    for (const fixtureId of fixtureIds) {
-      setControlFaderOptimistic(`${fixtureId}:${attribute}`, value);
+    const attributes = foldCells ? groupCellAttributes(groupId, attribute) : [attribute];
+    const targets = fixtureIds.flatMap((fixture_id) => attributes.map((target) => ({ fixture_id, attribute: target })));
+    for (const target of targets) {
+      setControlFaderOptimistic(`${target.fixture_id}:${target.attribute}`, value);
     }
     if (viewportFixture === "blind") {
-      applyViewportBlindAttributes(fixtureIds.map((fixtureId) => ({ fixtureId, attribute, value })));
+      applyViewportBlindAttributes(targets.map((target) => ({ fixtureId: target.fixture_id, attribute: target.attribute, value })));
       queueControlEditLookUpdate(editCueId, { kind: "selectedGroup", groupId });
       return;
     }
@@ -14006,22 +14089,23 @@ function createAppView() {
     const command = snapshot().programmer.enabled ? "set_programmer_group_attribute" : "set_group_attribute";
     try {
       if (command === "set_group_attribute") {
-        await continuousFixtureFader.enqueue(`group:${groupId}:${attribute}`, {
-          targets: fixtureIds.map((fixture_id) => ({ fixture_id, attribute })), value,
-        });
+        await continuousFixtureFader.enqueue(`group:${groupId}:${attribute}`, { targets, value });
       } else {
-        await faderValueController.enqueue(`group:${groupId}:${attribute}`, value,
-          () => invoke(command, { groupId, attribute, value }));
+        await Promise.all(attributes.map((target) => faderValueController.enqueue(`group:${groupId}:${target}`, value,
+          () => invoke(command, { groupId, attribute: target, value }))));
       }
       queueControlEditLookUpdate(editCueId, { kind: "selectedGroup", groupId });
     } catch (error) {
-      for (const fixtureId of fixtureIds) {
-        faderValueController.clearOptimistic(`${fixtureId}:${attribute}`, value);
-        rejectSceneEditValue(editCueId, `${fixtureId}:${attribute}`, value);
+      for (const target of targets) {
+        faderValueController.clearOptimistic(`${target.fixture_id}:${target.attribute}`, value);
+        rejectSceneEditValue(editCueId, `${target.fixture_id}:${target.attribute}`, value);
       }
       setMessage(String(error));
     }
   });
+  /** LIVE EDIT group write: category views fold cells, FADER stays exact. */
+  const setGroupLiveAttribute = (groupId: string, attribute: string, value: number) =>
+    setGroupAttribute(groupId, attribute, value, activeControlCategory() !== "fader");
 
   /** LIVE EDIT write: lands on the matching control of every picked cell. */
   const setPickedAttribute = async (fixtureId: number, attribute: string, value: number) => {
@@ -17365,10 +17449,9 @@ function createAppView() {
       updates.push({ attribute: whiteChannel.attribute, value: Math.min(red, green, blue) });
     }
     const groupId = selectedFixtureGroupFilter();
-    if (!groupId) {
-      updates.splice(0, updates.length, ...updates.flatMap((update) =>
-        pickedLiveAttributes(fixture, update.attribute).map((attribute) => ({ attribute, value: update.value }))));
-    }
+    updates.splice(0, updates.length, ...updates.flatMap((update) =>
+      (groupId ? groupCellAttributes(groupId, update.attribute) : pickedLiveAttributes(fixture, update.attribute))
+        .map((attribute) => ({ attribute, value: update.value }))));
     const fixtureIds = groupId ? selectedControlTargetFixtures().map((candidate) => candidate.id) : [fixture.id];
     for (const fixtureId of fixtureIds) {
       for (const update of updates) setControlFaderOptimistic(
@@ -17437,8 +17520,8 @@ function createAppView() {
     const sourceValues = sourcePanTiltValues(fixture, panValue, tiltValue);
     const groupId = selectedFixtureGroupFilter();
     if (groupId) {
-      await setGroupAttribute(groupId, controls.pan, sourceValues.pan);
-      await setGroupAttribute(groupId, controls.tilt, sourceValues.tilt);
+      await setGroupLiveAttribute(groupId, controls.pan, sourceValues.pan);
+      await setGroupLiveAttribute(groupId, controls.tilt, sourceValues.tilt);
     } else {
       await setPickedAttribute(fixture.id, controls.pan, sourceValues.pan);
       await setPickedAttribute(fixture.id, controls.tilt, sourceValues.tilt);
@@ -17455,8 +17538,8 @@ function createAppView() {
     const { pan: nextPan, tilt: nextTilt } = sourcePanTiltValues(fixture, panValue, tiltValue);
     const groupId = selectedFixtureGroupFilter();
     if (groupId) {
-      await setGroupAttribute(groupId, controls.pan, nextPan);
-      await setGroupAttribute(groupId, controls.tilt, nextTilt);
+      await setGroupLiveAttribute(groupId, controls.pan, nextPan);
+      await setGroupLiveAttribute(groupId, controls.tilt, nextTilt);
     } else {
       await setPickedAttribute(fixture.id, controls.pan, nextPan);
       await setPickedAttribute(fixture.id, controls.tilt, nextTilt);
@@ -17781,7 +17864,7 @@ function createAppView() {
     const nextValue = clampDmxValue(value);
     const groupId = selectedFixtureGroupFilter();
     if (groupId) {
-      void setGroupAttribute(groupId, extra.attribute, nextValue);
+      void setGroupLiveAttribute(groupId, extra.attribute, nextValue);
     } else {
       void setPickedAttribute(fixture.id, extra.attribute, nextValue);
     }
@@ -17823,7 +17906,7 @@ function createAppView() {
     const nextValue = dimmerValueWithinLimits(fixture, value);
     const groupId = selectedFixtureGroupFilter();
     if (groupId) {
-      void setGroupAttribute(groupId, control.attribute, nextValue);
+      void setGroupLiveAttribute(groupId, control.attribute, nextValue);
     } else {
       void setPickedAttribute(fixture.id, control.attribute, nextValue);
     }
@@ -17908,7 +17991,7 @@ function createAppView() {
     const nextValue = clampDmxValue(value);
     const groupId = selectedFixtureGroupFilter();
     if (groupId) {
-      void setGroupAttribute(groupId, control.attribute, nextValue);
+      void setGroupLiveAttribute(groupId, control.attribute, nextValue);
     } else {
       void setPickedAttribute(fixture.id, control.attribute, nextValue);
     }
@@ -17960,7 +18043,7 @@ function createAppView() {
               ? 32768
               : 0;
       if (groupId) {
-        await setGroupAttribute(groupId, control.attribute, value);
+        await setGroupLiveAttribute(groupId, control.attribute, value);
       } else {
         await setPickedAttribute(fixture.id, control.attribute, value);
       }
@@ -17981,7 +18064,7 @@ function createAppView() {
     for (const control of controls) {
       const value = quickLookValueForControl(category, look.id, control);
       if (groupId) {
-        await setGroupAttribute(groupId, control.attribute, value);
+        await setGroupLiveAttribute(groupId, control.attribute, value);
       } else {
         await setPickedAttribute(fixture.id, control.attribute, value);
       }
@@ -18002,7 +18085,7 @@ function createAppView() {
     const groupId = selectedFixtureGroupFilter();
     const value = channelFunctionValue(fn);
     if (groupId) {
-      await setGroupAttribute(groupId, control.attribute, value);
+      await setGroupLiveAttribute(groupId, control.attribute, value);
     } else {
       await setPickedAttribute(fixture.id, control.attribute, value);
     }
@@ -24275,6 +24358,11 @@ function createAppView() {
     handleMappingStagePointerMove,
     finishMappingStageDrag,
   } = createMappingInteractionController({
+    pickMarqueeCells: (units, additive) => {
+      if (workspaceTab() !== "control") return false;
+      pickMappingUnitsFromMarquee(units, additive);
+      return true;
+    },
     commitFixtureTransformGroup: createMappingFixtureTransformGroupCommit({
       commit: (args) => invoke("set_fixture_transforms", args), refreshSnapshot, setMessage,
     }),
@@ -24914,7 +25002,7 @@ function createAppView() {
           attribute: primary.attribute,
           features,
           points: valuePoints().map((point) => ({ ...point })),
-          spatial_pattern: valueSpatialPattern(),
+          spatial_pattern: spatialPatternForTargets(valueSpatialPattern(), requestBase.fixture_ids, targetMode),
           interpolation: valueSpatialPattern() ? "Line" : valueInterpolation(),
           mode: valueSpatialPattern() ? "Absolute" : valueMode(),
           direction: valueSpatialPattern() ? "Forward" : valueDirection(),
@@ -25052,7 +25140,7 @@ function createAppView() {
           phase: effectPhase(),
           fixture_spread: colorEffectFixtureSpread(),
           blend_mode: effectBlendMode(),
-          spatial_pattern: colorEffectSpatialPattern(),
+          spatial_pattern: spatialPatternForTargets(colorEffectSpatialPattern(), requestBase.fixture_ids, targetMode),
         },
       };
     }
@@ -25432,9 +25520,22 @@ function createAppView() {
     setEffectTargetMode(targetPlan.mode === "source" ? effectTargetMode() : targetPlan.mode);
     setEffectTargetGroups(targetPlan.targetGroups);
     setEffectAttribute(targetPlan.attribute);
-    if (targetPlan.mode === "selection") {
+    const pickBeamTargets: { fixture_id: number; beam_index: number }[] =
+      effect.color?.spatial_pattern?.beam_targets?.length
+        ? effect.color.spatial_pattern.beam_targets
+        : effect.value?.spatial_pattern?.beam_targets?.length
+          ? effect.value.spatial_pattern.beam_targets
+          : effect.chaser?.steps.flatMap((step) => step.beam_targets ?? []) ?? [];
+    if (targetPlan.mode === "selection" && pickBeamTargets.length > 0) {
+      // A cell-targeted FX shows its cells as the stage pick.
+      applyMappingPickUnits(pickBeamTargets.map((target) => ({
+        fixtureId: target.fixture_id,
+        cell: mappingCellCountOf(target.fixture_id) > 1 ? target.beam_index + 1 : null,
+      })));
+    } else if (targetPlan.mode === "selection") {
       setSelectedMappingFixtureIds(targetPlan.fixtureIds);
     }
+    setDraftBeamPickKey(mappingPickKey());
     if (targetPlan.activeFixtureId !== null) {
       const fixture = snapshot().fixtures.find((candidate) => candidate.id === targetPlan.activeFixtureId);
       if (fixture) {
@@ -25641,7 +25742,7 @@ function createAppView() {
     let params: EffectParamsSnapshot;
     let effectLabel: string;
     if (quickFamily) {
-      const defaultParams = defaultSceneFxParams(quickFamily, cue, snapshot().fixtures);
+      const defaultParams = defaultSceneFxParams(quickFamily, cue, snapshot().fixtures, mappingCellPickTargets());
       if (!defaultParams) {
         setMessage(quickFamily === "MOVE FX"
           ? "MOVE FX requires a scene fixture with paired Pan/Tilt controls."
@@ -25702,9 +25803,18 @@ function createAppView() {
       );
       if (effect) useEffectAsDraft(effect);
       await previewAndRunSceneEffect(cue.id, effectId, params);
-      setMessage(quickFamily === "COLOR FX"
-        ? "Prepared a multi-color draft for whole-fixture colour output."
-        : `Created cue-owned ${effectLabel} FX for scene ${cue.id} in one gesture.`);
+      const cellTargetCount = "Color" in params
+        ? params.Color.spatial_pattern?.beam_targets?.length ?? 0
+        : "Value" in params
+          ? params.Value.spatial_pattern?.beam_targets?.length ?? 0
+          : "Chaser" in params
+            ? params.Chaser.steps.reduce((count, step) => count + (step.beam_targets?.length ?? 0), 0)
+            : 0;
+      setMessage(cellTargetCount > 0
+        ? `Created ${effectLabel} FX on ${cellTargetCount} picked cell${cellTargetCount === 1 ? "" : "s"}.`
+        : quickFamily === "COLOR FX"
+          ? "Prepared a multi-color draft for whole-fixture colour output."
+          : `Created cue-owned ${effectLabel} FX for scene ${cue.id} in one gesture.`);
     } catch (error) {
       setMessage(String(error));
       restorePreviousSelection();
@@ -28422,6 +28532,7 @@ function createAppView() {
     controlIsWritten,
     setAttribute,
     setGroupAttribute,
+    setGroupLiveAttribute,
     pickedFixtureTypeGroups,
     selectPickedFixtureType,
     setFixtureTypeControlValue,

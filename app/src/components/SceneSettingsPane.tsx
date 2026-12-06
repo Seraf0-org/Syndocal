@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show, type ComponentProps, type JSX } from "solid-js";
+import { createEffect, createSignal, For, Index, Show, type ComponentProps, type JSX } from "solid-js";
 import { authoredCueLiveModifier } from "../cueLiveModifier";
 import type { CueMetadataDraft } from "../editorDrafts";
 import { cueIdentityCss } from "../identityColor";
@@ -119,6 +119,26 @@ const SurfaceIcon = (props: { surface: SceneSettingsSurface }) => (
   </svg>
 );
 
+const ToolbarButton = (props: {
+  action: string;
+  label: string;
+  path: string;
+  disabled: boolean;
+  onClick: () => void;
+}) => (
+  <button
+    type="button"
+    class="sceneFxToolbarButton"
+    data-scene-fx-action={props.action}
+    aria-label={props.label}
+    title={props.label}
+    disabled={props.disabled}
+    onClick={() => props.onClick()}
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d={props.path} /></svg>
+  </button>
+);
+
 const sceneFxWideStorageKey = "syndocal.sceneFxEditorWide.v1";
 
 const effectTypeLabels: Record<string, string> = {
@@ -134,6 +154,22 @@ const effectTypeLabels: Record<string, string> = {
 };
 
 const effectTypeLabel = (effectType: string) => effectTypeLabels[effectType] ?? effectType;
+
+/** Daslight heads each FX section with its family in capitals. */
+const effectFamilyLabels: Record<string, string> = {
+  Color: "COLOR",
+  Chaser: "CHASER",
+  Move: "MOVE",
+  Value: "VALUE",
+  Curve: "CURVE",
+  Mapping: "MAPPING",
+  ColorMapping: "MAPPINGS",
+  Lfo: "LFO",
+  PositionWave: "WAVE",
+};
+
+const effectFamilyLabel = (effectType: string) =>
+  effectFamilyLabels[effectType] ?? effectType.toUpperCase();
 
 const readSceneFxWide = () => {
   try {
@@ -230,14 +266,11 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
         ),
       }}
     >
+      {/* Daslight's pane header is only the scene name and its close box. */}
       <header class="sceneSettingsHeader">
         <div>
-          <span class="uiMicroLabel">Scene settings</span>
           <strong data-no-localize title={props.cue.label}>{props.cue.label}</strong>
         </div>
-        <span class={`sceneSettingsKind uiMicroLabel ${sceneKindClass()}`}>
-          {sceneKind()}
-        </span>
         <Show when={props.activeSurface === "fx"}>
           <button
             type="button"
@@ -245,22 +278,20 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
             classList={{ active: fxWide() }}
             data-scene-settings-wide-toggle
             aria-pressed={fxWide()}
+            aria-label={fxWide() ? "Narrow the FX editor" : "Widen the FX editor"}
             title={fxWide() ? "Return the FX editor to the side column" : "Give the FX editor more room"}
             onClick={toggleFxWide}
           >
-            {fxWide() ? "Narrow" : "Widen"}
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <Show
+                when={fxWide()}
+                fallback={<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
+              >
+                <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+              </Show>
+            </svg>
           </button>
         </Show>
-        <button
-          type="button"
-          class="sceneSettingsEditSource"
-          classList={{ active: props.activeSurface === "details" }}
-          data-scene-settings-edit-source
-          aria-pressed={props.activeSurface === "details"}
-          onClick={props.onEditSource}
-        >
-          Cue details
-        </button>
         <button
           type="button"
           class="sceneSettingsClose"
@@ -273,6 +304,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
       </header>
 
       <div class="sceneSettingsBody">
+        <div class="sceneSettingsMain">
         <div
           class="sceneSettingsScroller"
           ref={sceneScroller}
@@ -405,213 +437,146 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
           </Show>
 
           <Show when={props.activeSurface === "fx"}>
-            <div class="sceneFxDisclosureControls" data-scene-fx-controls>
-              <details
-                class="sceneSettingsSection sceneFxChooserSection"
-                data-scene-fx-chooser
-                data-scene-fx-disclosure="add"
-                open={openFxDisclosure() === "add"}
-                onToggle={(event) => onFxDisclosureToggle("add", event.currentTarget.open)}
-              >
-                <summary>
-                  <strong class="uiMicroLabel">Add FX</strong>
-                </summary>
-                <div class="sceneFxDisclosureBody">
-                  <p class="hint">Each button adds a new FX to this scene.</p>
-                  <p class="hint sceneFxCreationGuide">Pick a family to add an FX, then set 1 Target fixtures and 2 Channels to move below, adjust it, and Save.</p>
-                  <EffectFamilyChooser
-                    activeFamily={props.activeFamily}
-                    onSelectFamily={addSceneFx}
-                    disabledFamilies={{ "MOVE FX": !props.moveFxEnabled }}
-                  />
-                </div>
-              </details>
-
-              <Show when={props.effects.length > 0}>
-                <details
-                  class="sceneSettingsSection sceneOwnedFxSection"
-                  data-scene-fx-disclosure="rack"
-                  open={openFxDisclosure() === "rack"}
-                  onToggle={(event) => onFxDisclosureToggle("rack", event.currentTarget.open)}
-                >
-                  <summary>
-                    <strong class="uiMicroLabel">{props.effects.length} FX</strong>
-                    <span class="sceneFxSelectedLabel" data-scene-fx-selected-label data-no-localize title={selectedEffect()?.label}>{selectedEffect()?.label ?? "—"}</span>
-                  </summary>
-                  <div class="sceneFxDisclosureBody">
-                    <nav class="sceneOwnedFxList" aria-label="Cue-owned FX list">
-                      <For each={props.effects}>
-                        {(effect, index) => (
-                          <div
-                            class={`sceneOwnedFxRow ${effect.id === props.selectedEffectId ? "active" : ""}`}
-                            data-scene-owned-effect={effect.id}
-                            data-scene-owned-effect-enabled={effect.enabled ? "true" : "false"}
-                          >
-                            <button
-                              type="button"
-                              class="sceneOwnedFxSelect"
-                              aria-pressed={effect.id === props.selectedEffectId}
-                              onClick={() => {
-                                props.onSelectEffect(effect.id);
-                              returnToFxEditor();
-                              }}
-                            >
-                              <span>{index() + 1}</span>
-                              <strong data-no-localize title={effect.label}>{effect.label}</strong>
-                              <small>{effect.effect_type}</small>
-                            </button>
-                            <label class="sceneOwnedFxToggle">
-                              <input
-                                type="checkbox"
-                                checked={effect.enabled}
-                                aria-label={`${effect.enabled ? "Bypass" : "Enable"} FX ${index() + 1}`}
-                                onChange={(event) => void props.onSetEffectEnabled(
-                                  effect.id,
-                                  event.currentTarget.checked,
-                                )}
-                              />
-                              <span>{effect.enabled ? "Enabled" : "Disabled"}</span>
-                            </label>
-                            <button
-                              type="button"
-                              class="sceneOwnedFxRemove"
-                              aria-label={`Remove FX ${index() + 1}`}
-                              title={`Remove FX ${index() + 1}`}
-                              onClick={() => void props.onRemoveEffect(effect.id)}
-                            >
-                              <span aria-hidden="true" data-no-localize>×</span>
-                            </button>
-                          </div>
-                        )}
-                      </For>
-                    </nav>
-                    <Show when={selectedEffect()}>
-                      <div class="sceneOwnedFxToolbar" role="toolbar" aria-label="Cue-owned FX rack actions">
+            {/* Daslight lists a scene's FX as headed sections and opens the
+                chosen one in place; creation and rack actions live in the
+                toolbar under the list. Rows are positional (Index) so a
+                snapshot refresh never remounts the open editor and its draft. */}
+            <ol class="sceneFxList" data-scene-fx-list aria-label="Cue-owned FX list">
+              <Index each={props.effects}>
+                {(effect, index) => {
+                  const open = () => effect().id === props.selectedEffectId;
+                  return (
+                    <li
+                      class="sceneFxItem"
+                      classList={{ active: open(), bypassed: !effect().enabled }}
+                      data-scene-owned-effect={effect().id}
+                      data-scene-owned-effect-type={effect().effect_type}
+                      data-scene-owned-effect-enabled={effect().enabled ? "true" : "false"}
+                    >
+                      <div class="sceneFxItemHeader">
                         <button
                           type="button"
-                          disabled={selectedEffectIndex() <= 0}
-                          onClick={() => void props.onMoveEffect(props.selectedEffectId!, -1)}
+                          class="sceneFxItemToggle"
+                          aria-expanded={open()}
+                          aria-pressed={open()}
+                          onClick={() => {
+                            props.onSelectEffect(effect().id);
+                            returnToFxEditor();
+                          }}
                         >
-                          Move up
+                          <span class="sceneFxItemCaret" aria-hidden="true" data-no-localize>{open() ? "▾" : "▸"}</span>
+                          <span class="sceneFxItemFamily">{effectFamilyLabel(effect().effect_type)}</span>
+                          <strong data-no-localize title={effect().label}>{effect().label}</strong>
                         </button>
-                        <button
-                          type="button"
-                          disabled={selectedEffectIndex() < 0 || selectedEffectIndex() >= props.effects.length - 1}
-                          onClick={() => void props.onMoveEffect(props.selectedEffectId!, 1)}
+                        <label
+                          class="sceneFxItemEnable"
+                          title={effect().enabled ? "Bypass this FX" : "Enable this FX"}
                         >
-                          Move down
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!selectedEffect()?.params}
-                          title={selectedEffect()?.params ? "Duplicate this cue-owned FX" : "Linked project FX must be made cue-owned before duplication"}
-                          onClick={() => void props.onDuplicateEffect(props.selectedEffectId!)}
-                        >
-                          Duplicate
-                        </button>
-                      </div>
-                    </Show>
-                  </div>
-                </details>
-              </Show>
-              <Show when={selectedEffect()}>
-                <details
-                  class="sceneFxTargetsDisclosure"
-                  data-scene-fx-disclosure="targets"
-                  open={openFxDisclosure() === "targets"}
-                  onToggle={(event) => onFxDisclosureToggle("targets", event.currentTarget.open)}
-                >
-                  <summary>
-                    <strong>Targets</strong>
-                    <span data-scene-fx-target-summary data-no-localize title={props.editor.target.summary}>{props.editor.target.summary}</span>
-                  </summary>
-                  <div class="sceneFxDisclosureBody">
-                    <SceneEffectTargetEditor {...props.editor.target} />
-                    <section class="sceneFxChannels" data-scene-fx-channels aria-label="FX channels">
-                      <h4 class="sceneFxStepTitle" data-fx-step="2">Channels to move</h4>
-                      <Show when={props.editor.effectType === "Color"}>
-                        <p class="sceneFxChannelNote">Whole-fixture colour: every patched colour channel moves together. To move only some channels, such as Green and Blue, use VALUE FX.</p>
-                      </Show>
-                      <Show when={props.editor.effectType === "ColorMapping"}>
-                        <p class="sceneFxChannelNote">Colour output drives each fixture's whole colour. Set Output mode to Feature below to choose channels.</p>
-                      </Show>
-                      <Show when={props.editor.effectType === "Move"}>
-                        <p class="sceneFxChannelNote">Pan and Tilt of fixtures with paired Pan/Tilt.</p>
-                      </Show>
-                      <Show when={props.editor.effectType === "Chaser"}>
-                        <p class="sceneFxChannelNote">Choose the chaser's channels under Features in the chaser settings below.</p>
-                      </Show>
-                      <Show
-                        when={["Lfo", "PositionWave"].includes(props.editor.effectType) && !props.editor.target.readOnly}
-                      >
-                        <label class="sceneSettingsAttribute">
-                          Attribute
-                          <select
-                            data-scene-property="effect-attribute"
-                            value={props.editor.attribute}
-                            disabled={props.editor.attributeOptions.length === 0}
-                            onInput={(event) => props.editor.onAttribute(event.currentTarget.value)}
-                          >
-                            <For each={props.editor.attributeOptions}>
-                              {(attribute) => <option value={attribute}>{attribute}</option>}
-                            </For>
-                          </select>
+                          <input
+                            type="checkbox"
+                            checked={effect().enabled}
+                            aria-label={`${effect().enabled ? "Bypass" : "Enable"} FX ${index + 1}`}
+                            onChange={(event) => void props.onSetEffectEnabled(
+                              effect().id,
+                              event.currentTarget.checked,
+                            )}
+                          />
+                          <span>{effect().enabled ? "On" : "Off"}</span>
                         </label>
+                      </div>
+                      <Show when={open() && selectedEffect()}>
+                        <div class="sceneFxItemBody">
+                          <details
+                            class="sceneFxTargetsDisclosure"
+                            data-scene-fx-controls
+                            data-scene-fx-disclosure="targets"
+                            open={openFxDisclosure() === "targets"}
+                            onToggle={(event) => onFxDisclosureToggle("targets", event.currentTarget.open)}
+                          >
+                            <summary>
+                              <strong>Targets</strong>
+                              <span data-scene-fx-target-summary data-no-localize title={props.editor.target.summary}>{props.editor.target.summary}</span>
+                            </summary>
+                            <div class="sceneFxDisclosureBody">
+                              <SceneEffectTargetEditor {...props.editor.target} />
+                              <section class="sceneFxChannels" data-scene-fx-channels aria-label="FX channels">
+                                <h4 class="sceneFxStepTitle" data-fx-step="2">Channels to move</h4>
+                                <Show when={props.editor.effectType === "Color"}>
+                                  <p class="sceneFxChannelNote">Whole-fixture colour: every patched colour channel moves together. To move only some channels, such as Green and Blue, use VALUE FX.</p>
+                                </Show>
+                                <Show when={props.editor.effectType === "ColorMapping"}>
+                                  <p class="sceneFxChannelNote">Colour output drives each fixture's whole colour. Set Output mode to Feature below to choose channels.</p>
+                                </Show>
+                                <Show when={props.editor.effectType === "Move"}>
+                                  <p class="sceneFxChannelNote">Pan and Tilt of fixtures with paired Pan/Tilt.</p>
+                                </Show>
+                                <Show when={props.editor.effectType === "Chaser"}>
+                                  <p class="sceneFxChannelNote">Choose the chaser's channels under Features in the chaser settings below.</p>
+                                </Show>
+                                <Show
+                                  when={["Lfo", "PositionWave"].includes(props.editor.effectType) && !props.editor.target.readOnly}
+                                >
+                                  <label class="sceneSettingsAttribute">
+                                    Attribute
+                                    <select
+                                      data-scene-property="effect-attribute"
+                                      value={props.editor.attribute}
+                                      disabled={props.editor.attributeOptions.length === 0}
+                                      onInput={(event) => props.editor.onAttribute(event.currentTarget.value)}
+                                    >
+                                      <For each={props.editor.attributeOptions}>
+                                        {(attribute) => <option value={attribute}>{attribute}</option>}
+                                      </For>
+                                    </select>
+                                  </label>
+                                </Show>
+                                <Show when={["Value", "Curve", "Mapping"].includes(props.editor.effectType)}>
+                                  <EffectFeatureEditorPanel {...props.editor.features} />
+                                </Show>
+                              </section>
+                            </div>
+                          </details>
+                          <section
+                            class="sceneSettingsSection sceneFxEditor"
+                            data-scene-settings-effect-editor={props.editor.effectType}
+                            aria-label={effectTypeLabel(props.editor.effectType)}
+                          >
+                            <Show when={props.editor.effectType === "Lfo" && props.editor.daslightCustomCurve.source}>
+                              <DaslightCustomCurvePanel {...props.editor.daslightCustomCurve} />
+                            </Show>
+                            <Show when={props.editor.effectType === "Color"}>
+                              <ColorEffectEditorPanel {...props.editor.color} />
+                            </Show>
+                            <Show when={props.editor.effectType === "Chaser"}>
+                              <ChaserEffectEditorPanel {...props.editor.chaser} />
+                            </Show>
+                            <Show when={props.editor.effectType === "Move"}>
+                              <MoveEffectEditorPanel {...props.editor.move} />
+                            </Show>
+                            <Show when={props.editor.effectType === "Value"}>
+                              <ValueEffectEditorPanel {...props.editor.value} />
+                            </Show>
+                            <Show when={props.editor.effectType === "Curve"}>
+                              <CurveEffectEditorPanel {...props.editor.curve} />
+                            </Show>
+                            <Show when={props.editor.effectType === "Mapping"}>
+                              <MappingEffectEditorPanel {...props.editor.mapping} />
+                            </Show>
+                            <Show when={props.editor.effectType === "ColorMapping"}>
+                              <ColorMappingEffectEditorPanel {...props.editor.colorMapping} />
+                            </Show>
+                            <FxColorPaletteLibraryPanel {...props.editor.palette} />
+                            <EffectActionControlsPanel {...props.editor.action} />
+                          </section>
+                        </div>
                       </Show>
-                      <Show when={["Value", "Curve", "Mapping"].includes(props.editor.effectType)}>
-                        <EffectFeatureEditorPanel {...props.editor.features} />
-                      </Show>
-                    </section>
-                  </div>
-                </details>
-              </Show>
-            </div>
-
-            <Show
-              when={props.effects.length > 0}
-              fallback={
-                <p class="sceneSettingsEmpty textPretty">
-                  Select an FX family above to add the first cue-owned FX.
-                </p>
-              }
-            >
-              <Show
-                when={selectedEffect()}
-                fallback={<p class="sceneSettingsEmpty">Select a cue-owned FX to edit it.</p>}
-              >
-                <section
-                  class="sceneSettingsSection sceneFxEditor"
-                  data-scene-settings-effect-editor={props.editor.effectType}
-                  aria-label={effectTypeLabel(props.editor.effectType)}
-                >
-                  <Show when={props.editor.effectType === "Lfo" && props.editor.daslightCustomCurve.source}>
-                    <DaslightCustomCurvePanel {...props.editor.daslightCustomCurve} />
-                  </Show>
-                  <Show when={props.editor.effectType === "Color"}>
-                    <ColorEffectEditorPanel {...props.editor.color} />
-                  </Show>
-                  <Show when={props.editor.effectType === "Chaser"}>
-                    <ChaserEffectEditorPanel {...props.editor.chaser} />
-                  </Show>
-                  <Show when={props.editor.effectType === "Move"}>
-                    <MoveEffectEditorPanel {...props.editor.move} />
-                  </Show>
-                  <Show when={props.editor.effectType === "Value"}>
-                    <ValueEffectEditorPanel {...props.editor.value} />
-                  </Show>
-                  <Show when={props.editor.effectType === "Curve"}>
-                    <CurveEffectEditorPanel {...props.editor.curve} />
-                  </Show>
-                  <Show when={props.editor.effectType === "Mapping"}>
-                    <MappingEffectEditorPanel {...props.editor.mapping} />
-                  </Show>
-                  <Show when={props.editor.effectType === "ColorMapping"}>
-                    <ColorMappingEffectEditorPanel {...props.editor.colorMapping} />
-                  </Show>
-                  <FxColorPaletteLibraryPanel {...props.editor.palette} />
-                  <EffectActionControlsPanel {...props.editor.action} />
-                </section>
-              </Show>
+                    </li>
+                  );
+                }}
+              </Index>
+            </ol>
+            <Show when={props.effects.length === 0}>
+              <p class="sceneSettingsEmpty textPretty">No FX in this scene. Add one with + FX.</p>
             </Show>
           </Show>
 
@@ -715,6 +680,65 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
           </Show>
         </div>
 
+        <Show when={props.activeSurface === "fx"}>
+          <div
+            class="sceneFxToolbar"
+            role="toolbar"
+            aria-label="Cue-owned FX rack actions"
+            data-scene-fx-toolbar
+          >
+            <details
+              class="sceneFxAddMenu sceneFxChooserSection"
+              data-scene-fx-chooser
+              data-scene-fx-disclosure="add"
+              open={openFxDisclosure() === "add"}
+              onToggle={(event) => onFxDisclosureToggle("add", event.currentTarget.open)}
+            >
+              <summary title="Add an FX to this scene">
+                <strong>+ FX</strong>
+              </summary>
+              <div class="sceneFxDisclosureBody sceneFxAddMenuBody">
+                <EffectFamilyChooser
+                  activeFamily={props.activeFamily}
+                  onSelectFamily={addSceneFx}
+                  disabledFamilies={{ "MOVE FX": !props.moveFxEnabled }}
+                />
+              </div>
+            </details>
+            <ToolbarButton
+              action="remove"
+              label="Remove FX"
+              disabled={!selectedEffect()}
+              onClick={() => void props.onRemoveEffect(props.selectedEffectId!)}
+              path="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6"
+            />
+            <ToolbarButton
+              action="move-up"
+              label="Move up"
+              disabled={selectedEffectIndex() <= 0}
+              onClick={() => void props.onMoveEffect(props.selectedEffectId!, -1)}
+              path="M12 19V5M6 11l6-6 6 6"
+            />
+            <ToolbarButton
+              action="move-down"
+              label="Move down"
+              disabled={selectedEffectIndex() < 0 || selectedEffectIndex() >= props.effects.length - 1}
+              onClick={() => void props.onMoveEffect(props.selectedEffectId!, 1)}
+              path="M12 5v14M6 13l6 6 6-6"
+            />
+            <ToolbarButton
+              action="duplicate"
+              label={selectedEffect() && !selectedEffect()?.params
+                ? "Linked project FX must be made cue-owned before duplication"
+                : "Duplicate FX"}
+              disabled={!selectedEffect()?.params}
+              onClick={() => void props.onDuplicateEffect(props.selectedEffectId!)}
+              path="M8 8h11v11H8zM5 16V5h11"
+            />
+          </div>
+        </Show>
+        </div>
+
         <nav class="sceneSettingsSurfaceRail" aria-label="シーン設定の表示切替">
           <button
             type="button"
@@ -759,7 +783,8 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
             title="キュー詳細"
             aria-pressed={props.activeSurface === "details"}
             data-scene-settings-surface-control="details"
-            onClick={() => props.onSurface("details")}
+            data-scene-settings-edit-source
+            onClick={props.onEditSource}
           >
             <SurfaceIcon surface="details" />
             <span class="sceneSettingsSurfaceRailLabel">Cue</span>

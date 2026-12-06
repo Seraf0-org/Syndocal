@@ -30,7 +30,8 @@ assert.ok(
   "App draft state must distinguish Custom Envelope from a VALUE generator",
 );
 for (const contract of [
-  "spatial_pattern: valueSpatialPattern()",
+  // Picked-cell beam targets are re-fitted to the current targets on save.
+  "spatial_pattern: spatialPatternForTargets(valueSpatialPattern(),",
   'interpolation: valueSpatialPattern() ? "Line" : valueInterpolation()',
   'mode: valueSpatialPattern() ? "Absolute" : valueMode()',
   'direction: valueSpatialPattern() ? "Forward" : valueDirection()',

@@ -27223,6 +27223,9 @@ function createAppView() {
       aria-label={selectedSceneCue() ? "Scene settings" : "Lighting status details"}
       data-scene-settings-visible={selectedSceneCue() ? "true" : "false"}
     >
+      {/* Playback status is not part of scene editing: Daslight's scene pane
+          has none, so Active/Next give their rows to the editor. */}
+      <Show when={!selectedSceneCue()}>
       <div class="liveStatusItem liveCueStatusCell">
         <span class="uiMicroLabel">Active cue</span>
         <strong data-no-localize>
@@ -27265,6 +27268,7 @@ function createAppView() {
           {nextCue()?.label ?? "None"}
         </strong>
       </div>
+      </Show>
       <Show when={selectedSceneCue()} fallback={<>
         <div class="liveStatusItem liveDeskSceneStatus">
           <span>Show scenes</span>

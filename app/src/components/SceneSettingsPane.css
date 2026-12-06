@@ -1,5 +1,6 @@
-/* FX editing keeps the selected form in view. Creation, rack management, and
-   target selection are disclosed inside the same Scene Settings scrollport. */
+/* FX editing follows Daslight: the scene's FX are headed sections, the chosen
+   one opens in place, and creation and rack actions sit in a toolbar under
+   the list. Targets stay disclosed inside the open FX. */
 .sceneFxEditor .sceneFxStepTitle,
 .sceneSettingsPane [data-scene-fx-disclosure="targets"] .sceneFxStepTitle {
   display: flex;
@@ -174,22 +175,6 @@
   overflow: auto;
 }
 
-.sceneSettingsPane .sceneFxDisclosureControls {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
-  gap: 6px;
-  min-width: 0;
-}
-
-.sceneSettingsPane .sceneFxDisclosureControls > details {
-  padding: 0;
-}
-
-.sceneSettingsPane .sceneFxDisclosureControls > details[open] {
-  grid-column: 1 / -1;
-}
-
 .sceneSettingsPane [data-scene-fx-disclosure] {
   display: block;
   min-width: 0;
@@ -246,13 +231,6 @@
 }
 
 .sceneSettingsPane [data-scene-fx-target-summary] {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sceneSettingsPane .sceneFxSelectedLabel {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -371,4 +349,259 @@
 
 .sceneSettingsPane .sceneFxEditor .colorEffectStopAction {
   grid-row: 2;
+}
+
+/* The scroller and the FX toolbar share the main column; the toolbar never
+   scrolls away. */
+.sceneSettingsMain {
+  position: relative;
+  container-type: size;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sceneSettingsPane .sceneFxList {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.sceneSettingsPane .sceneFxItem {
+  display: grid;
+  min-width: 0;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-panel);
+}
+
+.sceneSettingsPane .sceneFxItem.active {
+  border-color: var(--cue-identity);
+}
+
+.sceneSettingsPane .sceneFxItemHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.sceneSettingsPane .sceneFxItemToggle {
+  display: grid;
+  grid-template-columns: 14px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 40px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0 8px;
+  color: var(--theme-text);
+  text-align: left;
+}
+
+.sceneSettingsPane .sceneFxItem.active .sceneFxItemToggle {
+  background: color-mix(in srgb, var(--cue-identity) 18%, transparent);
+}
+
+.sceneSettingsPane .sceneFxItemCaret {
+  color: var(--theme-muted);
+}
+
+.sceneSettingsPane .sceneFxItemFamily {
+  color: var(--theme-muted);
+  font-size: var(--fs-text);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.sceneSettingsPane .sceneFxItem.active .sceneFxItemFamily {
+  color: var(--cue-identity-text);
+}
+
+.sceneSettingsPane .sceneFxItemToggle > strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-text);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sceneSettingsPane .sceneFxItem.bypassed .sceneFxItemToggle > strong,
+.sceneSettingsPane .sceneFxItem.bypassed .sceneFxItemFamily {
+  color: var(--theme-dim);
+}
+
+.sceneSettingsPane .sceneFxItemEnable {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 56px;
+  min-height: 40px;
+  padding: 0 8px;
+  color: var(--theme-muted);
+  font-size: var(--fs-text);
+  cursor: pointer;
+}
+
+.sceneSettingsPane .sceneFxItemEnable > input {
+  margin: 0;
+}
+
+.sceneSettingsPane[data-scene-settings-surface="fx"] .sceneSettingsScroller {
+  padding: 4px;
+}
+
+/* The open FX is one framed section: its targets row and editor sit flush
+   inside it instead of nesting a second box (short desks need the rows). */
+.sceneSettingsPane .sceneFxItemBody {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  border-top: 1px solid var(--ui-border);
+  padding: 0;
+}
+
+.sceneSettingsPane .sceneFxItemBody > .sceneFxTargetsDisclosure {
+  border: 0;
+  border-bottom: 1px solid var(--ui-border);
+  background: transparent;
+}
+
+.sceneSettingsPane .sceneFxItemBody > .sceneFxEditor {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 6px;
+}
+
+/* Targets read as one row of the open FX until edited. */
+.sceneSettingsPane .sceneFxItemBody > .sceneFxTargetsDisclosure > summary::before {
+  content: none;
+}
+
+.sceneSettingsPane .sceneFxItemBody > .sceneFxTargetsDisclosure > summary > strong {
+  color: var(--theme-muted);
+  font-weight: 400;
+}
+
+.sceneSettingsPane .sceneFxItemBody > .sceneFxTargetsDisclosure > summary::after {
+  content: "Edit";
+  margin-left: auto;
+  color: var(--theme-accent);
+  font-size: var(--fs-text);
+}
+
+.sceneSettingsPane .sceneFxItemBody > .sceneFxTargetsDisclosure[open] > summary::after {
+  content: "Done";
+}
+
+.sceneSettingsPane .sceneFxToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-surface-panel);
+  padding: 2px 4px;
+}
+
+.sceneSettingsPane .sceneFxToolbarButton {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+}
+
+.sceneSettingsPane .sceneFxToolbarButton > svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* "+ FX" opens the family menu as a drawer on its own toolbar row: the list
+   and editor above only shrink, so nothing is hidden behind it. */
+.sceneSettingsPane .sceneFxAddMenu {
+  margin-right: auto;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.sceneSettingsPane .sceneFxAddMenu > summary {
+  min-width: 72px;
+  justify-content: center;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-control);
+  list-style: none;
+}
+
+.sceneSettingsPane .sceneFxAddMenu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sceneSettingsPane .sceneFxAddMenu > summary::before,
+.sceneSettingsPane .sceneFxAddMenu[open] > summary::before {
+  content: none;
+}
+
+.sceneSettingsPane .sceneFxAddMenu[open] {
+  order: -1;
+  flex: 1 0 100%;
+  margin-right: 0;
+}
+
+.sceneSettingsPane .sceneFxAddMenu > summary {
+  width: fit-content;
+}
+
+/* While the family menu is open it is the toolbar: the rack actions return
+   when it closes. */
+.sceneSettingsPane .sceneFxToolbar:has(> .sceneFxAddMenu[open]) > .sceneFxToolbarButton {
+  display: none;
+}
+
+.sceneSettingsPane .sceneFxAddMenu[open] > summary {
+  border-color: var(--theme-accent);
+}
+
+.sceneSettingsPane .sceneFxAddMenuBody {
+  align-content: start;
+  max-height: 60cqh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 0 0;
+}
+
+/* The family menu is a compact four-column list, like Daslight's FX menu. */
+.sceneSettingsPane .sceneFxAddMenuBody .effectFamilyChooser {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 0;
+  padding: 0;
+}
+
+.sceneSettingsPane .sceneFxAddMenuBody .effectFamilyChooser button {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 40px;
+  padding: 2px 4px;
+  text-align: center;
+}
+
+.sceneSettingsPane .sceneFxAddMenuBody .effectFamilyChooser .effectFamilyGlyph {
+  display: none;
 }

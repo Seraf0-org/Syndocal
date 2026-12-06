@@ -353,7 +353,7 @@ export async function exerciseBatch3DensityInPage(phase) {
     const disclosure = (name) => '[data-scene-fx-disclosure="' + name + '"]';
     const editor = q("[data-scene-settings-effect-editor]", scope);
     if (phase === "scenefx-selected") {
-      check("selectedEditorIsPrimaryExpandedSurface", rendered(editor) && all("[data-scene-fx-disclosure]", scope).length === 3 && all("[data-scene-fx-disclosure]", scope).every((node) => !node.open));
+      check("selectedEditorIsPrimaryExpandedSurface", rendered(editor) && all("[data-scene-fx-disclosure]", scope).length === 2 && rendered(q("[data-scene-fx-list]", scope)) && all("[data-scene-fx-disclosure]", scope).every((node) => !node.open));
       data.sceneNarrowWidth = rect(editor).width;
       const first = all("input,button,select", editor).filter(rendered)[0];
       check("selectedEditorStartsBeforeOptionalDetails", rendered(first) && rect(editor).y < rect(owner).y + Math.min(220, owner.clientHeight / 2), rect(editor));
@@ -371,11 +371,15 @@ export async function exerciseBatch3DensityInPage(phase) {
       check("allEightFamiliesRetained", all("[data-effect-family]", q("[data-scene-fx-chooser]", scope)).length === 8);
       await reachControls(q(disclosure("add"), scope), "fxFamilies", true);
     } else if (phase === "scenefx-rack") {
-      await disclose(disclosure("rack"), true, "fxRack");
+      // The owned-FX list is always shown (Daslight); its rack actions sit in
+      // the toolbar under the scroller and return once the family menu closes
+      // (the former rack disclosure likewise closed Add FX).
+      await disclose(disclosure("add"), false, "closeAddFx");
       check("ownedFxRetained", all("[data-scene-owned-effect]", scope).length > 0 || all("[data-scene-owned-effect-id]", scope).length > 0);
-      await reachControls(q(disclosure("rack"), scope), "ownedFx");
+      await reachControls(q("[data-scene-fx-list]", scope), "ownedFx");
+      await reachControls(q("[data-scene-fx-toolbar]", scope), "fxToolbar");
     } else if (phase === "scenefx-wide") {
-      for (const name of ["add", "rack", "targets"]) await disclose(disclosure(name), false, "close" + name);
+      for (const name of ["add", "targets"]) await disclose(disclosure(name), false, "close" + name);
       await click("[data-scene-settings-wide-toggle]", "wideEditor");
       check("widePreferenceAndWorkspaceSharePreserved", scope.dataset.sceneSettingsWide === "true" && localStorage.getItem("syndocal.sceneFxEditorWide.v1") === "1" && rect(scope).width / innerWidth > 0.55, rect(scope));
       check("wideEditorGainsUsableWidth", rect(editor).width > data.sceneNarrowWidth + 100, { narrow: data.sceneNarrowWidth, wide: rect(editor).width });
@@ -383,7 +387,7 @@ export async function exerciseBatch3DensityInPage(phase) {
     } else throw new Error("Unknown Scene FX phase: " + phase);
     check("optionalFxDisclosuresExclusive", all("[data-scene-fx-disclosure][open]", scope).length <= 1);
     const readouts = all("[data-scene-fx-target-summary],[data-scene-fx-selected-label]", scope);
-    check("abbreviatedFxReadoutsRetainFullValue", readouts.length === 2 && readouts.every((node) => node.title === node.textContent.trim()), readouts.map((node) => ({ text: node.textContent.trim(), title: node.title })));
+    check("abbreviatedFxReadoutsRetainFullValue", readouts.length === 1 && readouts.every((node) => node.title === node.textContent.trim()), readouts.map((node) => ({ text: node.textContent.trim(), title: node.title })));
     check("editorHasNaturalHeight", editor.scrollHeight <= editor.clientHeight + 2 && !scrolls(editor, "y"), { height: editor.clientHeight, scrollHeight: editor.scrollHeight });
     const save = q(".effectSubmitActions button.primary", editor);
     check("saveReachableThroughSingleOwner", reachable(await reveal(save)), inspect(save));

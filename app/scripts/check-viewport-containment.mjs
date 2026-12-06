@@ -27529,7 +27529,7 @@ async function readSceneSettingsState(client) {
       ? [...pane.querySelectorAll('button, input:not([type="checkbox"]), select, summary')].filter(isVisible)
       : [];
     const nonToolbarInteractiveElements = settingsInteractiveElements.filter(
-      (element) => !element.closest(".sceneOwnedFxToolbar"),
+      (element) => !element.closest(".sceneFxToolbar"),
     );
     const chooserButtonRects = chooserButtons.map((button) => button.getBoundingClientRect());
     const chooserGridRows = [...new Set(chooserButtonRects.map((box) => Math.round(box.top)))];
@@ -27539,7 +27539,7 @@ async function readSceneSettingsState(client) {
       0,
     );
     const ownedFxToolbarButtons = [...(pane?.querySelectorAll(
-      ".sceneOwnedFxToolbar button",
+      ".sceneFxToolbar > .sceneFxToolbarButton",
     ) ?? [])].filter(isVisible);
     const measureHitSize = (element) => {
       const box = element.getBoundingClientRect();
@@ -27733,9 +27733,13 @@ async function readSceneSettingsState(client) {
         : 0,
       chooserGridColumnCount: chooserGridColumns.length,
       chooserGridRowCount: chooserGridRows.length,
-      chooserButtonsContainedHorizontally: chooserButtonRects.every((box) => {
-        const owner = settingsScroller?.getBoundingClientRect();
-        return owner && box.left >= owner.left - 1 && box.right <= owner.left + settingsScroller.clientWidth + 1;
+      // The family menu now opens in the FX toolbar under the scroller, so it
+      // must stay inside whichever region owns it.
+      chooserButtonsContainedHorizontally: chooserButtons.every((button) => {
+        const region = button.closest("[data-scene-fx-toolbar]") ?? settingsScroller;
+        const owner = region?.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
+        return owner && box.left >= owner.left - 1 && box.right <= owner.left + region.clientWidth + 1;
       }),
       chooserVisibleDescriptionCount: visibleChooserDescriptionCount,
       minimumVisibleFontPx: settingsTextElements.length > 0
@@ -27776,7 +27780,7 @@ async function readSceneSettingsState(client) {
       ownedFxCount: document.querySelectorAll("[data-scene-owned-effect]").length,
       visibleOwnedFxCount: [...document.querySelectorAll("[data-scene-owned-effect]")].filter(isVisible).length,
       selectedOwnedFxIds: [...document.querySelectorAll(
-        '.sceneOwnedFxList button[aria-pressed="true"]',
+        '.sceneFxList .sceneFxItemToggle[aria-pressed="true"]',
       )].map((button) =>
         button.closest("[data-scene-owned-effect]")
           ?.getAttribute("data-scene-owned-effect") ?? ""),
@@ -27784,11 +27788,14 @@ async function readSceneSettingsState(client) {
         '[data-scene-owned-effect][data-scene-owned-effect-enabled="true"]',
       )].length,
       ownedFxToggleCount: [...document.querySelectorAll(
-        '[data-scene-owned-effect] .sceneOwnedFxToggle input[type="checkbox"]',
+        '[data-scene-owned-effect] .sceneFxItemEnable input[type="checkbox"]',
       )].length,
-      ownedFxRemoveCount: [...document.querySelectorAll(
-        '[data-scene-owned-effect] .sceneOwnedFxRemove',
-      )].length,
+      // Removal is one rack-toolbar action on the open FX (Daslight), not a
+      // per-row button.
+      ownedFxRemoveEnabled: (() => {
+        const remove = document.querySelector('[data-scene-fx-toolbar] [data-scene-fx-action="remove"]');
+        return remove instanceof HTMLButtonElement && isVisible(remove) && !remove.disabled;
+      })(),
       selectedSceneMatrixKind: document.querySelector(
         `[data-scene-matrix-cue-id="${pane?.getAttribute("data-selected-scene-id") ?? ""}"] [data-scene-matrix-kind]`,
       )?.getAttribute("data-scene-matrix-kind") ?? "",
@@ -27896,6 +27903,9 @@ async function readSceneSettingsState(client) {
 async function setSceneFxDisclosure(client, name, open) {
   return await evaluatePageFunction(client, async (name, open) => {
     const details = document.querySelector('[data-scene-fx-disclosure="' + name + '"]');
+    // The cue-owned FX list is always shown under the header (Daslight), so
+    // the former "rack" disclosure has nothing to open or close.
+    if (name === "rack" && !details && document.querySelector("[data-scene-fx-list]")) return true;
     if (!(details instanceof HTMLDetailsElement)) throw new Error("Missing Scene FX disclosure: " + name);
     if (details.open !== open) details.querySelector(":scope > summary").click();
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -28146,16 +28156,23 @@ async function exerciseCueOwnedFxRemovalToZero(client) {
     const app = document.querySelector(".app");
     const read = () => ({
       count: [...document.querySelectorAll("[data-scene-owned-effect]")].filter(visible).length,
-      removeCount: [...document.querySelectorAll(".sceneOwnedFxRemove")].filter(visible).length,
+      removeCount: [...document.querySelectorAll('[data-scene-fx-toolbar] [data-scene-fx-action="remove"]')]
+        .filter((button) => visible(button) && !button.disabled).length,
       emptyStateVisible: [...document.querySelectorAll(".sceneSettingsEmpty")]
         .some((element) => visible(element)
-          && (element.textContent || "").includes("Select an FX family")),
+          && (element.textContent || "").includes("No FX in this scene")),
     });
     const before = read();
     let clicks = 0;
     while (clicks < 16) {
-      const remove = [...document.querySelectorAll(".sceneOwnedFxRemove")].find(visible);
-      if (!(remove instanceof HTMLButtonElement)) break;
+      if ([...document.querySelectorAll("[data-scene-owned-effect]")].filter(visible).length === 0) break;
+      let remove = document.querySelector('[data-scene-fx-toolbar] [data-scene-fx-action="remove"]');
+      if (remove instanceof HTMLButtonElement && remove.disabled) {
+        document.querySelector("[data-scene-owned-effect] .sceneFxItemToggle")?.click();
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        remove = document.querySelector('[data-scene-fx-toolbar] [data-scene-fx-action="remove"]');
+      }
+      if (!(remove instanceof HTMLButtonElement) || remove.disabled || !visible(remove)) break;
       remove.click();
       clicks += 1;
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -28965,7 +28982,7 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
   const standardSceneSettingsViewport = viewport.width === 1920 && viewport.height === 1080;
   const settingsTouchFloor = (state) =>
     state.minimumNonToolbarInteractiveHitSize >= 40
-    && state.ownedFxToolbarButtonHeights.every((height) => Math.abs(height - 32) <= 0.5);
+    && state.ownedFxToolbarButtonHeights.every((height) => height >= 40);
   const conditions = [
     ["unselectedKeepsAuthoringDeskAndCollapsesOptionalStatusRail", () =>
       initial.settingsCount === 0
@@ -29156,7 +29173,7 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       && initial.legacyPencilButtonCount === 0
       && initial.pencilGlyphCount === 0
       && selectedStatic.editSourceVisible
-      && selectedStatic.editSourceLabel === "Cue details"],
+      && selectedStatic.editSourceLabel === "Cue"],
     ["closeCollapsesInspectorAndKeepsLowerAuthoringDesk", () =>
       restored.settingsCount === 0
       && restored.settingsFlag === ""
@@ -29246,7 +29263,7 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
         && proof.addState.chooserButtonsContainedHorizontally
         && proof.rackState.visibleOwnedFxCount === proof.rackState.ownedFxCount
         && proof.rackState.ownedFxToggleCount === proof.rackState.ownedFxCount
-        && proof.rackState.ownedFxRemoveCount === proof.rackState.ownedFxCount)],
+        && proof.rackState.ownedFxRemoveEnabled)],
     ["everySceneFxEditorOwnsDaslightPlusColorPaletteLibrary", () =>
       createdFx.fxPaletteLibraryType === "Curve"
       && createdFx.fxPaletteBuiltInCount === 32
@@ -29290,7 +29307,7 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       && oneClickAdded.editorType === "Color"
       && oneClickAdded.chooserVisibleDescriptionCount === 0
       && oneClickAdded.ownedFxToggleCount === 1
-      && oneClickAdded.ownedFxRemoveCount === 1],
+      && oneClickAdded.ownedFxRemoveEnabled],
     ["colorSweepExposesUnifiedParametersWithoutEvaluatorRoute", () =>
       colorSweepSelected
       && colorSweepState.present
@@ -29313,19 +29330,15 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       && editSourceRoute.ifcbEditorVisible
       && editSourceRoute.standaloneDrawerCount === 0
       && editSourceRoute.activeSurface === "details"],
-    ["activeNextStayCompactAboveSettings", () =>
-      selectedStatic.activeNextVisibleCount === 2
-      && createdFx.activeNextVisibleCount === 2
-      && selectedStatic.activeNextIdentityChipCount === 2
-      && createdFx.activeNextIdentityChipCount === 2
-      && selectedStatic.activeNextMinimumFontPx >= 11
-      && createdFx.activeNextMinimumFontPx >= 11
+    ["activeNextYieldsToSelectedSceneSettings", () =>
+      selectedStatic.activeNextVisibleCount === 0
+      && createdFx.activeNextVisibleCount === 0
       && selectedStatic.paneInsideStatus
       && createdFx.paneInsideStatus],
-    ["lightingInspectorOrdersActiveNextBeforeSettingsWithoutClaimingStatusExpanded", () =>
+    ["lightingInspectorHoldsOnlySceneSettingsWithoutClaimingStatusExpanded", () =>
       selectedStatic.statusVisible
       && JSON.stringify(selectedStatic.statusChildOrder)
-        === JSON.stringify(["cue-status", "cue-status", "scene-settings"])
+        === JSON.stringify(["scene-settings"])
       && selectedStatic.lightingStatusToggleAriaExpanded === "false"
       && selectedStatic.lightingStatusToggleLabel === "Show lighting status details"
       && selectedStatic.lightingStatusToggleControls === ""
@@ -29406,7 +29419,7 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       && oneClickAddedDisclosures.addState.chooserMinimumHitSize >= 40
       && settingsTouchFloor(oneClickAdded)
       && oneClickAdded.ownedFxToggleCount === 1
-      && oneClickAdded.ownedFxRemoveCount === 1],
+      && oneClickAdded.ownedFxRemoveEnabled],
     ["cueOwnedFxCanBeRemovedToEmptyState", () =>
       cueOwnedFxRemoval.removedToZero
       && cueOwnedFxRemoval.before.count > 0
@@ -36636,10 +36649,10 @@ async function runFxVisualViewport(client, viewport) {
         .map((button) => button.getAttribute("data-effect-family") ?? ""),
       ownedEffects: buttons.map((button) => ({
         id: button.getAttribute("data-scene-owned-effect") ?? "",
-        type: (button.querySelector("small")?.textContent || "").trim(),
+        type: button.getAttribute("data-scene-owned-effect-type") ?? "",
       })),
       selectedOwnedCount: buttons.filter((button) =>
-        button.querySelector('.sceneOwnedFxSelect[aria-pressed="true"]')).length,
+        button.querySelector('.sceneFxItemToggle[aria-pressed="true"]')).length,
       surfaceControlCount: surfaceControls.length,
       activeSurfaceControlCount: surfaceControls.filter((button) =>
         button.getAttribute("aria-pressed") === "true").length,
@@ -36659,7 +36672,7 @@ async function runFxVisualViewport(client, viewport) {
   for (const effect of initial.ownedEffects) {
     await clickSceneSettingsTarget(
       client,
-      `[data-scene-owned-effect="${effect.id}"] .sceneOwnedFxSelect`,
+      `[data-scene-owned-effect="${effect.id}"] .sceneFxItemToggle`,
     );
     await sleep(72);
     editors.push(await evaluatePageFunction(client, (expectedType) => {
@@ -36708,7 +36721,7 @@ async function runFxVisualViewport(client, viewport) {
   if (moveEffect) {
     await clickSceneSettingsTarget(
       client,
-      `[data-scene-owned-effect="${moveEffect.id}"] .sceneOwnedFxSelect`,
+      `[data-scene-owned-effect="${moveEffect.id}"] .sceneFxItemToggle`,
     );
     await waitForClientCondition(
       client,

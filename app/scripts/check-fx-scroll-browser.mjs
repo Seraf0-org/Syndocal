@@ -29,7 +29,8 @@ const openFamily = async (page, url, family) => {
   await page.locator('[data-scene-settings-surface-control="fx"]').click();
   const add = page.locator('[data-scene-fx-disclosure="add"]');
   if (!(await add.evaluate((node) => node.open))) await add.locator(":scope > summary").click();
-  await page.locator('.effectFamilyChooser button').filter({hasText: family}).click();
+  // Match the family id, not its label: the Scene FX menu shows display names.
+  await page.locator(`.effectFamilyChooser button[data-effect-family="${family}"]`).click();
   await page.locator('.sceneFxEditor .effectSubmitActions button.primary').waitFor();
 };
 const measureOwner = (page) => page.locator('[data-scene-settings]').evaluate((root) => {

@@ -40,6 +40,8 @@ interface EffectFamilyChooserProps {
   activeFamily: EffectChooserFamily;
   onSelectFamily: (family: EffectChooserFamily) => void | Promise<void>;
   disabledFamilies?: Partial<Record<EffectChooserFamily, boolean>>;
+  /** Display label per family; defaults to the family name. */
+  labelFor?: (family: EffectChooserFamily) => string;
 }
 
 const quickSceneFamilies = new Set<EffectChooserFamily>([
@@ -66,7 +68,7 @@ export function EffectFamilyChooser(props: EffectFamilyChooserProps) {
             onClick={() => void props.onSelectFamily(family)}
           >
             <span class="effectFamilyGlyph" aria-hidden="true">{chooserFamilyCode(family)}</span>
-            <strong>{family === "SUPER SCENE" ? "TIMELINE" : family}</strong>
+            <strong>{props.labelFor?.(family) ?? (family === "SUPER SCENE" ? "TIMELINE" : family)}</strong>
           </button>
         )}
       </For>

@@ -370,6 +370,10 @@ export async function exerciseBatch3DensityInPage(phase) {
       await disclose(disclosure("add"), true, "addFx");
       check("allEightFamiliesRetained", all("[data-effect-family]", q("[data-scene-fx-chooser]", scope)).length === 8);
       await reachControls(q(disclosure("add"), scope), "fxFamilies", true);
+      // "+ FX" is a transient popup over the list (Daslight's FX menu); the
+      // editor floors below are proved with it closed, then it is reopened
+      // for the add-state evidence.
+      await disclose(disclosure("add"), false, "addFxPopupCloses");
     } else if (phase === "scenefx-rack") {
       // The owned-FX list is always shown (Daslight); its rack actions sit in
       // the toolbar under the scroller and return once the family menu closes
@@ -399,6 +403,7 @@ export async function exerciseBatch3DensityInPage(phase) {
     for (const button of all(".effectSubmitActions button", editor).filter(rendered)) actionText.push(await textState(button));
     check("sceneActionLabelsUnclippedAtExistingSize", actionText.length >= 2 && actionText.every((state) => state.box.width >= 89.5 && state.fits && reachable(state)), actionText);
     await measure();
+    if (phase === "scenefx-add") await disclose(disclosure("add"), true, "addFxPopupReopens");
   } else if (kind === "timeline") {
     const panel = (name) => q('[data-timeline-tools-panel="' + name + '"]', scope);
     const tab = (name) => q('[data-timeline-tools-tab="' + name + '"]', scope);

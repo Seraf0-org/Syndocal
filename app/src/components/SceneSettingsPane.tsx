@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Index, Show, type ComponentProps, type JSX } from "solid-js";
+import { createEffect, createSignal, For, Index, onCleanup, Show, type ComponentProps, type JSX } from "solid-js";
 import { authoredCueLiveModifier } from "../cueLiveModifier";
 import type { CueMetadataDraft } from "../editorDrafts";
 import { cueIdentityCss } from "../identityColor";
@@ -139,6 +139,18 @@ const ToolbarButton = (props: {
   </button>
 );
 
+const addMenuLabels: Record<EffectChooserFamily, string> = {
+  STEPS: "Steps",
+  "COLOR FX": "Color",
+  "CHASER FX": "Chaser",
+  "MOVE FX": "Move",
+  "VALUE FX": "Value",
+  "CURVE FX": "Curve",
+  "2D MAPPING": "2D Mapping",
+  "SUPER SCENE": "Timeline",
+};
+const addMenuLabel = (family: EffectChooserFamily) => addMenuLabels[family] ?? family;
+
 const sceneFxWideStorageKey = "syndocal.sceneFxEditorWide.v1";
 
 const effectTypeLabels: Record<string, string> = {
@@ -210,6 +222,25 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
       disclosureCueId = cueId;
       setOpenFxDisclosure(empty ? "add" : null);
     }
+  });
+  // "+ FX" is a popup menu: a pick, Escape or a press anywhere else closes it.
+  let addMenu: HTMLDetailsElement | undefined;
+  createEffect(() => {
+    if (openFxDisclosure() !== "add" || props.effects.length === 0) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (addMenu && event.target instanceof Node && !addMenu.contains(event.target)) {
+        setOpenFxDisclosure(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenFxDisclosure(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    });
   });
   const onFxDisclosureToggle = (disclosure: FxDisclosure, open: boolean) => {
     setOpenFxDisclosure((current) => open ? disclosure : current === disclosure ? null : current);
@@ -688,6 +719,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
             data-scene-fx-toolbar
           >
             <details
+              ref={addMenu}
               class="sceneFxAddMenu sceneFxChooserSection"
               data-scene-fx-chooser
               data-scene-fx-disclosure="add"
@@ -702,6 +734,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                   activeFamily={props.activeFamily}
                   onSelectFamily={addSceneFx}
                   disabledFamilies={{ "MOVE FX": !props.moveFxEnabled }}
+                  labelFor={addMenuLabel}
                 />
               </div>
             </details>

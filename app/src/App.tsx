@@ -20,7 +20,7 @@ import { listen as tauriListen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, type ComponentProps } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, type ComponentProps, type Setter } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { FrontendTauriInvokeCommand } from "./tauriInvokeCommands";
 import {
@@ -914,6 +914,18 @@ import {
   fixtureControlForAttribute,
   groupPickedFixturesByType,
 } from "./fixtureTypeLiveEdit";
+import {
+  collapsePickUnits,
+  expandCellAttribute,
+  expandPickUnitsToCells,
+  fixtureCellCount,
+  fixturePickUnits,
+  fixtureReferenceCellControls,
+  invertPickUnits,
+  keepEveryPickUnit,
+  stepPickUnits,
+  type FixturePickUnit,
+} from "./fixtureCells";
 import {
   mappingStageWorldToSvgPoint,
   stagePadding,
@@ -2198,7 +2210,16 @@ function createAppView() {
   const [selectedFixtureLimitsDraft, setSelectedFixtureLimitsDraft] = createSignal<FixtureLimits>(defaultFixtureLimits);
   const [movementLimitDrag, setMovementLimitDrag] = createSignal<MovementLimitDragState | null>(null);
   const [selectedFixtureId, setSelectedFixtureId] = createSignal<number | null>(null);
-  const [selectedMappingFixtureIds, setSelectedMappingFixtureIds] = createSignal<number[]>([]);
+  const [selectedMappingFixtureIds, setSelectedMappingFixtureIdsRaw] = createSignal<number[]>([]);
+  // Picked cells of multi-cell fixtures, in pick order (Daslight's cell
+  // pick). A picked fixture with no entry here is picked whole. Every
+  // fixture-level pick goes through setSelectedMappingFixtureIds, which
+  // drops the refinement, so only the cell-pick paths below keep it.
+  const [mappingCellPicks, setMappingCellPicks] = createSignal<{ fixtureId: number; cell: number }[]>([]);
+  const setSelectedMappingFixtureIds = ((value: Parameters<Setter<number[]>>[0]) => {
+    setMappingCellPicks([]);
+    return setSelectedMappingFixtureIdsRaw(value as never);
+  }) as Setter<number[]>;
   const [mappingSelectionGroupText, setMappingSelectionGroupText] = createSignal("");
   const [mappingStageTool, setMappingStageTool] = createSignal<MappingStageTool>("select");
   const [mappingHotkeyHelpOpen, setMappingHotkeyHelpOpen] = createSignal(false);
@@ -6634,8 +6655,88 @@ function createAppView() {
       return fixture ? [fixture] : [];
     });
   });
+  const mappingPickedCellsByFixture = createMemo(() => {
+    const picked = new Map<number, number[]>();
+    const fixturesById = mappingFixtureById();
+    const pickedIds = selectedMappingFixtureIdSet();
+    for (const pick of mappingCellPicks()) {
+      const fixture = fixturesById.get(pick.fixtureId);
+      if (!fixture || !pickedIds.has(pick.fixtureId)) continue;
+      if (pick.cell < 1 || pick.cell > fixtureCellCount(fixture)) continue;
+      const cells = picked.get(pick.fixtureId) ?? [];
+      if (!cells.includes(pick.cell)) cells.push(pick.cell);
+      picked.set(pick.fixtureId, cells);
+    }
+    return picked;
+  });
+  /** Picked cells of a fixture in pick order, or null when it is picked whole. */
+  const fixturePickedCells = (fixtureId: number) => mappingPickedCellsByFixture().get(fixtureId) ?? null;
+  /** The cell whose controls LIVE EDIT shows for a fixture. */
+  const fixtureReferenceCell = (fixture: PatchedFixtureSummary) => fixturePickedCells(fixture.id)?.[0] ?? 1;
+  const mappingPickUnits = createMemo<FixturePickUnit[]>(() => {
+    const byFixture = mappingPickedCellsByFixture();
+    return fixturePickUnits(
+      selectedMappingFixtureIds().filter((fixtureId) => mappingFixtureById().has(fixtureId)),
+      [...byFixture.entries()].flatMap(([fixtureId, cells]) => cells.map((cell) => ({ fixtureId, cell }))),
+    );
+  });
+  // The FADER view lists every channel, so its writes stay on the channel
+  // moved; category views fold cells and fan out to every picked cell.
+  const pickedLiveAttributes = (fixture: PatchedFixtureSummary, attribute: string) =>
+    activeControlCategory() === "fader"
+      ? [attribute]
+      : expandCellAttribute(fixture, attribute, fixturePickedCells(fixture.id));
+  /**
+   * Stage cell pick, as Daslight: a click picks that one cell, Ctrl/Shift
+   * toggles it within the current pick. Single-cell fixtures pick whole.
+   */
+  const pickMappingFixtureCell = (fixture: PatchedFixtureSummary, cell: number, additive: boolean) => {
+    const cellCount = fixtureCellCount(fixture);
+    if (cellCount < 2 || cell < 1 || cell > cellCount) {
+      if (additive) selectMappingFixture(fixture, { ctrlKey: true, metaKey: false, shiftKey: false });
+      else selectFixture(fixture);
+      return;
+    }
+    if (!additive) {
+      batch(() => {
+        activateFixture(fixture);
+        setSelectedMappingFixtureIdsRaw([fixture.id]);
+        setMappingCellPicks([{ fixtureId: fixture.id, cell }]);
+      });
+      return;
+    }
+    const ids = selectedMappingFixtureIds();
+    const wasPicked = ids.includes(fixture.id);
+    const currentCells = wasPicked
+      ? (fixturePickedCells(fixture.id) ?? Array.from({ length: cellCount }, (_, index) => index + 1))
+      : [];
+    const nextCells = currentCells.includes(cell)
+      ? currentCells.filter((candidate) => candidate !== cell)
+      : [...currentCells, cell];
+    const otherPicks = [...mappingPickedCellsByFixture().entries()]
+      .filter(([fixtureId]) => fixtureId !== fixture.id)
+      .flatMap(([fixtureId, cells]) => cells.map((candidate) => ({ fixtureId, cell: candidate })));
+    if (nextCells.length === 0) {
+      const nextIds = ids.filter((fixtureId) => fixtureId !== fixture.id);
+      batch(() => {
+        setSelectedMappingFixtureIdsRaw(nextIds);
+        setMappingCellPicks(otherPicks);
+        if (selectedFixtureId() === fixture.id) {
+          const next = nextIds.length > 0 ? mappingFixtureById().get(nextIds[0]) : undefined;
+          if (next) activateFixture(next);
+          else setSelectedFixtureId(null);
+        }
+      });
+      return;
+    }
+    batch(() => {
+      activateFixture(fixture);
+      setSelectedMappingFixtureIdsRaw(wasPicked ? ids : [...ids, fixture.id]);
+      setMappingCellPicks([...otherPicks, ...nextCells.map((candidate) => ({ fixtureId: fixture.id, cell: candidate }))]);
+    });
+  };
   const pickedFixtureTypeGroups = createMemo(() =>
-    groupPickedFixturesByType(orderedMappingSelectionFixtures()),
+    groupPickedFixturesByType(orderedMappingSelectionFixtures(), fixtureReferenceCell),
   );
   const hasMultiplePickedFixtures = createMemo(() =>
     orderedMappingSelectionFixtures().length > 1,
@@ -7083,9 +7184,17 @@ function createAppView() {
     const selected = selectedFixture();
     return selected && fixtures.some((fixture) => fixture.id === selected.id) ? selected : fixtures[0];
   });
-  const activeControls = createMemo(() => {
+  const activeChannelControls = createMemo(() => {
     const groupId = selectedFixtureGroupFilter();
     return groupId ? commonAttributeControls(selectedControlTargetFixtures()) : (selectedFixture()?.controls ?? []);
+  });
+  const activeControls = createMemo(() => {
+    const groupId = selectedFixtureGroupFilter();
+    if (groupId) return activeChannelControls();
+    const fixture = selectedFixture();
+    // A multi-cell fixture shows one set of cell controls; writes fan out to
+    // every picked cell through setPickedAttribute.
+    return fixture ? fixtureReferenceCellControls(fixture, fixtureReferenceCell(fixture)) : [];
   });
   const fixtureControlIsWritten = (fixture: PatchedFixtureSummary, control: AttributeControl) =>
     faderValue(fixture.id, control.attribute, control.default_value) !== control.default_value;
@@ -7305,7 +7414,7 @@ function createAppView() {
     if (showFixtureTypeAttributeColumns()) {
       for (const group of pickedFixtureTypeGroups()) {
         const controls = commonFixtureTypeControls(group);
-        counts.set("fader", (counts.get("fader") ?? 0) + controls.length);
+        counts.set("fader", (counts.get("fader") ?? 0) + commonFixtureTypeControls(group, false).length);
         for (const control of controls) {
           const category = controlCategoryForAttribute(control.attribute);
           counts.set(category, (counts.get(category) ?? 0) + 1);
@@ -7314,7 +7423,7 @@ function createAppView() {
       return counts;
     }
     const controls = activeControls();
-    counts.set("fader", controls.length);
+    counts.set("fader", activeChannelControls().length);
     for (const control of controls) {
       const category = controlCategoryForAttribute(control.attribute);
       counts.set(category, (counts.get(category) ?? 0) + 1);
@@ -7360,10 +7469,10 @@ function createAppView() {
   });
   const visibleControls = createMemo(() => {
     const category = activeControlCategory();
-    const controls = activeControls();
     if (category === "fader") {
-      return controls;
+      return activeChannelControls();
     }
+    const controls = activeControls();
     return controls.filter((control) => controlCategoryForAttribute(control.attribute) === category);
   });
   let syncedOperatorSelectionKey = "";
@@ -7462,9 +7571,12 @@ function createAppView() {
     if (showFixtureTypeAttributeColumns()) {
       return `${pickedFixtureTypeGroups().length} fixture types`;
     }
-    return selectedFixtureGroupFilter()
-      ? `Group ${selectedFixtureGroupFilter()}`
-      : selectedFixture()?.label ?? "No fixture selected";
+    if (selectedFixtureGroupFilter()) return `Group ${selectedFixtureGroupFilter()}`;
+    const fixture = selectedFixture();
+    if (!fixture) return "No fixture selected";
+    const cells = fixturePickedCells(fixture.id);
+    if (!cells) return fixture.label;
+    return `${fixture.label} · ${cells.length === 1 ? "cell" : "cells"} ${[...cells].sort((a, b) => a - b).join(", ")}`;
   });
   const controlTargetKind = createMemo<"fixture" | "group" | "selection" | "empty">(() =>
     showFixtureTypeAttributeColumns()
@@ -11039,32 +11151,46 @@ function createAppView() {
     setMessage(count > 0 ? `Cleared ${count} mapped fixture pick${count === 1 ? "" : "s"}.` : "No mapped fixtures are picked.");
   };
 
-  // Saved fixture selections (Daslight "Selections"). The pick is fixture
-  // level today, so recall restores whole fixtures in the saved order.
+  // Saved fixture selections (Daslight "Selections"): whole fixtures and
+  // picked cells, restored in the saved order.
   const fixtureSelections = createMemo(() => snapshot().fixture_selections ?? []);
-  const fixtureSelectionFixtureIds = (selection: FixtureSelectionSummary) => {
+  const pickUnitKey = (unit: FixturePickUnit) => `${unit.fixtureId}:${unit.cell ?? "all"}`;
+  /** Members that still resolve to a patched fixture (and cell). */
+  const fixtureSelectionUnits = (selection: FixtureSelectionSummary): FixturePickUnit[] => {
     const fixtures = mappingFixtureById();
-    const ids: number[] = [];
+    const units: FixturePickUnit[] = [];
     for (const member of selection.members) {
-      if (fixtures.has(member.fixture_id) && !ids.includes(member.fixture_id)) ids.push(member.fixture_id);
+      const fixture = fixtures.get(member.fixture_id);
+      if (!fixture) continue;
+      const cellCount = fixtureCellCount(fixture);
+      const cell = member.cell != null && cellCount > 1 && member.cell <= cellCount ? member.cell : null;
+      units.push({ fixtureId: member.fixture_id, cell });
     }
-    return ids;
+    const whole = new Set(units.filter((unit) => unit.cell === null).map((unit) => unit.fixtureId));
+    const seen = new Set<string>();
+    return units.filter((unit) => {
+      if (unit.cell !== null && whole.has(unit.fixtureId)) return false;
+      const key = pickUnitKey(unit);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   };
   const fixtureSelectionRows = createMemo(() =>
     fixtureSelections().map((selection) => ({
       id: selection.id,
       label: selection.label,
-      memberCount: fixtureSelectionFixtureIds(selection).length,
+      memberCount: fixtureSelectionUnits(selection).length,
     })),
   );
   /** The row outlined as active: the saved set equal to the current pick. */
   const activeFixtureSelectionId = createMemo(() => {
-    const picked = selectedMappingFixtureIds();
+    const picked = mappingPickUnits();
     if (picked.length === 0) return null;
-    const pickedSet = new Set(picked);
+    const pickedKeys = new Set(picked.map(pickUnitKey));
     const match = fixtureSelections().find((selection) => {
-      const ids = fixtureSelectionFixtureIds(selection);
-      return ids.length === pickedSet.size && ids.every((id) => pickedSet.has(id));
+      const units = fixtureSelectionUnits(selection);
+      return units.length === pickedKeys.size && units.every((unit) => pickedKeys.has(pickUnitKey(unit)));
     });
     return match?.id ?? null;
   });
@@ -11078,7 +11204,7 @@ function createAppView() {
     }
   };
   const createFixtureSelection = async () => {
-    const picked = selectedMappingFixtureIds();
+    const picked = mappingPickUnits();
     if (picked.length === 0) {
       setMessage("Pick fixtures before saving a selection.");
       return;
@@ -11089,22 +11215,34 @@ function createAppView() {
     let number = current.length + 1;
     while (usedLabels.has(`Selection ${number}`)) number += 1;
     const label = `Selection ${number}`;
+    const noun = picked.some((unit) => unit.cell !== null) ? "item" : "fixture";
     await writeFixtureSelections(
-      [...current, { id, label, members: picked.map((fixtureId) => ({ fixture_id: fixtureId })) }],
-      `Saved ${label} (${picked.length} fixture${picked.length === 1 ? "" : "s"}).`,
+      [...current, {
+        id,
+        label,
+        members: picked.map((unit) => (unit.cell === null
+          ? { fixture_id: unit.fixtureId }
+          : { fixture_id: unit.fixtureId, cell: unit.cell })),
+      }],
+      `Saved ${label} (${picked.length} ${noun}${picked.length === 1 ? "" : "s"}).`,
     );
   };
   const recallFixtureSelection = (selectionId: number) => {
     const selection = fixtureSelections().find((candidate) => candidate.id === selectionId);
     if (!selection) return;
-    const ids = fixtureSelectionFixtureIds(selection);
+    const units = fixtureSelectionUnits(selection);
+    const ids = [...new Set(units.map((unit) => unit.fixtureId))];
     const first = ids.length > 0 ? mappingFixtureById().get(ids[0]) : undefined;
     if (!first) {
       setMessage(`${selection.label} has no patched fixtures.`);
       return;
     }
-    activateFixture(first);
-    setSelectedMappingFixtureIds(ids);
+    batch(() => {
+      activateFixture(first);
+      setSelectedMappingFixtureIdsRaw(ids);
+      setMappingCellPicks(units.flatMap((unit) =>
+        unit.cell === null ? [] : [{ fixtureId: unit.fixtureId, cell: unit.cell }]));
+    });
   };
   const renameFixtureSelection = async (selectionId: number, label: string) => {
     const current = fixtureSelections();
@@ -11122,6 +11260,40 @@ function createAppView() {
       current.filter((selection) => selection.id !== selectionId),
       `Deleted ${removed.label}.`,
     );
+  };
+
+  // Daslight's stage selection column: every tool works on the cell pick.
+  const mappingCellCountOf = (fixtureId: number) => {
+    const fixture = mappingFixtureById().get(fixtureId);
+    return fixture ? fixtureCellCount(fixture) : 1;
+  };
+  const pickUnitsOfFixtures = (fixtures: readonly PatchedFixtureSummary[]) =>
+    expandPickUnitsToCells(fixtures.map((fixture) => ({ fixtureId: fixture.id, cell: null })), mappingCellCountOf);
+  const applyMappingPickUnits = (units: readonly FixturePickUnit[]) => {
+    const { fixtureIds, cellPicks } = collapsePickUnits(units, mappingCellCountOf);
+    const first = fixtureIds.length > 0 ? mappingFixtureById().get(fixtureIds[0]) : undefined;
+    batch(() => {
+      if (first) activateFixture(first);
+      else setSelectedFixtureId(null);
+      setSelectedMappingFixtureIdsRaw(fixtureIds);
+      setMappingCellPicks(cellPicks);
+    });
+    return units.length;
+  };
+  const expandedMappingPick = () => expandPickUnitsToCells(mappingPickUnits(), mappingCellCountOf);
+  const invertMappingPick = () => {
+    const count = applyMappingPickUnits(
+      invertPickUnits(pickUnitsOfFixtures(mappingFilteredFixtures()), expandedMappingPick()),
+    );
+    setMessage(`Inverted the pick (${count} picked).`);
+  };
+  const keepEveryMappingPick = (step: 2 | 3 | 4) => {
+    const picked = expandedMappingPick();
+    const count = applyMappingPickUnits(keepEveryPickUnit(picked, step));
+    setMessage(`Kept every ${step === 2 ? "2nd" : step === 3 ? "3rd" : "4th"} pick (${count} of ${picked.length}).`);
+  };
+  const stepMappingPick = (direction: -1 | 1) => {
+    applyMappingPickUnits(stepPickUnits(pickUnitsOfFixtures(snapshot().fixtures), expandedMappingPick(), direction));
   };
 
   const openSceneFxFromMapping = () => {
@@ -13851,6 +14023,13 @@ function createAppView() {
     }
   });
 
+  /** LIVE EDIT write: lands on the matching control of every picked cell. */
+  const setPickedAttribute = async (fixtureId: number, attribute: string, value: number) => {
+    const fixture = mappingFixtureById().get(fixtureId);
+    const attributes = fixture ? pickedLiveAttributes(fixture, attribute) : [attribute];
+    await Promise.all(attributes.map((target) => setAttribute(fixtureId, target, value)));
+  };
+
   const pickedFixtureTypeGroup = (typeKey: string) =>
     pickedFixtureTypeGroups().find((group) => group.key === typeKey);
 
@@ -13864,7 +14043,9 @@ function createAppView() {
     if (!group) return;
     const targets = group.fixtures.flatMap(fixture => {
       const control = fixtureControlForAttribute(fixture, attribute);
-      return control ? [{ fixture_id: fixture.id, attribute: control.attribute }] : [];
+      return control
+        ? pickedLiveAttributes(fixture, control.attribute).map((target) => ({ fixture_id: fixture.id, attribute: target }))
+        : [];
     });
     if (!targets.length) return;
     if (!allowControlFaderWrite()) return;
@@ -13917,7 +14098,7 @@ function createAppView() {
     for (const fixture of group.fixtures) {
       const control = fixtureControlForAttribute(fixture, attribute);
       if (control) {
-        void setAttribute(fixture.id, control.attribute, control.default_value);
+        void setPickedAttribute(fixture.id, control.attribute, control.default_value);
       }
     }
   };
@@ -13940,9 +14121,9 @@ function createAppView() {
       if (!red || !green || !blue) {
         continue;
       }
-      void setAttribute(fixture.id, red, values.red);
-      void setAttribute(fixture.id, green, values.green);
-      void setAttribute(fixture.id, blue, values.blue);
+      void setPickedAttribute(fixture.id, red, values.red);
+      void setPickedAttribute(fixture.id, green, values.green);
+      void setPickedAttribute(fixture.id, blue, values.blue);
     }
   };
 
@@ -13967,8 +14148,8 @@ function createAppView() {
       const source = usesFixtureLimits
         ? sourcePanTiltValues(fixture, panValue, tiltValue)
         : { pan: clampDmxValue(panValue), tilt: clampDmxValue(tiltValue) };
-      void setAttribute(fixture.id, pan.attribute, source.pan);
-      void setAttribute(fixture.id, tilt.attribute, source.tilt);
+      void setPickedAttribute(fixture.id, pan.attribute, source.pan);
+      void setPickedAttribute(fixture.id, tilt.attribute, source.tilt);
     }
   };
 
@@ -17184,6 +17365,10 @@ function createAppView() {
       updates.push({ attribute: whiteChannel.attribute, value: Math.min(red, green, blue) });
     }
     const groupId = selectedFixtureGroupFilter();
+    if (!groupId) {
+      updates.splice(0, updates.length, ...updates.flatMap((update) =>
+        pickedLiveAttributes(fixture, update.attribute).map((attribute) => ({ attribute, value: update.value }))));
+    }
     const fixtureIds = groupId ? selectedControlTargetFixtures().map((candidate) => candidate.id) : [fixture.id];
     for (const fixtureId of fixtureIds) {
       for (const update of updates) setControlFaderOptimistic(
@@ -17255,8 +17440,8 @@ function createAppView() {
       await setGroupAttribute(groupId, controls.pan, sourceValues.pan);
       await setGroupAttribute(groupId, controls.tilt, sourceValues.tilt);
     } else {
-      await setAttribute(fixture.id, controls.pan, sourceValues.pan);
-      await setAttribute(fixture.id, controls.tilt, sourceValues.tilt);
+      await setPickedAttribute(fixture.id, controls.pan, sourceValues.pan);
+      await setPickedAttribute(fixture.id, controls.tilt, sourceValues.tilt);
     }
   };
 
@@ -17273,8 +17458,8 @@ function createAppView() {
       await setGroupAttribute(groupId, controls.pan, nextPan);
       await setGroupAttribute(groupId, controls.tilt, nextTilt);
     } else {
-      await setAttribute(fixture.id, controls.pan, nextPan);
-      await setAttribute(fixture.id, controls.tilt, nextTilt);
+      await setPickedAttribute(fixture.id, controls.pan, nextPan);
+      await setPickedAttribute(fixture.id, controls.tilt, nextTilt);
     }
   };
 
@@ -17598,7 +17783,7 @@ function createAppView() {
     if (groupId) {
       void setGroupAttribute(groupId, extra.attribute, nextValue);
     } else {
-      void setAttribute(fixture.id, extra.attribute, nextValue);
+      void setPickedAttribute(fixture.id, extra.attribute, nextValue);
     }
     setMessage(`Set ${groupId ? `group ${groupId}` : fixture.label} ${extra.label} ${formatShortDmxPercent(nextValue)}`);
   };
@@ -17640,7 +17825,7 @@ function createAppView() {
     if (groupId) {
       void setGroupAttribute(groupId, control.attribute, nextValue);
     } else {
-      void setAttribute(fixture.id, control.attribute, nextValue);
+      void setPickedAttribute(fixture.id, control.attribute, nextValue);
     }
   };
 
@@ -17725,7 +17910,7 @@ function createAppView() {
     if (groupId) {
       void setGroupAttribute(groupId, control.attribute, nextValue);
     } else {
-      void setAttribute(fixture.id, control.attribute, nextValue);
+      void setPickedAttribute(fixture.id, control.attribute, nextValue);
     }
   };
 
@@ -17777,7 +17962,7 @@ function createAppView() {
       if (groupId) {
         await setGroupAttribute(groupId, control.attribute, value);
       } else {
-        await setAttribute(fixture.id, control.attribute, value);
+        await setPickedAttribute(fixture.id, control.attribute, value);
       }
     }
     setMessage(
@@ -17798,7 +17983,7 @@ function createAppView() {
       if (groupId) {
         await setGroupAttribute(groupId, control.attribute, value);
       } else {
-        await setAttribute(fixture.id, control.attribute, value);
+        await setPickedAttribute(fixture.id, control.attribute, value);
       }
     }
     setMessage(
@@ -17819,7 +18004,7 @@ function createAppView() {
     if (groupId) {
       await setGroupAttribute(groupId, control.attribute, value);
     } else {
-      await setAttribute(fixture.id, control.attribute, value);
+      await setPickedAttribute(fixture.id, control.attribute, value);
     }
     setMessage(
       `Applied ${control.attribute} ${channelFunctionLabel(fn)} to ${groupId ? `group ${groupId}` : fixture.label}`,
@@ -27886,6 +28071,13 @@ function createAppView() {
 
   const persistentWorkspaceModel = {
     fixtureSelectionRows,
+    fixturePickedCells,
+    pickMappingFixtureCell,
+    invertMappingPick,
+    keepEveryMappingPick,
+    stepMappingPick,
+    isAdditiveMappingSelectionEvent,
+    setPickedAttribute,
     activeFixtureSelectionId,
     createFixtureSelection,
     recallFixtureSelection,

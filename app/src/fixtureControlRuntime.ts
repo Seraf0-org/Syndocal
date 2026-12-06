@@ -88,7 +88,12 @@ export const findControlAttribute = (fixture: PatchedFixtureSummary, names: read
 
 export const findControlAttributeInControls = (controls: AttributeControl[], names: readonly string[]) => {
   const normalizedNames = names.map((name) => name.toLowerCase());
-  return controls.find((control) => normalizedNames.includes(control.attribute.toLowerCase()))?.attribute;
+  const exact = controls.find((control) => normalizedNames.includes(control.attribute.toLowerCase()));
+  if (exact) return exact.attribute;
+  // A cell's controls carry its number ("ColorRed 3", "Red3"); match them by
+  // name without it, so a picked cell still gets its colour picker.
+  return controls.find((control) =>
+    normalizedNames.includes(control.attribute.toLowerCase().replace(/[\s_]*\d+$/, "")))?.attribute;
 };
 
 export const bulkPatchLabel = (baseLabel: string, index: number, count: number) => {

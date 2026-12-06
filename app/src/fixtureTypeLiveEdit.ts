@@ -1,4 +1,5 @@
 import { colorCandidates } from "./fixtureControlRuntime";
+import { fixtureReferenceCellControls } from "./fixtureCells";
 import {
   fixtureTypeKey,
   fixtureTypeLabel,
@@ -15,6 +16,8 @@ export interface FixtureTypeSelectionGroup {
   mode: string;
   visualKind: MappingFixtureVisualKind;
   fixtures: PatchedFixtureSummary[];
+  /** Cell whose controls stand for every picked cell of a multi-cell type. */
+  referenceCell?: number;
 }
 
 export interface FixtureTypeColorControls {
@@ -41,6 +44,7 @@ export const fixtureControlForAttribute = (
 
 export const groupPickedFixturesByType = (
   fixtures: readonly PatchedFixtureSummary[],
+  referenceCellFor: (fixture: PatchedFixtureSummary) => number = () => 1,
 ): FixtureTypeSelectionGroup[] => {
   const groups = new Map<string, FixtureTypeSelectionGroup>();
   for (const fixture of fixtures) {
@@ -57,6 +61,7 @@ export const groupPickedFixturesByType = (
       mode: fixture.mode_name,
       visualKind: fixtureVisualKind(fixture),
       fixtures: [fixture],
+      referenceCell: referenceCellFor(fixture),
     });
   }
   return [...groups.values()].sort((left, right) =>
@@ -66,14 +71,23 @@ export const groupPickedFixturesByType = (
   );
 };
 
+/**
+ * Controls shared by every fixture of the type. Category views show one set
+ * of cell controls (Daslight folds a bar's pixels into one Red, Green and
+ * Blue); the FADER view keeps every channel.
+ */
 export const commonFixtureTypeControls = (
   group: FixtureTypeSelectionGroup,
+  foldCells = true,
 ): AttributeControl[] => {
   const reference = group.fixtures[0];
   if (!reference) {
     return [];
   }
-  return reference.controls.filter((control) =>
+  const controls = foldCells
+    ? fixtureReferenceCellControls(reference, group.referenceCell ?? 1)
+    : reference.controls;
+  return controls.filter((control) =>
     group.fixtures.every((fixture) => Boolean(fixtureControlForAttribute(fixture, control.attribute)))
   );
 };
@@ -82,7 +96,7 @@ export const fixtureTypeControlsForCategory = (
   group: FixtureTypeSelectionGroup,
   category: ControlCategory,
 ) => {
-  const controls = commonFixtureTypeControls(group);
+  const controls = commonFixtureTypeControls(group, category !== "fader");
   return category === "fader"
     ? controls
     : controls.filter((control) => controlCategoryForAttribute(control.attribute) === category);

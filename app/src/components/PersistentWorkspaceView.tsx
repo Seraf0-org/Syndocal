@@ -58,6 +58,13 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
   const {
     poppedPanes,
     fixtureSelectionRows,
+    fixturePickedCells,
+    pickMappingFixtureCell,
+    invertMappingPick,
+    keepEveryMappingPick,
+    stepMappingPick,
+    isAdditiveMappingSelectionEvent,
+    setPickedAttribute,
     activeFixtureSelectionId,
     createFixtureSelection,
     recallFixtureSelection,
@@ -814,6 +821,7 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
             fixtures: mappingStageFixtures(),
             labelFixtures: visualizerFixtures(),
             selectedFixtureIds: selectedMappingFixtureIdSet(),
+            pickedCellsFor: workspaceTab() === "control" ? fixturePickedCells : undefined,
             selectedFixtureId: selectedFixtureId(),
             selectedGroupId: selectedFixtureGroupFilter(),
             selectedTypeKey: selectedFixtureTypeFilter(),
@@ -835,12 +843,52 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
               event.stopPropagation();
               const fixture = snapshot().fixtures.find((candidate) => candidate.id === fixtureId);
               if (workspaceTab() === "control") {
+                // A cell of a multi-cell fixture picks that cell, as
+                // Daslight. Neighbouring fixtures' hit margins can lie over a
+                // cell, so the cell is found under the pointer rather than
+                // from the event target. On a fixture already in the pick the
+                // narrowing waits for pointer-up, so dragging still moves it.
+                const stageSvg = event.currentTarget instanceof SVGElement ? event.currentTarget.ownerSVGElement : null;
+                const cellElement = stageSvg
+                  ? document.elementsFromPoint(event.clientX, event.clientY)
+                    .find((element) => element.hasAttribute("data-stage-fixture-cell") && stageSvg.contains(element))
+                  : undefined;
+                const cellFixtureId = Number(
+                  cellElement?.closest("[data-stage-fixture-id]")?.getAttribute("data-stage-fixture-id"),
+                );
+                const cellFixture = Number.isInteger(cellFixtureId)
+                  ? snapshot().fixtures.find((candidate) => candidate.id === cellFixtureId)
+                  : undefined;
+                const cell = Number(cellElement?.getAttribute("data-stage-fixture-cell"));
+                if (cellFixture && Number.isInteger(cell) && event.button === 0 && mappingStageTool() === "select") {
+                  const fixture = cellFixture;
+                  const fixtureId = cellFixture.id;
+                  if (isAdditiveMappingSelectionEvent(event)) {
+                    pickMappingFixtureCell(fixture, cell, true);
+                    return;
+                  }
+                  if (!selectedMappingFixtureIdSet().has(fixtureId)) {
+                    pickMappingFixtureCell(fixture, cell, false);
+                    beginMappingFixtureDrag(event, fixtureId);
+                    return;
+                  }
+                  beginMappingFixtureDrag(event, fixtureId, () => pickMappingFixtureCell(fixture, cell, false));
+                  return;
+                }
                 beginMappingFixtureDrag(event, fixtureId);
                 return;
               }
               if (fixture && mappingStageTool() === "rotate") selectMappingFixture(fixture, event);
               beginMappingFixtureDrag(event, fixtureId);
             },
+          }}
+          pickTools={{
+            canPick: mappingFilteredFixtures().length > 0,
+            hasPick: selectedMappingFixtures().length > 0,
+            onSelectAll: pickVisibleMappingFixtures,
+            onInvert: invertMappingPick,
+            onKeepEvery: keepEveryMappingPick,
+            onStep: stepMappingPick,
           }}
           savedSelections={{
             rows: fixtureSelectionRows(),
@@ -1148,7 +1196,7 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
               return fixture ? faderValue(fixture.id, control.attribute, control.default_value) : control.default_value;
             }}
             isControlWritten={controlIsWritten}
-            onSetFixtureAttribute={setAttribute}
+            onSetFixtureAttribute={(fixtureId, attribute, value) => void setPickedAttribute(fixtureId, attribute, value)}
             onSetGroupAttribute={setGroupAttribute}
           />
               </>

@@ -199,6 +199,26 @@ const fixtureSegmentControlGroups = (fixture: PatchedFixtureSummary): SegmentCon
   return [{ key: "fixture", controls: descriptors }];
 };
 
+/**
+ * Attributes of each live segment, in segment order. Segments are what the
+ * Stage draws as a fixture's cells; a control shared by every segment (a
+ * master dimmer) is listed in each of them.
+ */
+export const fixtureSegmentControlAttributes = (fixture: PatchedFixtureSummary): string[][] =>
+  fixtureSegmentControlGroups(fixture).map((group) =>
+    group.controls.map((descriptor) => descriptor.control.attribute));
+
+/**
+ * What a control does inside its cell, independent of which cell it belongs
+ * to: "Red 3" and "Red 5" share the role "red".
+ */
+export const fixtureControlCellRole = (control: AttributeControl) => {
+  const descriptor = describeControl(control);
+  if (descriptor.colorRole) return descriptor.colorRole;
+  if (descriptor.dimmer) return "dimmer";
+  return normalizeControlName(control.attribute).replace(/\d+$/, "");
+};
+
 export const fixtureLiveSegmentCount = (fixture: PatchedFixtureSummary) =>
   fixtureSegmentControlGroups(fixture).length;
 

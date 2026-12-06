@@ -239,7 +239,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
     }
   };
 
-  const beginMappingFixtureDrag = (event: PointerEvent, fixtureId: number) => {
+  const beginMappingFixtureDrag = (event: PointerEvent, fixtureId: number, onClick?: () => void) => {
     if (event.button !== 0 || options.mappingStageTool() !== "select") return;
     invalidatePendingStageRotation();
     const fixture = options.snapshot().fixtures.find((candidate) => candidate.id === fixtureId);
@@ -270,6 +270,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
       startClient: { x: event.clientX, y: event.clientY },
       currentClient: { x: event.clientX, y: event.clientY },
       startPositions,
+      onClick,
     });
   };
 
@@ -676,6 +677,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
         || (Math.abs(delta.x) < 0.01 && Math.abs(delta.z) < 0.01)
       ) {
         options.setMappingDrag(null);
+        if (drag.kind === "fixture" && event.type !== "pointercancel") drag.onClick?.();
         return;
       }
       if (drag.kind === "fixture") {

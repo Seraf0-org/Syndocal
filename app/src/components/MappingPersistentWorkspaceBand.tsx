@@ -4,6 +4,7 @@ import { defaultWorkspaceLayout } from "../workspaceLayoutStorage";
 import { MappingEditableStageShell } from "./MappingEditableStageShell";
 import { MappingGroupRibbon, type MappingFilterStripsProps } from "./MappingFilterStrips";
 import { MappingHotkeyHelp } from "./MappingHotkeyHelp";
+import { ControlStagePickTools, type ControlStagePickToolsProps } from "./ControlStagePickTools";
 import { ControlStageSelections, type ControlStageSelectionsProps } from "./ControlStageSelections";
 import {
   MappingSetupContextPanel,
@@ -30,6 +31,7 @@ type MappingPersistentWorkspaceBandProps = {
   stageConfig: ComponentProps<typeof MappingStageConfigPanel>;
   selection: MappingSelectionPanelProps;
   savedSelections: ControlStageSelectionsProps;
+  pickTools: ControlStagePickToolsProps;
   hotkeyHelpOpen: boolean;
   poppedPanes: string[];
   paneOperationPending: (pane: "stage" | "timeline") => boolean;
@@ -148,6 +150,7 @@ export function MappingPersistentWorkspaceBand(props: MappingPersistentWorkspace
                     onClearSelection={props.selection.onClearSelection}
                     onOpenMapping={props.onOpenMapping}
                   />
+                  <ControlStagePickTools {...props.pickTools} />
                   <ControlStageSelections {...props.savedSelections} />
                   <MappingEditableStageShell {...props.editableStage}>
                     <MappingStageLayersPanel

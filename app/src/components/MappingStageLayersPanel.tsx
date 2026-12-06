@@ -32,6 +32,8 @@ interface MappingStageLayersPanelProps {
   fixtures: MappingFixture2D[];
   labelFixtures?: MappingFixture2D[];
   selectedFixtureIds: Set<number>;
+  /** Picked cells of a fixture, or null when it is picked whole. */
+  pickedCellsFor?: (fixtureId: number) => readonly number[] | null;
   selectedFixtureId: number | null;
   selectedGroupId: string | null;
   selectedTypeKey: string | null;
@@ -95,6 +97,7 @@ export function MappingStageLayersPanel(props: MappingStageLayersPanelProps) {
         fixtures={props.fixtures}
         labelFixtures={props.labelFixtures}
         selectedFixtureIds={props.selectedFixtureIds}
+        pickedCellsFor={props.pickedCellsFor}
         selectedFixtureId={props.selectedFixtureId}
         selectedGroupId={props.selectedGroupId}
         selectedTypeKey={props.selectedTypeKey}

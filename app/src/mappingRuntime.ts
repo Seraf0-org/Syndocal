@@ -125,6 +125,8 @@ export type MappingDragState =
       startClient: { x: number; y: number };
       currentClient: { x: number; y: number };
       startPositions: Record<number, PatchFixtureRequest["position"]>;
+      /** Runs when the pointer is released without moving the fixtures. */
+      onClick?: () => void;
     }
   | {
       kind: "fixtureYaw";

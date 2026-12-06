@@ -23454,6 +23454,24 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   stroke-width: 1.25;
 }
 
+/* Cell pick on the EDIT stage (Daslight): cells take clicks, and only the
+   picked cells of a multi-cell fixture carry the pick outline; its other
+   cells keep the plain outline. */
+.controlStageViewport .editableStage .stageFixtureSegment {
+  pointer-events: auto;
+}
+
+.controlStageViewport .editableStage .stageFixture.picked.cellPicked {
+  stroke: var(--theme-text);
+  stroke-width: 0.55;
+  filter: none;
+}
+
+.controlStageViewport .editableStage .stageFixture.cellPicked .cellPick {
+  stroke: #ffdd74;
+  stroke-width: 1.4;
+}
+
 .controlStage .stageFixture.groupMatch,
 .controlStage .stageFixture.typeMatch,
 .controlStage .stageFixture.picked,
@@ -27451,8 +27469,9 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
 .mappingPersistentStage > .mappingStageViewport.controlStageViewport {
   grid-column: 1;
-  /* Daslight keeps saved SELECTIONS in a list beside the stage. */
-  grid-template-columns: minmax(0, 1fr) minmax(96px, 132px);
+  /* Daslight keeps its selection tools left of the stage and saved
+     SELECTIONS in a list beside it. */
+  grid-template-columns: 30px minmax(0, 1fr) minmax(96px, 132px);
   grid-template-rows: 32px minmax(0, 1fr);
   gap: 3px;
   padding: 3px;
@@ -27463,14 +27482,60 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   grid-row: 1;
 }
 
+.mappingPersistentStage > .mappingStageViewport.controlStageViewport > .controlStagePickTools {
+  grid-column: 1;
+  grid-row: 2;
+}
+
 .mappingPersistentStage > .mappingStageViewport.controlStageViewport > .controlStageSelections {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.mappingPersistentStage > .mappingStageViewport.controlStageViewport > :not(.controlStageToolbar):not(.controlStageSelections):not(.controlStagePickTools) {
   grid-column: 2;
   grid-row: 2;
 }
 
-.mappingPersistentStage > .mappingStageViewport.controlStageViewport > :not(.controlStageToolbar):not(.controlStageSelections) {
-  grid-column: 1;
-  grid-row: 2;
+.controlStagePickTools {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.controlStagePickTools > button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  height: 28px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--theme-muted);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.controlStagePickTools > button:hover:not(:disabled) {
+  background: var(--theme-key-hover);
+  color: var(--theme-text);
+}
+
+.controlStagePickTools > button:disabled {
+  opacity: 0.4;
+}
+
+.controlStagePickTools svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .controlStageToolbar {

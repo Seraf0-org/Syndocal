@@ -59,6 +59,7 @@ type MappingFixturesLayerProps = {
   fixtures: MappingFixture2D[];
   labelFixtures?: MappingFixture2D[];
   selectedFixtureIds: Set<number>;
+  pickedCellsFor?: (fixtureId: number) => readonly number[] | null;
   selectedFixtureId: number | null;
   selectedGroupId: string | null;
   selectedTypeKey: string | null;
@@ -110,11 +111,13 @@ export function MappingFixturesLayer(props: MappingFixturesLayerProps) {
       <Index each={props.fixtures}>
         {(fixture) => {
           const selected = () => props.selectedFixtureIds.has(fixture().id);
+          const pickedCells = () => (selected() ? props.pickedCellsFor?.(fixture().id) ?? null : null);
           const className = () => [
             "stageFixture",
             "stageFixtureBlock",
             `kind-${fixture().visualKind}`,
             selected() ? "selected picked" : "",
+            pickedCells() ? "cellPicked" : "",
             props.isDragging(fixture().id) ? "dragging" : "",
             props.selectedGroupId && fixture().inGroupFilter ? "groupMatch" : "",
             props.selectedTypeKey && fixture().typeKey === props.selectedTypeKey ? "typeMatch" : "",
@@ -157,6 +160,7 @@ export function MappingFixturesLayer(props: MappingFixturesLayerProps) {
                   color={fixture().color}
                   segments={fixture().liveSegments}
                   physicalCells={fixture().physicalCells}
+                  pickedCells={pickedCells()}
                   segmentColumns={fixture().segmentColumns}
                   segmentRows={fixture().segmentRows}
                   segmentOrder={fixture().segmentOrder}

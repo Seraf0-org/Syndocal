@@ -24,6 +24,8 @@ type StageFixtureGlyphProps = {
   showFacingMark?: boolean;
   segments?: FixtureLiveColorSegment[];
   physicalCells?: MappingFixturePhysicalCell2d[];
+  /** Picked cells (1-based); null or absent when the fixture is picked whole. */
+  pickedCells?: readonly number[] | null;
   segmentColumns?: number;
   segmentRows?: number;
   segmentOrder?: MappingFixtureSegmentOrder;
@@ -89,6 +91,8 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
       { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity },
     );
   };
+  const cellIsPicked = (cell: number | null) =>
+    cell !== null && (props.pickedCells?.includes(cell) ?? false);
   const physicalCellColor = (cell: MappingFixturePhysicalCell2d) => {
     if (cell.logicalSegmentIndex === null) return props.color;
     return props.segments?.[cell.logicalSegmentIndex]?.color ?? props.color;
@@ -149,9 +153,11 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
                 {liveSegments().map((segment, index) => (
                   <rect
                     data-stage-fixture-segment={index + 1}
+                    data-stage-fixture-cell={index + 1}
+                    data-stage-fixture-cell-picked={cellIsPicked(index + 1) ? "true" : undefined}
                     data-stage-fixture-segment-column={segmentCell(index).column + 1}
                     data-stage-fixture-segment-row={segmentCell(index).row + 1}
-                    class="stageFixtureSegment"
+                    class={cellIsPicked(index + 1) ? "stageFixtureSegment cellPick" : "stageFixtureSegment"}
                     x={segmentX(index)}
                     y={segmentY(index)}
                     width={segmentWidth()}
@@ -171,7 +177,15 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
                 data-stage-fixture-shape
                 data-stage-physical-beam-index={cell.beamIndex}
                 data-stage-logical-segment-index={cell.logicalSegmentIndex ?? "none"}
-                class={`${shapeClass()} stageFixturePhysicalCell`}
+                data-stage-fixture-cell={
+                  cells().length > 1 && cell.logicalSegmentIndex !== null ? cell.logicalSegmentIndex + 1 : undefined
+                }
+                data-stage-fixture-cell-picked={
+                  cell.logicalSegmentIndex !== null && cellIsPicked(cell.logicalSegmentIndex + 1) ? "true" : undefined
+                }
+                class={`${shapeClass()} stageFixturePhysicalCell${
+                  cell.logicalSegmentIndex !== null && cellIsPicked(cell.logicalSegmentIndex + 1) ? " cellPick" : ""
+                }`}
                 x={cell.x - cell.width / 2}
                 y={cell.z - cell.height / 2}
                 width={cell.width}

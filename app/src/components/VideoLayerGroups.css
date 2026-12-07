@@ -1,10 +1,15 @@
-.videoLayerGroupsPanel, .videoGroupInspector { display: grid; gap: 12px; min-width: 0; padding: 12px; color: var(--theme-text); background: var(--theme-panel); font-family: var(--theme-font-ui); font-size: 14px; }
+.videoLayerGroupsPanel, .videoGroupInspector { display: grid; gap: 8px; min-width: 0; padding: 8px 10px; color: var(--theme-text); background: transparent; font-family: var(--theme-font-ui); font-size: 14px; }
 .videoLayerGroupsPanel h3 { margin: 0; font-family: var(--theme-font-ui); font-size: 14px; font-weight: 600; }
-.videoLayerGroupsPanel label, .videoGroupInspector label { display: grid; gap: 5px; min-width: 0; font-size: 14px; }
-.videoLayerGroupsPanel fieldset, .videoGroupInspector fieldset { display: grid; gap: 10px; min-width: 0; border: 1px solid var(--theme-line); padding: 10px; }
+.videoLayerGroupsPanel label, .videoGroupInspector label { display: grid; gap: 4px; min-width: 0; font-size: 14px; }
+.videoLayerGroupsPanel fieldset, .videoGroupInspector fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; border: 0; border-top: 1px solid var(--ui-border); padding: 8px 0 0; }
+.videoLayerGroupsPanel legend, .videoGroupInspector legend { padding: 0 6px 0 0; color: var(--theme-muted); }
 .videoLayerGroupsPanel input, .videoLayerGroupsPanel select, .videoLayerGroupsPanel button, .videoGroupInspector input, .videoGroupInspector select, .videoGroupInspector button { min-height: 44px; min-width: 0; font-size: 14px; font-family: var(--theme-font-ui); }
+.app .videoLayerGroupsPanel :is(input:not([type="range"]):not([type="checkbox"]), select),
+.app .videoGroupInspector :is(input:not([type="range"]):not([type="checkbox"]), select) { border: 1px solid transparent; border-radius: var(--ui-radius-control); background: var(--ui-surface-control); color: var(--theme-text); box-shadow: none; }
+.app .videoLayerGroupsPanel :is(input:not([type="range"]):not([type="checkbox"]), select):hover,
+.app .videoGroupInspector :is(input:not([type="range"]):not([type="checkbox"]), select):hover { border-color: var(--ui-border); }
 .videoLayerGroupsPanel .buttonRow { flex-wrap: wrap; }
 .videoGroupRange, .videoGroupInspectorMix, .videoGroupTransformFields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
-.videoGroupManagementRow { display: grid; gap: 6px; padding-block: 8px; border-block-end: 1px solid var(--theme-line); }
+.videoGroupManagementRow { display: grid; gap: 6px; padding-block: 8px; border-block-end: 1px solid var(--ui-border); }
 .videoGroupInspector .checkbox { display: flex; align-items: center; gap: 8px; }
 .videoPerformInspectorBody > .videoGroupInspector { height: 100%; box-sizing: border-box; overflow: auto; align-content: start; }

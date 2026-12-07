@@ -46,8 +46,8 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--theme-line-strong);
-  background: var(--theme-panel);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-panel);
 }
 .videoPerformPane > .workspacePaneBody {
   position: relative;
@@ -83,6 +83,20 @@
 
 .videoPerformLayout label { margin: 0; min-width: 0; }
 .videoPerformLayout :is(button:not(.workspaceSplitHandle), input, select) { min-height: 44px; min-width: 44px; font-size: 14px; }
+.app .videoPerformLayout :is(input:not([type="range"]):not([type="checkbox"]):not([type="color"]), select, textarea) {
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-control);
+  color: var(--theme-text);
+  box-shadow: none;
+}
+.app .videoPerformLayout :is(input:not([type="range"]):not([type="checkbox"]):not([type="color"]), select, textarea):hover {
+  border-color: var(--ui-border);
+}
+.app .videoPerformLayout :is(input:not([type="range"]):not([type="checkbox"]):not([type="color"]), select, textarea):focus-visible {
+  border-color: var(--theme-focus);
+  outline: none;
+}
 .videoPerformLayout .workspacePaneHeader { font-size: 14px; }
 /* Header controls fit the shared 32px pane header (owner: headers were too tall, Perform included). */
 .videoPerformLayout .workspacePaneTools :is(button, input, select) { min-height: 0; height: calc(var(--pane-header-h) - 4px); padding-block: 0; }

@@ -13,18 +13,19 @@
 .videoFxCatalogTools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 0 0 auto; position: relative; }
 .videoFxCatalogSearch { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; }
 .videoFxCatalogSearch > span { font-family: var(--theme-font-ui); font-size: 14px; }
-.videoFxCatalogSearch input { flex: 1 1 0; width: 0; padding: 6px 10px; color: var(--theme-text); background: var(--theme-inset); border: 1px solid var(--theme-line-strong); }
+.videoFxCatalogSearch input { flex: 1 1 0; width: 0; padding: 6px 10px; color: var(--theme-text); background: var(--ui-surface-control); border: 1px solid transparent; border-radius: var(--ui-radius-control); }
+.videoFxCatalogSearch input:hover { border-color: var(--ui-border); }
 /* Category chips are always visible beside the search. Wide panes wrap them; narrow panes keep one row that scrolls sideways. */
 .videoFxCatalogStrip { display: contents; }
 .videoFxCatalogChips { display: flex; flex-wrap: wrap; gap: 6px; flex: 2 1 320px; min-width: 0; }
 .videoFxCatalogChip { flex: 0 0 auto; white-space: nowrap; padding: 6px 12px; }
-.videoFxCatalog button { color: var(--theme-text); background: var(--theme-key); border: 1px solid var(--theme-line-strong); border-radius: var(--r-sm); cursor: pointer; padding: 6px 10px; }
-.videoFxCatalog button:hover:not(:disabled) { background: var(--theme-key-hover); }
+.videoFxCatalog button { color: var(--theme-text); background: var(--ui-surface-control); border: 1px solid transparent; border-radius: var(--ui-radius-control); cursor: pointer; padding: 6px 10px; }
+.videoFxCatalog button:hover:not(:disabled) { border-color: var(--ui-border); background: var(--theme-key-hover); }
 .videoFxCatalog button[aria-pressed="true"] { background: var(--theme-accent); color: var(--theme-on-accent); }
 .videoFxCatalog button:disabled { color: var(--theme-disabled-text); background: var(--theme-disabled-bg); cursor: default; }
 .videoFxCatalog :is(button, input, article, summary):focus-visible { outline: 2px solid var(--theme-focus); outline-offset: 2px; }
 .videoFxCatalogResults { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; flex: 0 0 auto; min-height: 0; padding: 3px; }
-.videoFxCatalogCard { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 10px; padding: 8px; align-items: start; min-width: 0; background: var(--theme-card); border: 1px solid var(--theme-line); border-left: 4px solid var(--theme-line-strong); }
+.videoFxCatalogCard { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 10px; padding: 8px; align-items: start; min-width: 0; background: var(--ui-surface-control); border: 0; border-left: 3px solid var(--ui-border); border-radius: var(--ui-radius-control); }
 .videoFxCatalogCard[data-fx-card-state="already"] { border-left-color: var(--theme-preview); }
 .videoFxCatalogCard[data-fx-card-state="rejected"] { border-left-color: var(--theme-error); }
 .videoFxCatalogThumbnail { position: relative; width: 104px; height: 76px; overflow: hidden; background: var(--theme-inset); border: 1px solid var(--theme-line); }

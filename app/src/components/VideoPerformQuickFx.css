@@ -36,13 +36,18 @@
   max-width: 100%;
   overflow: hidden;
   padding: 0 10px;
-  border: 1px solid var(--theme-line-strong);
-  background: var(--theme-inset);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-control);
   color: var(--theme-text);
   font-weight: 400;
   line-height: 30px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.videoPerformQuickFxLayerName:empty {
+  display: none;
 }
 
 .videoPerformQuickFxCount {
@@ -90,9 +95,10 @@
   align-items: stretch;
   min-width: 0;
   height: 44px;
-  border: 1px solid var(--theme-line);
-  border-left: 4px solid var(--theme-accent);
-  background: var(--theme-raised);
+  border: 0;
+  border-left: 3px solid var(--theme-accent);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-control);
 }
 
 /* Drag-and-drop reorder: the row is the drag source; Up and Down stay for the keyboard. */
@@ -152,10 +158,12 @@
 
 .videoPerformQuickFxKnob {
   position: relative;
-  width: 30px;
-  height: 18px;
-  border: 1px solid var(--theme-line-strong);
-  background: var(--theme-inset);
+  width: 34px;
+  height: 20px;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  background: var(--ui-surface-panel);
+  transition: background 120ms ease, border-color 120ms ease;
 }
 
 .videoPerformQuickFxKnob::after {
@@ -163,9 +171,11 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 12px;
-  height: 12px;
-  background: var(--theme-dim);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--theme-muted);
+  transition: transform 120ms ease, background 120ms ease;
 }
 
 .videoPerformQuickFxSwitch.active { color: var(--theme-text); }
@@ -176,7 +186,7 @@
 }
 
 .videoPerformQuickFxSwitch.active .videoPerformQuickFxKnob::after {
-  left: 14px;
+  transform: translateX(14px);
   background: var(--theme-on-latched);
 }
 
@@ -189,9 +199,10 @@
   min-width: 0;
   min-height: 0;
   overflow: visible;
-  padding: 2px 6px;
-  border: 1px solid var(--theme-line);
-  background: var(--theme-inset);
+  padding: 2px 8px;
+  border: 0;
+  border-left: 1px solid var(--ui-border);
+  background: transparent;
 }
 
 .videoPerformQuickFxParameter {

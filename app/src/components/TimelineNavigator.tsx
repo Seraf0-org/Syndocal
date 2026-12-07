@@ -26,27 +26,27 @@ export function TimelineNavigator(props: Props) {
     if (busy()) return;
     setBusy(true); setError(null);
     try { await action(); }
-    catch { if (mounted) setError("タイムラインを切り替えられませんでした。"); }
+    catch { if (mounted) setError("Could not switch timeline."); }
     finally { if (mounted) setBusy(false); }
   };
-  return <aside id="timeline-navigator" class="timelineNavigator" aria-label="タイムライン一覧" data-timeline-navigator>
-    <header><strong>タイムライン一覧</strong><button type="button" aria-label="タイムライン一覧を閉じる" onClick={props.onClose}>閉じる</button></header>
+  return <aside id="timeline-navigator" class="timelineNavigator" aria-label="Timelines" data-timeline-navigator>
+    <header><strong>Timelines</strong><button type="button" aria-label="Close Timelines" onClick={props.onClose}>Close</button></header>
     <div class="timelineNavigatorScroll">
       <Show when={error()}><p role="alert">{error()}</p></Show>
-      <section aria-label="統合タイムライン">
-        <h3>統合タイムライン</h3>
-        <Show when={props.timelines.length > 0} fallback={<p>タイムラインがありません</p>}>
+      <section aria-label="Main timelines">
+        <h3>Main timelines</h3>
+        <Show when={props.timelines.length > 0} fallback={<p>No timelines</p>}>
           <For each={rootIds()}>{(id, index) => <button type="button"
             data-timeline-navigator-root={id} disabled={busy()}
             aria-current={props.selectedChildCueId === null && props.activeTimelineId === id ? "page" : undefined}
             title={roots().get(id)} onClick={() => void select(() => props.onSelectRoot(id))}>
-            <span data-no-localize>{roots().get(id)?.trim() || `タイムライン ${index() + 1}`}</span>
+            <span data-no-localize>{roots().get(id)?.trim() || `Timeline ${index() + 1}`}</span>
           </button>}</For>
         </Show>
       </section>
-      <section aria-label="シーン内タイムライン">
-        <h3>シーン内タイムライン</h3>
-        <Show when={props.childCues.length > 0} fallback={<p>シーン内タイムラインがありません</p>}>
+      <section aria-label="Scene timelines">
+        <h3>Scene timelines</h3>
+        <Show when={props.childCues.length > 0} fallback={<p>No scene timelines</p>}>
           <For each={childIds()}>{(id) => <button type="button"
             data-timeline-navigator-child={id} disabled={busy()}
             aria-current={props.selectedChildCueId === id ? "page" : undefined}

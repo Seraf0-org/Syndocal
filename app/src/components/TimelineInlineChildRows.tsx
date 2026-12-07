@@ -6,7 +6,7 @@ import "./TimelineInlineChildRows.css";
 type PositionedRow = InlineChildRow & { top: number; height: number };
 type CommonProps = { rows: readonly PositionedRow[]; onOpen: (cueId: number) => void };
 const stopEditing = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
-const description = (row: InlineChildRow) => `${row.parentLabel} / ${row.label} — 表示のみ。子タイムラインを開いて編集`;
+const description = (row: InlineChildRow) => `${row.parentLabel} / ${row.label} — Read-only. Open the child timeline to edit.`;
 
 export function TimelineInlineChildGutters(props: CommonProps & { sectionTop: number }) {
   return <For each={props.rows}>{(row) => <button

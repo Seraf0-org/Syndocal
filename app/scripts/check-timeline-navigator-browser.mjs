@@ -68,12 +68,12 @@ try {
     assert.equal(await page.locator('[data-timeline-navigator-root="2"]').getAttribute('aria-current'),'page');
     assert.deepEqual(await page.evaluate(()=>window.proof.calls),[['child',40],['root',2]]);
     await page.screenshot({path:resolve(artifacts,`navigator-${width}.png`)});
-    await page.locator('[aria-label="タイムライン一覧を閉じる"]').click();
+    await page.locator('[aria-label="Close Timelines"]').click();
     assert.equal(await page.locator('[data-timeline-navigator]').count(),0);
     assert.equal(await page.locator('#toggle').getAttribute('aria-expanded'),'false');
     const fullWidth=await page.locator('[data-editor]').evaluate(e=>e.getBoundingClientRect().width);assert.ok(fullWidth>dimensions.editorWidth);
     await page.locator('#toggle').click();await page.locator('[data-timeline-navigator-child="40"]').click();
-    await page.locator('[aria-label="タイムライン一覧を閉じる"]').click();
+    await page.locator('[aria-label="Close Timelines"]').click();
     await page.evaluate(()=>window.proof.finish());await page.locator('#toggle').click();
     assert.equal(await page.locator('[data-timeline-navigator-root="2"]').isDisabled(),false);
     assert.deepEqual(errors,[]);await page.close();

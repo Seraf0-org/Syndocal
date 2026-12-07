@@ -152,7 +152,7 @@ export function TimelineOperatorBar(props: TimelineOperatorBarProps) {
     void props.onSetLoopRegion(next);
   };
   const followStatus = () => props.followRuntime.waiting_for_pedal_start
-    ? "Pedal 1待機中"
+    ? "Waiting for Pedal 1"
     : props.followRuntime.status === "pending" ? "armed" : props.followRuntime.status;
   const abortFollowFromOperator = async (button: HTMLButtonElement) => {
     props.followAbortFocusFence.schedule(await props.onAbortFollow(), () => button.focus(), requestAnimationFrame);
@@ -171,7 +171,7 @@ export function TimelineOperatorBar(props: TimelineOperatorBarProps) {
         data-timeline-metronome
         onClick={() => void props.onSetMetronome(!props.metronomeEnabled, props.countInBeats || 4)}
       >
-        クリック
+        Click
       </button>
       <button
         type="button"
@@ -181,7 +181,7 @@ export function TimelineOperatorBar(props: TimelineOperatorBarProps) {
         title="One bar count-in (4 beats)"
         onClick={() => void props.onSetMetronome(props.metronomeEnabled, props.countInBeats > 0 ? 0 : 4)}
       >
-        1小節
+        1 bar
       </button>
       <Show when={props.countInRemainingMs > 0}>
         <output class="timelineCountInReadout tabularNums" aria-label="Count-in remaining">

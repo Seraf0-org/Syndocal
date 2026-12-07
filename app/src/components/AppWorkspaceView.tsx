@@ -1223,10 +1223,10 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
               {renderTimelineDeskHeaderTools()}
               <Show when={timelineDeskSurface() === "show"}>
                 <button type="button" class={timelineNavigatorOpen() ? "active" : ""}
-                  data-timeline-navigator-toggle title="タイムライン一覧" aria-label="タイムライン一覧"
+                  data-timeline-navigator-toggle title="Timelines" aria-label="Timelines"
                   aria-expanded={timelineNavigatorOpen()} aria-controls="timeline-navigator"
                   onClick={() => setTimelineNavigatorOpen((open) => !open)}>
-                  タイムライン一覧
+                  Timelines
                 </button>
               </Show>
               <Show when={!paneWindow}>

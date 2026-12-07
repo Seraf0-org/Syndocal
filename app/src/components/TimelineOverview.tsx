@@ -343,7 +343,7 @@ interface TimelineVideoClipDrag {
 
 const timelineSectionKinds: TimelineLayerKind[] = ["Audio", "Lighting", "Video"];
 const timelineRulerHeaderHeightPx = 18;
-const timelineSectionHeaderHeightPx = 14;
+const timelineSectionHeaderHeightPx = 20;
 const timelineUserLaneHeightPx = 30;
 const timelineExpandedLaneHeightPx = 54;
 const timelineOverlapBadgeRailHeightPx = 18;

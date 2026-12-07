@@ -1125,7 +1125,7 @@ export function TimelineCueEventsPanel(props: TimelineCueEventsPanelProps) {
           data-timeline-metronome
           onClick={() => void props.onSetMetronome(!props.metronomeEnabled, props.countInBeats || 4)}
         >
-          クリック
+          Click
         </button>
         <button
           type="button"
@@ -1135,7 +1135,7 @@ export function TimelineCueEventsPanel(props: TimelineCueEventsPanelProps) {
           title="One bar count-in (4 beats)"
           onClick={() => void props.onSetMetronome(props.metronomeEnabled, props.countInBeats > 0 ? 0 : 4)}
         >
-          1小節
+          1 bar
         </button>
         <Show when={props.countInRemainingMs > 0}>
           <output class="timelineCountInReadout tabularNums" aria-label="Count-in remaining">

@@ -502,11 +502,49 @@
   content: "Done";
 }
 
-.sceneSettingsPane .sceneFxItemBody > .sceneFxEditor {
+.app .sceneSettingsPane .sceneFxItemBody > .sceneFxEditor {
   border: 0;
   border-radius: 0;
   background: transparent;
   padding: 2px 10px 10px;
+}
+
+/* Calm the inner FX parameter controls to match Scene/Props/Cue: flat dark
+   control fills instead of stark black input wells and nested bordered boxes. */
+.app .sceneSettingsPane .sceneFxEditor input:not([type="checkbox"]):not([type="color"]):not([type="range"]),
+.app .sceneSettingsPane .sceneFxEditor select,
+.app .sceneSettingsPane .sceneFxEditor textarea {
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-control);
+  color: var(--theme-text);
+  box-shadow: none;
+}
+
+.app .sceneSettingsPane .sceneFxEditor input:not([type="checkbox"]):not([type="color"]):not([type="range"]):hover,
+.app .sceneSettingsPane .sceneFxEditor select:hover,
+.app .sceneSettingsPane .sceneFxEditor textarea:hover {
+  border-color: var(--ui-border);
+}
+
+.app .sceneSettingsPane .sceneFxEditor input:not([type="checkbox"]):not([type="color"]):not([type="range"]):focus-visible,
+.app .sceneSettingsPane .sceneFxEditor select:focus-visible,
+.app .sceneSettingsPane .sceneFxEditor textarea:focus-visible {
+  border-color: var(--theme-focus);
+  outline: none;
+}
+
+.app .sceneSettingsPane .sceneFxEditor fieldset {
+  border: 0;
+  border-top: 1px solid var(--ui-border);
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 0 4px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor fieldset > legend {
+  padding: 0 6px 0 0;
+  color: var(--theme-muted);
 }
 
 /* Rack actions: "+ FX" on the left, icon actions on the right. */

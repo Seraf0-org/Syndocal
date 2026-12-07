@@ -38217,6 +38217,9 @@ async function runAttributeCategoriesViewport(client, viewport) {
       dimmerPresetColumnRect: rect(dimmerPresetColumn),
       dimmerQuickRowRect: rect(dimmerQuickRow),
       dimmerQuickButtonRects: dimmerQuickButtons.map(rect),
+      dimmerQuickButtonClippedCount: dimmerQuickButtons.filter(
+        (button) => button.scrollWidth > button.clientWidth + 1,
+      ).length,
       dimmerQuickButtonLabels: dimmerQuickButtons.map((button) =>
         (button.textContent || '').replace(/\s+/g, ' ').trim()
       ),
@@ -38296,13 +38299,14 @@ async function runAttributeCategoriesViewport(client, viewport) {
   const checks = {
     narrowedToGenericFixture: narrowed,
     dimmerPresetColumnUsesDeskDensity:
-      dimmerClosed.dimmerPresetColumnRect?.width === 168 &&
+      dimmerClosed.dimmerPresetColumnRect?.width === 204 &&
       JSON.stringify(dimmerClosed.dimmerQuickButtonLabels) === JSON.stringify(["Out", "Half", "Full", "Bump"]) &&
       dimmerClosed.dimmerQuickButtonRects.length === 4 &&
+      dimmerClosed.dimmerQuickButtonClippedCount === 0 &&
       dimmerClosed.dimmerQuickButtonRects.every((buttonRect) =>
         buttonRect &&
-        buttonRect.width >= 37 &&
-        buttonRect.width <= 38 &&
+        buttonRect.width >= 45 &&
+        buttonRect.width <= 48 &&
         buttonRect.height === 26
       ),
     dimmerFunctionPanelPresent:

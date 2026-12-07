@@ -22717,11 +22717,17 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 }
 
 .attributeCategoryRail {
+  min-width: 0;
+  overflow: hidden;
   gap: 1px;
   border-color: transparent;
   border-radius: 1px;
   background: var(--theme-panel);
   padding: 3px;
+}
+
+.layoutSharedWorkspace .attributeCategoryRail small {
+  display: none;
 }
 
 .attributeCategoryRail button {
@@ -31931,8 +31937,8 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 }
 
 .attributeDeskSurface > .dimmerControlPanel {
-  flex-basis: 168px;
-  width: 168px;
+  flex-basis: 204px;
+  width: 204px;
   grid-template-rows: auto auto;
   align-content: start;
 }
@@ -32389,10 +32395,10 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   grid-template-columns: max-content minmax(0, 1fr);
   align-items: center;
   gap: 8px;
-  height: 40px;
-  min-height: 40px;
+  height: auto;
+  min-height: 44px;
   overflow: hidden;
-  padding-block: 4px;
+  padding-block: 6px;
   cursor: pointer;
 }
 
@@ -32428,8 +32434,9 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 .channelFunctionSummaryIdentity {
   display: grid;
   align-content: center;
-  gap: 3px;
+  gap: 1px;
   min-width: max-content;
+  line-height: 1.25;
 }
 
 .channelFunctionSummaryIdentity > strong,
@@ -32458,10 +32465,10 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 .channelFunctionSummaryChip {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  flex: 1 1 112px;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 4px;
-  min-width: 72px;
+  gap: 6px;
+  min-width: 112px;
   overflow: hidden;
   border: 1px solid var(--theme-line);
   background: var(--theme-raised);
@@ -39534,7 +39541,7 @@ button.timelineExternalSourceCard:active,
   flex: 0 0 auto;
   height: 24px;
   min-height: 24px;
-  margin-left: auto;
+  margin-left: 4px;
   padding: 0 5px;
 }
 

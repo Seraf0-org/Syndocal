@@ -1,10 +1,16 @@
-import { createEffect, createSignal, For, Index, onCleanup, Show, type ComponentProps, type JSX } from "solid-js";
-import { authoredCueLiveModifier } from "../cueLiveModifier";
-import type { CueMetadataDraft } from "../editorDrafts";
+import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type ComponentProps, type JSX } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
+import { authoredCueLiveModifier, CUE_LIVE_MODIFIER_SIZE_MAX } from "../cueLiveModifier";
+import {
+  cueMetadataDetailsSignature,
+  cueMetadataDraftFromSummary,
+  type CueMetadataDraft,
+} from "../editorDrafts";
 import { cueIdentityCss } from "../identityColor";
 import { displayNumber } from "../numberDisplay";
 import { sceneCueKind } from "../sceneCueKind";
 import type {
+  CueListSummary,
   CueLiveDirection,
   CueLiveModifierSettings,
   CueLiveModifierState,
@@ -57,6 +63,8 @@ export interface SceneEffectEditorModel {
 
 interface SceneSettingsPaneProps {
   cue: CueSummary;
+  cueLists: readonly CueListSummary[];
+  groupIds: readonly string[];
   groupColors?: Record<string, string>;
   draft: CueMetadataDraft;
   effects: EffectSummary[];
@@ -71,6 +79,7 @@ interface SceneSettingsPaneProps {
   onSurface: (surface: SceneSettingsSurface) => void;
   onDraft: (patch: Partial<CueMetadataDraft>) => void;
   onSaveMetadata: () => void | Promise<void>;
+  onSetCueList: (cueListId: number) => void | Promise<void>;
   onSetColor: (color: string | null) => void | Promise<void>;
   onSetLiveModifier: (
     cueId: number,
@@ -256,20 +265,60 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
     returnToFxEditor();
   };
   const sceneKind = () => sceneCueKind(props.cue);
-  const sceneKindClass = () => sceneKind() === "TIMELINE"
-    ? "super"
-    : sceneKind().toLowerCase();
-  const sceneKindDescription = () => sceneKind() === "STATIC"
-    ? "Static scene"
-    : sceneKind() === "FX"
-      ? "FX scene"
-      : "Timeline scene";
-  const setFlashMode = (flash: boolean) => {
-    void props.onSetLiveModifierDefaults(props.cue.id, {
-      ...authoredCueLiveModifier(props.cue),
-      flash,
+  const [stableCueLists, setStableCueLists] = createStore<CueListSummary[]>([...props.cueLists]);
+  createEffect(() => {
+    setStableCueLists(reconcile([...props.cueLists], { key: "id" }));
+  });
+  let lastCommittedCueId = props.cue.id;
+  let inFlightMetadataSignature: string | null = null;
+  createEffect(() => {
+    if (props.cue.id !== lastCommittedCueId) {
+      lastCommittedCueId = props.cue.id;
+      inFlightMetadataSignature = null;
+    }
+  });
+  const authoredBeatsInvalid = () => props.draft.authored_beats !== null
+    && (!Number.isFinite(props.draft.authored_beats)
+      || props.draft.authored_beats < 0.25
+      || props.draft.authored_beats > 1024);
+  const commitMetadata = (patch?: Partial<CueMetadataDraft>) => {
+    const nextDraft = patch ? { ...props.draft, ...patch } : props.draft;
+    if (patch) props.onDraft(patch);
+    const beats = nextDraft.authored_beats;
+    if (beats !== null && (!Number.isFinite(beats) || beats < 0.25 || beats > 1024)) {
+      return;
+    }
+    const nextSignature = cueMetadataDetailsSignature(nextDraft);
+    const persistedSignature = cueMetadataDetailsSignature(cueMetadataDraftFromSummary(props.cue));
+    if (nextSignature === persistedSignature || nextSignature === inFlightMetadataSignature) {
+      return;
+    }
+    inFlightMetadataSignature = nextSignature;
+    void Promise.resolve(props.onSaveMetadata()).finally(() => {
+      if (inFlightMetadataSignature === nextSignature) {
+        inFlightMetadataSignature = null;
+      }
     });
   };
+  const commitOnEnter = (event: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+    if (event.key === "Enter") {
+      event.currentTarget.blur();
+    }
+  };
+  const setLiveModifierDefault = (patch: Partial<CueLiveModifierSettings>) => {
+    void props.onSetLiveModifierDefaults(props.cue.id, {
+      ...authoredCueLiveModifier(props.cue),
+      ...patch,
+    });
+  };
+  const hasCustomLiveDefaults = createMemo(() => {
+    const defaults = authoredCueLiveModifier(props.cue);
+    return Math.abs(defaults.speed - 1) > 1e-4
+      || Math.abs(defaults.size - 1) > 1e-4
+      || Math.abs(defaults.phase) > 1e-4
+      || (defaults.direction ?? "Authored") !== "Authored"
+      || (defaults.segment ?? 0) !== 0;
+  });
 
   return (
     <section
@@ -346,31 +395,33 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
         >
           <Show when={props.activeSurface === "contents"}>
             <section class="sceneSettingsSection sceneContentsSurface" data-scene-contents>
-              <header>
-                <strong class="uiMicroLabel">Scene properties</strong>
-                <span>{sceneKindDescription()}</span>
-              </header>
-              <div class="sceneSettingsPropertyGrid">
-                <label class="sceneIdentityColorField">
-                  Identity color
-                  <span>
+              <div class="scenePropGroup">
+                <label class="scenePropRow scenePropColorRow">
+                  <span>Identity color</span>
+                  <span class="scenePropColorControl">
                     <input
                       type="color"
                       value={props.cue.color ?? "#6d7880"}
+                      data-cue-color-input={props.cue.id}
                       aria-label="Scene identity color"
                       onChange={(event) => void props.onSetColor(event.currentTarget.value)}
                     />
                     <button
                       type="button"
+                      class="scenePropGhostButton"
                       disabled={!props.cue.color}
+                      aria-label="Clear color"
+                      title="Clear color"
                       onClick={() => void props.onSetColor(null)}
                     >
-                      Clear color
+                      Clear
                     </button>
                   </span>
                 </label>
-                <label>
-                  Fade in / out (ms)
+              </div>
+              <div class="scenePropGroup">
+                <label class="scenePropRow">
+                  <span>Fade in / out (ms)</span>
                   <input
                     type="number"
                     class="tabularNums"
@@ -379,13 +430,16 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     step="10"
                     value={displayNumber(props.draft.fade_ms, 0)}
                     onInput={(event) => props.onDraft({ fade_ms: Number(event.currentTarget.value) })}
+                    onChange={() => commitMetadata()}
+                    onKeyDown={commitOnEnter}
                     onBlur={(event) => {
                       event.currentTarget.value = displayNumber(props.draft.fade_ms, 0);
+                      commitMetadata();
                     }}
                   />
                 </label>
-                <label>
-                  Duration (beats)
+                <label class="scenePropRow">
+                  <span>Duration (beats)</span>
                   <input
                     type="number"
                     class="tabularNums"
@@ -394,17 +448,24 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     max="1024"
                     step="0.25"
                     placeholder="Auto"
+                    aria-invalid={authoredBeatsInvalid()}
                     value={displayNumber(props.draft.authored_beats, 3)}
                     onInput={(event) => props.onDraft({
                       authored_beats: optionalNumber(event.currentTarget.value),
                     })}
+                    onChange={() => commitMetadata()}
+                    onKeyDown={commitOnEnter}
                     onBlur={(event) => {
                       event.currentTarget.value = displayNumber(props.draft.authored_beats, 3);
+                      commitMetadata();
                     }}
                   />
                 </label>
-                <label>
-                  Pre-wait (ms)
+                <Show when={authoredBeatsInvalid()}>
+                  <small class="scenePropError">Use 0.25 to 1024.</small>
+                </Show>
+                <label class="scenePropRow">
+                  <span>Pre-wait (ms)</span>
                   <input
                     type="number"
                     class="tabularNums"
@@ -415,13 +476,16 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     onInput={(event) => props.onDraft({
                       pre_wait_ms: Number(event.currentTarget.value),
                     })}
+                    onChange={() => commitMetadata()}
+                    onKeyDown={commitOnEnter}
                     onBlur={(event) => {
                       event.currentTarget.value = displayNumber(props.draft.pre_wait_ms, 0);
+                      commitMetadata();
                     }}
                   />
                 </label>
-                <label>
-                  Follow (ms)
+                <label class="scenePropRow">
+                  <span>Follow (ms)</span>
                   <input
                     type="number"
                     class="tabularNums"
@@ -433,30 +497,25 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     onInput={(event) => props.onDraft({
                       follow_ms: optionalNumber(event.currentTarget.value),
                     })}
+                    onChange={() => commitMetadata()}
+                    onKeyDown={commitOnEnter}
                     onBlur={(event) => {
                       event.currentTarget.value = displayNumber(props.draft.follow_ms, 0);
+                      commitMetadata();
                     }}
                   />
                 </label>
               </div>
-              <button
-                type="button"
-                class="sceneSettingsSave"
-                data-save-scene-properties
-                onClick={() => void props.onSaveMetadata()}
-              >
-                Save scene properties
-              </button>
             </section>
             <Show when={props.running}>
               <section
                 class="sceneSettingsSection sceneRuntimeControls"
                 data-scene-settings-live-controls
               >
-                <header>
-                  <strong class="uiMicroLabel">Runtime controls</strong>
-                  <span data-no-localize>LIVE</span>
-                </header>
+                <div class="sceneRuntimeHeader">
+                  <span>Runtime controls</span>
+                  <span class="sceneRuntimeLiveTag" data-no-localize>LIVE</span>
+                </div>
                 <CueLiveModifierStrip
                   cue={props.cue}
                   liveStates={props.liveStates}
@@ -613,40 +672,53 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
 
           <Show when={props.activeSurface === "settings"}>
             <section class="sceneSettingsSection sceneAdvancedSurface" data-scene-advanced-settings>
-              <header>
-                <strong class="uiMicroLabel">Advanced scene properties</strong>
-                <span>Existing Syndocal settings</span>
-              </header>
-              <div class="sceneAdvancedKind">
-                <span>Scene type</span>
-                <strong data-no-localize>{sceneKind()}</strong>
-                <small>
-                  Scene pin state is derived from cue-owned FX; Syndocal has no independent pin toggle.
-                </small>
-              </div>
-              <div class="sceneSettingsPropertyGrid">
-                <label>
-                  Cue number
+              <div class="scenePropGroup">
+                <label class="scenePropRow">
+                  <span>Cue number</span>
                   <input
                     class="tabularNums"
                     value={props.draft.cue_number}
                     onInput={(event) => props.onDraft({ cue_number: event.currentTarget.value })}
+                    onChange={() => commitMetadata()}
+                    onKeyDown={commitOnEnter}
+                    onBlur={() => commitMetadata()}
                   />
                 </label>
-                <label>
-                  Group
-                  <input
+                <label class="scenePropRow">
+                  <span>Bank</span>
+                  <select
+                    value={props.cue.cue_list_id}
+                    onInput={(event) => void props.onSetCueList(Number(event.currentTarget.value))}
+                  >
+                    <For each={stableCueLists}>
+                      {(cueList) => <option data-no-localize value={cueList.id}>{cueList.label}</option>}
+                    </For>
+                  </select>
+                </label>
+                <label class="scenePropRow">
+                  <span>Group</span>
+                  <select
                     value={props.draft.group_id ?? ""}
-                    onInput={(event) => props.onDraft({
-                      group_id: event.currentTarget.value.trim() || null,
+                    onInput={(event) => commitMetadata({
+                      group_id: event.currentTarget.value || null,
                     })}
-                  />
+                  >
+                    <option value="">Show (ungrouped)</option>
+                    <Show when={props.draft.group_id && !props.groupIds.includes(props.draft.group_id!)}>
+                      <option data-no-localize value={props.draft.group_id!}>{props.draft.group_id}</option>
+                    </Show>
+                    <For each={props.groupIds}>
+                      {(groupId) => <option data-no-localize value={groupId}>{groupId}</option>}
+                    </For>
+                  </select>
                 </label>
-                <label class="sceneSettingsWideField">
-                  Recall mode
+              </div>
+              <div class="scenePropGroup">
+                <label class="scenePropRow">
+                  <span>Recall mode</span>
                   <select
                     value={props.draft.recall_mode}
-                    onInput={(event) => props.onDraft({
+                    onInput={(event) => commitMetadata({
                       recall_mode: event.currentTarget.value as CueMetadataDraft["recall_mode"],
                     })}
                   >
@@ -654,58 +726,149 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     <option value="ReplaceGroup">Replace group</option>
                   </select>
                 </label>
-              </div>
-              <div class="sceneAdvancedToggles">
-                <label class="checkbox">
+                <label class="scenePropToggleRow">
+                  <span>Tracking</span>
                   <input
                     type="checkbox"
                     checked={props.draft.tracking}
-                    onChange={(event) => props.onDraft({ tracking: event.currentTarget.checked })}
+                    onChange={(event) => commitMetadata({ tracking: event.currentTarget.checked })}
                   />
-                  Tracking
                 </label>
-                <label class="checkbox">
+                <label class="scenePropToggleRow">
+                  <span>Mark</span>
                   <input
                     type="checkbox"
                     checked={props.draft.mark}
-                    onChange={(event) => props.onDraft({ mark: event.currentTarget.checked })}
+                    onChange={(event) => commitMetadata({ mark: event.currentTarget.checked })}
                   />
-                  Mark
                 </label>
-                <label class="checkbox">
+                <label class="scenePropToggleRow">
+                  <span>Flash mode</span>
                   <input
                     type="checkbox"
                     checked={props.cue.live_modifiers?.flash ?? false}
-                    onChange={(event) => setFlashMode(event.currentTarget.checked)}
+                    data-cue-live-defaults-flash={props.cue.id}
+                    onChange={(event) => setLiveModifierDefault({ flash: event.currentTarget.checked })}
                   />
-                  Flash mode
                 </label>
               </div>
-              <label class="sceneSettingsNotes">
-                Notes
-                <textarea
-                  rows="4"
-                  value={props.draft.notes}
-                  onInput={(event) => props.onDraft({ notes: event.currentTarget.value })}
-                />
-              </label>
-              <button
-                type="button"
-                class="sceneSettingsSave"
-                data-save-scene-advanced
-                onClick={() => void props.onSaveMetadata()}
-              >
-                Save scene properties
-              </button>
+              <div class="scenePropGroup scenePropGroupFlush">
+                <details class="scenePropDisclosure" data-cue-live-defaults={props.cue.id}>
+                  <summary>
+                    <span>Live modifier defaults</span>
+                    <small>{hasCustomLiveDefaults() ? "Custom" : "Default"}</small>
+                  </summary>
+                  <div class="scenePropDisclosureBody">
+                    <label class="scenePropRow">
+                      <span>Speed</span>
+                      <input
+                        type="number"
+                        class="tabularNums"
+                        min="0.05"
+                        max="20"
+                        step="0.05"
+                        value={authoredCueLiveModifier(props.cue).speed}
+                        data-cue-live-defaults-speed={props.cue.id}
+                        aria-label={`Default live speed for ${props.cue.label}`}
+                        onChange={(event) => setLiveModifierDefault({ speed: Number(event.currentTarget.value) })}
+                        onKeyDown={commitOnEnter}
+                      />
+                    </label>
+                    <label class="scenePropRow">
+                      <span>Size</span>
+                      <input
+                        type="number"
+                        class="tabularNums"
+                        min="0"
+                        max={CUE_LIVE_MODIFIER_SIZE_MAX}
+                        step="0.05"
+                        value={authoredCueLiveModifier(props.cue).size}
+                        data-cue-live-defaults-size={props.cue.id}
+                        aria-label={`Default live size for ${props.cue.label}`}
+                        onChange={(event) => setLiveModifierDefault({ size: Number(event.currentTarget.value) })}
+                        onKeyDown={commitOnEnter}
+                      />
+                    </label>
+                    <label class="scenePropRow">
+                      <span>Phase</span>
+                      <input
+                        type="number"
+                        class="tabularNums"
+                        min="0"
+                        max="1"
+                        step="0.01"
+                        value={authoredCueLiveModifier(props.cue).phase}
+                        data-cue-live-defaults-phase={props.cue.id}
+                        aria-label={`Default live phase for ${props.cue.label}`}
+                        onChange={(event) => setLiveModifierDefault({ phase: Number(event.currentTarget.value) })}
+                        onKeyDown={commitOnEnter}
+                      />
+                    </label>
+                    <label class="scenePropRow">
+                      <span>Direction</span>
+                      <select
+                        value={authoredCueLiveModifier(props.cue).direction ?? "Authored"}
+                        data-cue-live-defaults-direction={props.cue.id}
+                        aria-label={`Default live direction for ${props.cue.label}`}
+                        onInput={(event) => setLiveModifierDefault({
+                          direction: event.currentTarget.value as CueLiveDirection,
+                        })}
+                      >
+                        <option value="Authored">Authored</option>
+                        <option value="Forward">Forward</option>
+                        <option value="Reverse">Reverse</option>
+                        <option value="Bounce">Bounce</option>
+                      </select>
+                    </label>
+                    <label class="scenePropRow">
+                      <span>Segment</span>
+                      <select
+                        value={authoredCueLiveModifier(props.cue).segment ?? 0}
+                        disabled={(props.cue.steps?.length ?? 0) === 0}
+                        data-cue-live-defaults-segment={props.cue.id}
+                        aria-label={`Default live segment for ${props.cue.label}`}
+                        onInput={(event) => setLiveModifierDefault({ segment: Number(event.currentTarget.value) })}
+                      >
+                        <option value="0">Auto segment</option>
+                        <For each={props.cue.steps ?? []}>
+                          {(_, index) => <option value={index() + 1}>Segment {index() + 1}</option>}
+                        </For>
+                      </select>
+                    </label>
+                    <div class="scenePropDisclosureFooter">
+                      <button
+                        type="button"
+                        class="scenePropGhostButton"
+                        disabled={!props.cue.live_modifiers}
+                        data-cue-live-defaults-clear={props.cue.id}
+                        title="Clear live modifier defaults"
+                        aria-label={`Clear live modifier defaults for ${props.cue.label}`}
+                        onClick={() => void props.onSetLiveModifierDefaults(props.cue.id, null)}
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+                </details>
+              </div>
+              <div class="scenePropGroup">
+                <label class="scenePropNotesRow">
+                  <span>Notes</span>
+                  <textarea
+                    rows="3"
+                    maxlength="500"
+                    value={props.draft.notes}
+                    onInput={(event) => props.onDraft({ notes: event.currentTarget.value })}
+                    onChange={() => commitMetadata()}
+                    onBlur={() => commitMetadata()}
+                  />
+                </label>
+              </div>
             </section>
           </Show>
 
           <Show when={props.activeSurface === "details"}>
             <section class="sceneSettingsSection sceneDetailsSurface" data-scene-details>
-              <header>
-                <strong class="uiMicroLabel">Cue details</strong>
-                <span>Source, steps, timing and recall</span>
-              </header>
               {props.details}
             </section>
           </Show>

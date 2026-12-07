@@ -980,6 +980,12 @@ const japaneseText: Record<string, string> = {
   "No follow": "フォローなし",
   "Save scene properties": "シーンプロパティを保存",
   "Add FX": "FXを追加",
+  "+ FX": "FX追加",
+  "Add an FX to this scene": "このシーンにFXを追加",
+  "No FX in this scene. Add one with + FX.": "このシーンにFXはありません。+ FX から追加できます。",
+  "Cue Parts": "キューパート",
+  "MIB targets": "MIB対象",
+  "Reference Palettes": "参照パレット",
   "MOVE FX requires a scene fixture with paired Pan/Tilt controls.":
     "MOVE FXにはPan/Tiltが対になったシーン灯体が必要です。",
   "This scene has no compatible fixture target for the selected FX block.":

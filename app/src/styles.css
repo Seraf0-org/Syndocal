@@ -35665,13 +35665,6 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
   font-size: var(--fs-control);
 }
 
-.sceneSettingsPropertyGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.sceneSettingsPropertyGrid label,
 .sceneSettingsAttribute {
   display: grid;
   gap: 3px;
@@ -35680,32 +35673,10 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
   font-size: var(--fs-text);
 }
 
-.sceneSettingsPropertyGrid input,
 .sceneSettingsAttribute select {
   width: 100%;
   min-width: 0;
   min-height: 32px;
-}
-
-.sceneSettingsWideField,
-.sceneIdentityColorField {
-  grid-column: 1 / -1;
-}
-
-.sceneIdentityColorField > span {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
-  gap: 5px;
-}
-
-.sceneIdentityColorField input[type="color"] {
-  min-width: 48px;
-  padding: 2px;
-}
-
-.sceneIdentityColorField button,
-.sceneSettingsSave {
-  min-height: 40px;
 }
 
 .sceneFxChooserSection .effectFamilyChooser {
@@ -36258,60 +36229,6 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
   border: 0;
   background: transparent;
   padding: 0;
-}
-
-.sceneAdvancedKind {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 3px 8px;
-  border: 1px solid var(--theme-line);
-  background: var(--theme-panel);
-  padding: 7px;
-}
-
-.sceneAdvancedKind > strong {
-  color: var(--cue-identity-text);
-}
-
-.sceneAdvancedKind > small {
-  grid-column: 1 / -1;
-  color: var(--theme-dim);
-}
-
-.sceneAdvancedToggles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-}
-
-.sceneAdvancedToggles > label {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 40px;
-  border: 1px solid var(--theme-line);
-  padding: 3px 6px;
-}
-
-.sceneAdvancedToggles input[type="checkbox"] {
-  width: 18px;
-  min-width: 18px;
-  height: 18px;
-  min-height: 18px !important;
-}
-
-.sceneSettingsNotes {
-  display: grid;
-  gap: 3px;
-  color: var(--theme-muted);
-}
-
-.sceneSettingsNotes textarea {
-  width: 100%;
-  min-width: 0;
-  min-height: 88px;
-  resize: vertical;
 }
 
 /* ---- T27-A: shared visual language.

@@ -651,3 +651,458 @@
 .sceneSettingsPane .sceneFxAddMenuBody .effectFamilyChooser .effectFamilyGlyph {
   display: none;
 }
+
+/* Scene, Props and Cue surfaces follow Daslight's calm flat setting list:
+   one setting per row (label left, compact control right), separated only by
+   thin horizontal lines between groups, with no card boxes or header bands. */
+.app .sceneSettingsPane[data-scene-settings-surface="contents"] .sceneSettingsScroller,
+.app .sceneSettingsPane[data-scene-settings-surface="settings"] .sceneSettingsScroller,
+.app .sceneSettingsPane[data-scene-settings-surface="details"] .sceneSettingsScroller {
+  gap: 0;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneContentsSurface,
+.app .sceneSettingsPane .sceneAdvancedSurface,
+.app .sceneSettingsPane .sceneDetailsSurface,
+.app .sceneSettingsPane .sceneRuntimeControls {
+  display: grid;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.sceneSettingsPane .scenePropGroup {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 10px;
+}
+
+.sceneSettingsPane .scenePropGroup + .scenePropGroup {
+  border-top: 1px solid var(--ui-border);
+}
+
+.sceneSettingsPane .scenePropGroupFlush {
+  padding: 0;
+}
+
+.app .sceneSettingsPane .scenePropRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(108px, 144px);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 40px;
+  color: var(--theme-text);
+}
+
+.app .sceneSettingsPane .scenePropRow > span:first-child {
+  min-width: 0;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+
+.app .sceneSettingsPane .scenePropRow input:not([type="checkbox"]):not([type="color"]),
+.app .sceneSettingsPane .scenePropRow select,
+.app .sceneSettingsPane .scenePropNotesRow textarea,
+.app .sceneSettingsPane .sceneDetailsSurface input:not([type="checkbox"]):not([type="color"]),
+.app .sceneSettingsPane .sceneDetailsSurface select,
+.app .sceneSettingsPane .sceneDetailsSurface textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-control);
+  color: var(--theme-text);
+  padding: 0 10px;
+  box-shadow: none;
+}
+
+.app .sceneSettingsPane .scenePropRow input:not([type="checkbox"]):not([type="color"]):hover,
+.app .sceneSettingsPane .scenePropRow select:hover,
+.app .sceneSettingsPane .scenePropNotesRow textarea:hover,
+.app .sceneSettingsPane .sceneDetailsSurface input:not([type="checkbox"]):not([type="color"]):hover,
+.app .sceneSettingsPane .sceneDetailsSurface select:hover,
+.app .sceneSettingsPane .sceneDetailsSurface textarea:hover {
+  border-color: var(--ui-border);
+}
+
+.app .sceneSettingsPane .scenePropRow input:not([type="checkbox"]):not([type="color"]):focus-visible,
+.app .sceneSettingsPane .scenePropRow select:focus-visible,
+.app .sceneSettingsPane .scenePropNotesRow textarea:focus-visible,
+.app .sceneSettingsPane .sceneDetailsSurface input:not([type="checkbox"]):not([type="color"]):focus-visible,
+.app .sceneSettingsPane .sceneDetailsSurface select:focus-visible,
+.app .sceneSettingsPane .sceneDetailsSurface textarea:focus-visible {
+  border-color: var(--theme-focus);
+  outline: none;
+}
+
+.app .sceneSettingsPane .scenePropColorControl {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.app .sceneSettingsPane .scenePropColorControl > input[type="color"] {
+  width: 44px;
+  min-width: 44px;
+  height: 40px;
+  padding: 3px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-control);
+  cursor: pointer;
+}
+
+.app .sceneSettingsPane .scenePropGhostButton {
+  min-width: 40px;
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-control);
+  box-shadow: none;
+  padding: 0 10px;
+  color: var(--theme-text);
+}
+
+.app .sceneSettingsPane .scenePropGhostButton:not(:disabled):hover {
+  border-color: var(--ui-border);
+  background: var(--theme-key-hover);
+}
+
+.app .sceneSettingsPane .scenePropGhostButton:disabled {
+  color: var(--theme-dim);
+  opacity: 0.45;
+}
+
+.app .sceneSettingsPane .scenePropError {
+  color: var(--theme-error);
+  padding: 2px 0;
+}
+
+.app .sceneSettingsPane .scenePropToggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  color: var(--theme-text);
+  cursor: pointer;
+}
+
+.app .sceneSettingsPane .scenePropToggleRow > input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  flex: 0 0 auto;
+  width: 38px;
+  min-width: 38px;
+  height: 22px;
+  min-height: 22px !important;
+  margin: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  background: var(--ui-surface-control);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.app .sceneSettingsPane .scenePropToggleRow > input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--theme-muted);
+  transition: transform 120ms ease, background 120ms ease;
+}
+
+.app .sceneSettingsPane .scenePropToggleRow > input[type="checkbox"]:checked {
+  border-color: var(--cue-identity);
+  background: color-mix(in srgb, var(--cue-identity) 28%, var(--ui-surface-control));
+}
+
+.app .sceneSettingsPane .scenePropToggleRow > input[type="checkbox"]:checked::before {
+  transform: translateX(16px);
+  background: var(--theme-text);
+}
+
+.app .sceneSettingsPane .scenePropDisclosure {
+  display: block;
+  min-width: 0;
+}
+
+.app .sceneSettingsPane .scenePropDisclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--theme-text);
+  list-style: none;
+  cursor: pointer;
+}
+
+.app .sceneSettingsPane .scenePropDisclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.app .sceneSettingsPane .scenePropDisclosure > summary:hover {
+  background: var(--ui-surface-control);
+}
+
+.app .sceneSettingsPane .scenePropDisclosure > summary > small {
+  color: var(--theme-muted);
+}
+
+.app .sceneSettingsPane .scenePropDisclosureBody {
+  display: grid;
+  gap: 2px;
+  padding: 2px 10px 8px;
+}
+
+.app .sceneSettingsPane .scenePropDisclosureFooter {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
+.app .sceneSettingsPane .scenePropNotesRow {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--theme-text);
+}
+
+.app .sceneSettingsPane .scenePropNotesRow textarea {
+  min-height: 76px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.app .sceneSettingsPane .sceneRuntimeControls {
+  border-top: 1px solid var(--ui-border);
+  padding: 8px 10px 10px;
+  gap: 6px;
+}
+
+.app .sceneSettingsPane .sceneRuntimeHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--theme-muted);
+}
+
+.app .sceneSettingsPane .sceneRuntimeLiveTag {
+  color: var(--cue-identity-text);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+/* Cue surface: flat disclosures separated by thin horizontal lines, no card boxes. */
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings .cueItem {
+  display: grid;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings .cueMetaLine {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings .cueMetaLine > span {
+  color: var(--theme-muted);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueUpdateSourceTools,
+.app .sceneSettingsPane .sceneDetailsSurface .cueStepEditor,
+.app .sceneSettingsPane .sceneDetailsSurface .cueMibEditor,
+.app .sceneSettingsPane .sceneDetailsSurface .cueIfcbTiming,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePartsEditor,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePaletteEditor,
+.app .sceneSettingsPane .sceneDetailsSurface .cueEffectRecallEditor {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--ui-border);
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueUpdateSourceTools {
+  border-top: 0;
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueUpdateSourceTools > summary,
+.app .sceneSettingsPane .sceneDetailsSurface .cueStepEditor > summary,
+.app .sceneSettingsPane .sceneDetailsSurface .cueMibEditor > summary,
+.app .sceneSettingsPane .sceneDetailsSurface .cueIfcbTiming > summary,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePartsEditor > summary,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePaletteEditor > summary,
+.app .sceneSettingsPane .sceneDetailsSurface .cueEffectRecallEditor > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--theme-text);
+  font-weight: 400;
+  list-style: none;
+  cursor: pointer;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface details > summary:hover {
+  background: var(--ui-surface-control);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface details > summary > small {
+  color: var(--theme-muted);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueUpdateSourceForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 0;
+  padding: 4px 10px 8px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueUpdateSourceForm label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 168px);
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  color: var(--theme-text);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueUpdateSourceTools > .cueEffectRecallEditor,
+.app .sceneSettingsPane .sceneDetailsSurface .cueUpdateSourceTools > .cueCapturePreview {
+  margin-top: 0;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueUpdateSourceTools > .cueCapturePreview {
+  padding: 4px 10px 10px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueStepEditor > p,
+.app .sceneSettingsPane .sceneDetailsSurface .cueStepEditor > .cueStepToolbar,
+.app .sceneSettingsPane .sceneDetailsSurface .cueStepEditor > .cueStepList,
+.app .sceneSettingsPane .sceneDetailsSurface .cueStepEditor > .cueStepEmpty,
+.app .sceneSettingsPane .sceneDetailsSurface .cueMibEditor > .buttonRow,
+.app .sceneSettingsPane .sceneDetailsSurface .cueMibEditor > .cueMibTargets,
+.app .sceneSettingsPane .sceneDetailsSurface .cueIfcbTiming > .cueIfcbTimingGrid,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePartsEditor > .buttonRow,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePartsEditor > .cuePartRow,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePaletteEditor > .cuePaletteTargets,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePaletteEditor > .empty,
+.app .sceneSettingsPane .sceneDetailsSurface .cueEffectRecallEditor > .cueEffectRecallBody {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueStepEditor > .cueStepList,
+.app .sceneSettingsPane .sceneDetailsSurface .cueStepEditor > .cueStepEmpty,
+.app .sceneSettingsPane .sceneDetailsSurface .cueMibEditor > .cueMibTargets,
+.app .sceneSettingsPane .sceneDetailsSurface .cueIfcbTiming > .cueIfcbTimingGrid,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePartsEditor > .cuePartRow:last-child,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePaletteEditor > .cuePaletteTargets,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePaletteEditor > .empty,
+.app .sceneSettingsPane .sceneDetailsSurface .cueEffectRecallEditor > .cueEffectRecallBody {
+  padding-bottom: 10px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueIfcbTimingGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueIfcbTimingGrid fieldset,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePartsEditor .cuePartRow {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--ui-border);
+  border-radius: 0;
+  background: transparent;
+  padding: 6px 0 4px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueIfcbTimingGrid fieldset:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueIfcbTimingGrid legend,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePartsEditor .cuePartRow legend {
+  padding: 0;
+  color: var(--theme-muted);
+  font-weight: 600;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueIfcbTimingGrid label,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePartFields label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 128px);
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  color: var(--theme-text);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueLookUpdateHint {
+  margin: 0;
+  border-top: 1px solid var(--ui-border);
+  padding: 6px 10px;
+  color: var(--theme-muted);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings .cueActionRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  border-top: 1px solid var(--ui-border);
+  padding: 8px 10px 10px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings button {
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-control);
+  box-shadow: none;
+  color: var(--theme-text);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings button:not(:disabled):hover {
+  border-color: var(--ui-border);
+  background: var(--theme-key-hover);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings button:disabled {
+  color: var(--theme-dim);
+  opacity: 0.45;
+}

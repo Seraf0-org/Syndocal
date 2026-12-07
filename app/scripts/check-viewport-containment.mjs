@@ -28433,10 +28433,31 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
   await sleep(80);
   const selectedContents = await readSceneSettingsState(client);
   const saveCaptureInstalled = await installSceneSettingsSaveCapture(client);
-  const saveMetadataClicked = await clickSceneSettingsTarget(
+  const savePropertiesButtonAbsent = await evaluatePageFunction(
     client,
-    "[data-save-scene-properties]",
+    () => document.querySelector("[data-save-scene-properties]") === null,
   );
+  const authoredBeatsBlurProbe = await evaluatePageFunction(client, () => {
+    const input = document.querySelector('[data-scene-property="authored-beats"]');
+    if (!(input instanceof HTMLInputElement)) {
+      return { found: false, initialValue: "", blurredValue: "" };
+    }
+    const initialValue = input.value;
+    input.focus();
+    input.value = "0.94716597";
+    input.blur();
+    return { found: true, initialValue, blurredValue: input.value };
+  });
+  const immediatePropertyEdited = await evaluatePageFunction(client, () => {
+    const input = document.querySelector('[data-scene-property="pre-wait-ms"]');
+    if (!(input instanceof HTMLInputElement)) return false;
+    input.focus();
+    input.value = "260";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.blur();
+    return true;
+  });
   await waitForClientCondition(
     client,
     "window.__syndocalSceneSettingsSaveCapture?.snapshotAttempted === true",
@@ -28630,48 +28651,30 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
         ?.getAttribute("data-scene-settings-surface") ?? "",
     };
   });
-  const cueEditAuthoredBeats = await evaluatePageFunction(client, () => {
-    const selector = '.cueItem[data-cue-id="302"] .cueEditRow [data-cue-authored-beats]';
-    const input = document.querySelector(selector);
-    const editRow = input?.closest(".cueEditRow");
-    const isVisible = (element) => {
-      if (!(element instanceof HTMLElement)) return false;
-      const rect = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      return rect.width > 0 && rect.height > 0
-        && style.display !== "none" && style.visibility !== "hidden";
-    };
-    if (!(input instanceof HTMLInputElement)) {
-      return { found: false, editRowVisible: false, initialValue: "", blurredValue: "" };
-    }
-    const initialValue = input.value;
-    input.focus();
-    input.value = "0.94716597";
-    input.blur();
-    return {
-      found: true,
-      editRowVisible: isVisible(editRow),
-      initialValue,
-      blurredValue: input.value,
-    };
-  });
+  const cueEditDeduplication = await evaluatePageFunction(client, () => ({
+    editRowCount: document.querySelectorAll('.cueItem[data-cue-id="302"] .cueEditRow').length,
+    saveDetailsCount: document.querySelectorAll('.cueItem[data-cue-id="302"] .cueSaveDetails').length,
+  }));
   const cueEditSaveCaptureInstalled = await installSceneSettingsSaveCapture(client);
-  const cueEditSaveClicked = await clickSceneSettingsTarget(
-    client,
-    '.cueItem[data-cue-id="302"] .cueSaveDetails',
-  );
+  const cueIfcbImmediateEdited = await evaluatePageFunction(client, () => {
+    const details = document.querySelector('.cueItem[data-cue-id="302"] .cueIfcbTiming');
+    if (!(details instanceof HTMLDetailsElement)) return false;
+    details.open = true;
+    const delayInput = details.querySelector("fieldset:first-of-type label:nth-of-type(2) input");
+    if (!(delayInput instanceof HTMLInputElement)) return false;
+    delayInput.focus();
+    delayInput.value = "50";
+    delayInput.dispatchEvent(new Event("input", { bubbles: true }));
+    delayInput.dispatchEvent(new Event("change", { bubbles: true }));
+    delayInput.blur();
+    return true;
+  });
   await waitForClientCondition(
     client,
     "window.__syndocalSceneSettingsSaveCapture?.snapshotAttempted === true",
     `F-1b cue edit metadata save ${viewport.width}x${viewport.height}`,
   );
   const cueEditSaveRoundTrip = await finishSceneSettingsSaveCapture(client);
-  const cueEditAfterSave = await evaluatePageFunction(client, () => {
-    const input = document.querySelector(
-      '.cueItem[data-cue-id="302"] .cueEditRow [data-cue-authored-beats]',
-    );
-    return input instanceof HTMLInputElement ? input.value : "";
-  });
 
   // VALUE FX keeps Syndocal's custom envelope as an additional mode while
   // exposing Daslight's verified Black..White generator model in the same
@@ -29073,7 +29076,8 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       && editSelectedContents.scenePropertyValues.authoredBeats === "4"],
     ["scenePropertySaveRoundTripPreservesUneditedAuthoredBeats", () =>
       saveCaptureInstalled
-      && saveMetadataClicked
+      && savePropertiesButtonAbsent
+      && immediatePropertyEdited
       && saveRoundTrip.installedWithoutExistingInternals
       && saveRoundTrip.committed
       && saveRoundTrip.snapshotAttempted
@@ -29089,18 +29093,19 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       && saveRoundTrip.metadataArgs?.cueId === 302
       && saveRoundTrip.metadataArgs?.fadeMs === 1_000
       && saveRoundTrip.metadataArgs?.authoredBeats === 0.94716597
-      && saveRoundTrip.metadataArgs?.preWaitMs === 250
+      && saveRoundTrip.metadataArgs?.preWaitMs === 260
       && saveRoundTrip.metadataArgs?.followMs === 1_500
       && savedStatic.scenePropertyValues.authoredBeats === "0.947"],
-    ["timelineCueEditAuthoredBeatsRoundsAndRenormalizesOnBlur", () =>
-      cueEditAuthoredBeats.found
-      && cueEditAuthoredBeats.editRowVisible
-      && cueEditAuthoredBeats.initialValue === "0.947"
-      && cueEditAuthoredBeats.initialValue !== "0.94716597"
-      && cueEditAuthoredBeats.blurredValue === "0.947"],
-    ["timelineCueEditSaveRoundTripPreservesUneditedAuthoredBeats", () =>
-      cueEditSaveCaptureInstalled
-      && cueEditSaveClicked
+    ["sceneAuthoredBeatsRoundsAndRenormalizesOnBlur", () =>
+      authoredBeatsBlurProbe.found
+      && authoredBeatsBlurProbe.initialValue === "0.947"
+      && authoredBeatsBlurProbe.initialValue !== "0.94716597"
+      && authoredBeatsBlurProbe.blurredValue === "0.947"],
+    ["cueSurfaceDeduplicatesMetadataAndAutoSavesIfcbTiming", () =>
+      cueEditDeduplication.editRowCount === 0
+      && cueEditDeduplication.saveDetailsCount === 0
+      && cueEditSaveCaptureInstalled
+      && cueIfcbImmediateEdited
       && cueEditSaveRoundTrip.installedWithoutExistingInternals
       && cueEditSaveRoundTrip.committed
       && cueEditSaveRoundTrip.snapshotAttempted
@@ -29113,7 +29118,7 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       ])
       && cueEditSaveRoundTrip.metadataArgs?.cueId === 302
       && cueEditSaveRoundTrip.metadataArgs?.authoredBeats === 0.94716597
-      && cueEditAfterSave === "0.947"],
+      && cueEditSaveRoundTrip.metadataArgs?.ifcbTiming?.intensity_delay_ms === 50],
     ["activeReclickReleasesButKeepsEditSelection", () =>
       releaseClicked
       && releasedStatic.selectedSceneId === "302"
@@ -29481,7 +29486,8 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
     selectedStatic,
     selectedContents,
     saveCaptureInstalled,
-    saveMetadataClicked,
+    savePropertiesButtonAbsent,
+    immediatePropertyEdited,
     saveRoundTrip,
     savedStatic,
     releasedStatic,
@@ -29516,11 +29522,11 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
     valueQuickLookApplied,
     createdFxContents,
     editSourceRoute,
-    cueEditAuthoredBeats,
+    cueEditDeduplication,
     cueEditSaveCaptureInstalled,
-    cueEditSaveClicked,
+    cueIfcbImmediateEdited,
     cueEditSaveRoundTrip,
-    cueEditAfterSave,
+    authoredBeatsBlurProbe,
     oneClickStripGesture,
     oneClickBeforeEdit,
     oneClickEditContext,
@@ -29547,7 +29553,7 @@ const sceneSettingsLogLine = (result) =>
     `strip=${result.selectedStatic.selectedSceneId}/${result.selectedStatic.kind}@${result.selectedStatic.selectedStripVisualWidth}px ` +
     `precision=${result.selectedContents.scenePropertyValues.authoredBeats}->${result.saveRoundTrip.metadataArgs?.authoredBeats ?? "none"} ` +
     `save=${Number(result.saveCaptureInstalled)}/${Number(result.saveRoundTrip.installedWithoutExistingInternals)}/${Number(result.saveRoundTrip.committed)}/${Number(result.saveRoundTrip.snapshotAttempted)}:${result.saveRoundTrip.commands.join(",")} ` +
-    `drawerPrecision=${result.cueEditAuthoredBeats.initialValue}->${result.cueEditSaveRoundTrip.metadataArgs?.authoredBeats ?? "none"} ` +
+    `drawerPrecision=${result.authoredBeatsBlurProbe.initialValue}->${result.cueEditSaveRoundTrip.metadataArgs?.authoredBeats ?? "none"} ` +
     `drawerSave=${Number(result.cueEditSaveCaptureInstalled)}/${Number(result.cueEditSaveRoundTrip.installedWithoutExistingInternals)}/${Number(result.cueEditSaveRoundTrip.committed)}/${Number(result.cueEditSaveRoundTrip.snapshotAttempted)}:${result.cueEditSaveRoundTrip.commands.join(",")} ` +
     `topHit=${result.selectStripGesture.centerHitTag}.${result.selectStripGesture.centerHitClass || "none"} ` +
     `click=${result.selectStripGesture.movementPx}px<${result.selectStripGesture.thresholdPx}px ` +
@@ -32637,7 +32643,7 @@ async function runCueRecallViewport(client, viewport) {
   const stats = await client.evaluate(`(() => {
     const panel = document.querySelector('.cuePanel');
     const panelRect = panel?.getBoundingClientRect();
-    const actions = [...document.querySelectorAll('.cueItem .cueSaveDetails, .cueItem .cueSaveRecall, .cueItem .cueUpdateLook')];
+    const actions = [...document.querySelectorAll('.cueItem .cueSaveRecall, .cueItem .cueUpdateLook')];
     const fullyVisible = (element) => {
       if (!element || !panelRect) return false;
       const rect = element.getBoundingClientRect();
@@ -32654,16 +32660,14 @@ async function runCueRecallViewport(client, viewport) {
     const stepEditor = document.querySelector('.cueItem [data-cue-step-editor]');
     const stepList = stepEditor?.querySelector('.cueStepList');
     const stepRows = [...(stepEditor?.querySelectorAll('[data-cue-step-index]') ?? [])];
-    const authoredBeats = document.querySelector('.cueItem [data-cue-authored-beats]');
     return {
       scope: document.querySelector('[data-cue-update-source-form] select')?.value ?? '',
       recallDetailsOpen: Boolean(recallDetails?.open),
       recallElementCount: document.querySelectorAll('.cueItem .cueEffectRecallEditor').length,
       recallCount: (recallDetails?.querySelector('summary small')?.textContent || '').trim(),
-      saveDetailsLabel: (saveDetails?.textContent || '').trim(),
+      saveDetailsPresent: Boolean(saveDetails),
       saveRecallLabel: (saveRecall?.textContent || '').trim(),
       updateLookLabel: (updateLook?.textContent || '').trim(),
-      saveDetailsDisabled: Boolean(saveDetails?.disabled),
       saveRecallDisabled: Boolean(saveRecall?.disabled),
       updateLookDisabled: Boolean(updateLook?.disabled),
       actionCount: actions.length,
@@ -32682,11 +32686,19 @@ async function runCueRecallViewport(client, viewport) {
       fadeInputCount: stepEditor?.querySelectorAll('[data-cue-step-fade]').length ?? 0,
       holdInputCount: stepEditor?.querySelectorAll('[data-cue-step-hold]').length ?? 0,
       saveStepsEnabled: !Boolean(stepEditor?.querySelector('[data-cue-step-save]')?.disabled),
-      authoredBeatsValue: authoredBeats instanceof HTMLInputElement ? Number(authoredBeats.value) : null,
-      // T7: the cue edit row carries the identity color picker.
-      cueColorInputCount: document.querySelectorAll('.cueItem [data-cue-color-input]').length,
     };
   })()`);
+  await clickVisibleSelector(client, '[data-scene-settings-surface-control="contents"]');
+  await sleep(80);
+  const sceneSurfaceAfterSteps = await client.evaluate(`(() => {
+    const authoredBeats = document.querySelector('[data-scene-contents] [data-scene-property="authored-beats"]');
+    return {
+      authoredBeatsValue: authoredBeats instanceof HTMLInputElement ? Number(authoredBeats.value) : null,
+      cueColorInputCount: document.querySelectorAll('[data-scene-contents] [data-cue-color-input]').length,
+    };
+  })()`);
+  await clickVisibleSelector(client, '[data-scene-settings-surface-control="details"]');
+  await sleep(80);
   if (shouldCaptureViewport(viewport)) {
     mkdirSync(screenshotDir, { recursive: true });
     const screenshot = await client.send("Page.captureScreenshot", { format: "png", fromSurface: true });
@@ -32707,14 +32719,13 @@ async function runCueRecallViewport(client, viewport) {
     ["cueEffectRecallOpen", () => stats.recallDetailsOpen],
     ["cueEffectRecallElementRendered", () => stats.recallElementCount === 1],
     ["cueEffectRecallCleared", () => stats.recallCount === "0 / 1"],
-    ["cueSaveDetailsLabel", () => stats.saveDetailsLabel === "Save Details"],
+    ["cueSaveDetailsRetiredForImmediateApply", () => !stats.saveDetailsPresent],
     ["cueSaveRecallLabel", () => stats.saveRecallLabel === "Save Recall"],
     ["cueUpdateLookLabel", () => stats.updateLookLabel === "Update Look"],
-    ["cueSaveDetailsEnabled", () => !stats.saveDetailsDisabled],
     ["cueSaveRecallEnabled", () => !stats.saveRecallDisabled],
     ["cueUpdateLookEnabled", () => !stats.updateLookDisabled],
-    ["cueThreeActionsRendered", () => stats.actionCount === 3],
-    ["cueThreeActionsVisible", () => stats.fullyVisibleActionCount === 3],
+    ["cuePrimaryActionsRendered", () => stats.actionCount === 2],
+    ["cuePrimaryActionsVisible", () => stats.fullyVisibleActionCount === 2],
     ["cueThreeStepFixtureLoaded", () => stepExercise?.initialCount === 3],
     ["cueStepFixtureFadeValues", () => JSON.stringify(stepExercise?.initialFadeValues) === JSON.stringify([250, 500, 1000])],
     ["cueStepFixtureHoldValues", () => JSON.stringify(stepExercise?.initialHoldValues) === JSON.stringify([750, 500, 250])],
@@ -32725,7 +32736,7 @@ async function runCueRecallViewport(client, viewport) {
     ["cueStepHoldsPreserved", () => JSON.stringify(stats.stepHoldValues) === JSON.stringify([750, 750, 500, 250, 0])],
     ["cueStepEditedTotal", () => stats.stepTotalLabel === "5375 ms total"],
     ["cueStepDerivedBeatsVisible", () => stats.stepDerivedLabel === "10.75 beats at 120.0 BPM"],
-    ["cueStepAuthoredBeatsApplied", () => stats.authoredBeatsValue === 10.75],
+    ["cueStepAuthoredBeatsApplied", () => sceneSurfaceAfterSteps.authoredBeatsValue === 10.75],
     ["cueStepUsesInternalScrollport", () => stats.stepListOverflowY === "auto" || stats.stepListOverflowY === "scroll"],
     ["cueStepAddControlRendered", () => stats.addButtonCount === 1],
     ["cueStepDuplicateControlsRendered", () => stats.duplicateButtonCount === 5],
@@ -32734,8 +32745,7 @@ async function runCueRecallViewport(client, viewport) {
     ["cueStepFadeInputsRendered", () => stats.fadeInputCount === 5],
     ["cueStepHoldInputsRendered", () => stats.holdInputCount === 5],
     ["cueStepDirtySaveEnabled", () => stats.saveStepsEnabled],
-    // T7: the identity color picker lives in the cue edit row.
-    ["cueColorPickerPresentInCueEditRow", () => stats.cueColorInputCount >= 1],
+    ["cueColorPickerPresentInSceneSurface", () => sceneSurfaceAfterSteps.cueColorInputCount >= 1],
   ];
   const checks = Object.fromEntries(conditions.map(([name, check]) => {
     try {

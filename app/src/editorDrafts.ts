@@ -126,6 +126,51 @@ export const cueMetadataDraftFromSummary = (cue: CueSummary): CueMetadataDraft =
   effect_targets: (cue.effect_targets ?? []).map((target) => ({ ...target })),
 });
 
+const normalizedOptionalMs = (value: number | null | undefined) =>
+  value === null || value === undefined || !Number.isFinite(value)
+    ? null
+    : Math.max(0, Math.round(value));
+
+const normalizedMs = (value: number) =>
+  Math.max(0, Math.round(Number.isFinite(value) ? value : 0));
+
+/** Stable signature of the cue fields persisted by `set_cue_metadata` (excluding Effect Recall). */
+export const cueMetadataDetailsSignature = (draft: CueMetadataDraft): string => JSON.stringify({
+  cue_number: draft.cue_number,
+  label: draft.label,
+  group_id: draft.group_id,
+  recall_mode: draft.recall_mode,
+  fade_ms: normalizedMs(draft.fade_ms),
+  authored_beats: draft.authored_beats === null || !Number.isFinite(draft.authored_beats)
+    ? null
+    : draft.authored_beats,
+  pre_wait_ms: normalizedMs(draft.pre_wait_ms),
+  follow_ms: normalizedOptionalMs(draft.follow_ms),
+  ifcb_timing: {
+    intensity_fade_ms: normalizedOptionalMs(draft.ifcb_timing.intensity_fade_ms),
+    intensity_delay_ms: normalizedMs(draft.ifcb_timing.intensity_delay_ms),
+    focus_fade_ms: normalizedOptionalMs(draft.ifcb_timing.focus_fade_ms),
+    focus_delay_ms: normalizedMs(draft.ifcb_timing.focus_delay_ms),
+    color_fade_ms: normalizedOptionalMs(draft.ifcb_timing.color_fade_ms),
+    color_delay_ms: normalizedMs(draft.ifcb_timing.color_delay_ms),
+    beam_fade_ms: normalizedOptionalMs(draft.ifcb_timing.beam_fade_ms),
+    beam_delay_ms: normalizedMs(draft.ifcb_timing.beam_delay_ms),
+  },
+  parts: draft.parts.map((part) => ({
+    number: Math.max(1, Math.min(999, Math.round(part.number))),
+    label: part.label.trim(),
+    delay_ms: normalizedMs(part.delay_ms),
+    fade_ms: normalizedOptionalMs(part.fade_ms),
+    fixture_ids: [...new Set(part.fixture_ids)].sort((left, right) => left - right),
+    video_layer_ids: [...new Set(part.video_layer_ids)].sort((left, right) => left - right),
+    video_output_ids: [...new Set(part.video_output_ids)].sort((left, right) => left - right),
+  })),
+  mark: draft.mark,
+  mib_fixture_ids: [...new Set(draft.mib_fixture_ids)].sort((left, right) => left - right),
+  tracking: draft.tracking,
+  notes: draft.notes,
+});
+
 export const timelineEventDraftFromSummary = (event: TimelineCueEventSummary): TimelineEventDraft => ({
   cue_id: event.cue_id,
   time_ms: event.time_ms,

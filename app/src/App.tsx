@@ -27236,6 +27236,8 @@ function createAppView() {
   const renderSceneSettingsPane = (cue: () => CueSummary) => (
     <SceneSettingsPane
       cue={cue()}
+      cueLists={bankAuthority().issue === null ? bankAuthority().cueLists : []}
+      groupIds={fixtureGroupRows().map((row) => row.groupId)}
       groupColors={groupColors()}
       draft={cueMetadataDraft(cue())}
       effects={selectedSceneEffects()}
@@ -27323,6 +27325,7 @@ function createAppView() {
       onSurface={setSceneSettingsSurface}
       onDraft={(patch) => updateCueMetadataDraft(cue(), patch)}
       onSaveMetadata={async () => { await setCueMetadata(cue()); }}
+      onSetCueList={(cueListId) => setCueList(cue().id, cueListId)}
       onSetColor={(color) => setCueColor(cue().id, color)}
       onSetLiveModifier={setCueLiveModifierLive}
       onClearLiveModifier={clearCueLiveModifierLive}

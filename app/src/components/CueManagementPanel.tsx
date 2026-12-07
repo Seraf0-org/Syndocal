@@ -1,7 +1,11 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { bankAuthorityIssueMessage, type FullBankAuthoritySnapshot } from "../bankAuthority";
-import type { CueMetadataDraft } from "../editorDrafts";
+import {
+  cueMetadataDetailsSignature,
+  cueMetadataDraftFromSummary,
+  type CueMetadataDraft,
+} from "../editorDrafts";
 import type {
   ActiveFadeSummary,
   CueEffectTarget,
@@ -461,9 +465,6 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
             <span>Update Look source</span>
             <small>{cueCaptureScopeLabel(props.cueCaptureScope)}</small>
           </summary>
-          <p>
-            Choose which current outputs Update Look recaptures. This does not change the Cue's Effect Recall list.
-          </p>
           <div class="cueUpdateSourceForm" data-cue-update-source-form>
             <label>
               Scope
@@ -529,6 +530,26 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
             const placements = () => props.cueTimelinePlacementsForCue(cue.id);
             const visiblePlacements = () => placements().slice(0, timelinePlacementsPerCue);
             const hiddenPlacementCount = () => Math.max(0, placements().length - timelinePlacementsPerCue);
+            let inFlightMetadataSignature: string | null = null;
+            const commitCueMetadata = (patch?: Partial<CueMetadataDraft>) => {
+              const nextDraft = patch ? { ...draft(), ...patch } : draft();
+              if (patch) props.onUpdateCueMetadataDraft(cue, patch);
+              if (props.mode !== "scene-settings") return;
+              const beats = nextDraft.authored_beats;
+              if (beats !== null && (!Number.isFinite(beats) || beats < 0.25 || beats > 1024)) return;
+              const nextSignature = cueMetadataDetailsSignature(nextDraft);
+              const persistedSignature = cueMetadataDetailsSignature(cueMetadataDraftFromSummary(cue));
+              if (nextSignature === persistedSignature || nextSignature === inFlightMetadataSignature) return;
+              inFlightMetadataSignature = nextSignature;
+              void Promise.resolve(props.onSetCueMetadata(cue)).finally(() => {
+                if (inFlightMetadataSignature === nextSignature) inFlightMetadataSignature = null;
+              });
+            };
+            const commitOnEnter = (event: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+              if (props.mode === "scene-settings" && event.key === "Enter") {
+                event.currentTarget.blur();
+              }
+            };
             const updateIfcbTiming = (patch: Partial<CueMetadataDraft["ifcb_timing"]>) =>
               props.onUpdateCueMetadataDraft(cue, {
                 ifcb_timing: { ...draft().ifcb_timing, ...patch },
@@ -539,7 +560,7 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
               });
             const addPart = () => {
               const number = Math.max(0, ...draft().parts.map((part) => part.number)) + 1;
-              props.onUpdateCueMetadataDraft(cue, {
+              commitCueMetadata({
                 parts: [...draft().parts, {
                   number,
                   label: `Part ${number}`,
@@ -558,7 +579,7 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   ? { ...part, fixture_ids: [...fixture_ids, fixtureId] }
                   : { ...part, fixture_ids };
               });
-              props.onUpdateCueMetadataDraft(cue, { parts });
+              commitCueMetadata({ parts });
             };
             const togglePartVideoLayer = (partIndex: number, layerId: number, enabled: boolean) => {
               const parts = draft().parts.map((part, index) => {
@@ -567,7 +588,7 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   ? { ...part, video_layer_ids: [...video_layer_ids, layerId] }
                   : { ...part, video_layer_ids };
               });
-              props.onUpdateCueMetadataDraft(cue, { parts });
+              commitCueMetadata({ parts });
             };
             const togglePartVideoOutput = (partIndex: number, outputId: number, enabled: boolean) => {
               const parts = draft().parts.map((part, index) => {
@@ -576,7 +597,7 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   ? { ...part, video_output_ids: [...video_output_ids, outputId] }
                   : { ...part, video_output_ids };
               });
-              props.onUpdateCueMetadataDraft(cue, { parts });
+              commitCueMetadata({ parts });
             };
             const mibTargetIds = () => [...new Set([
               ...cue.targets.map((target) => target.fixture_id),
@@ -584,7 +605,7 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
             ])].sort((left, right) => left - right);
             const toggleMibFixture = (fixtureId: number, enabled: boolean) => {
               const fixtureIds = draft().mib_fixture_ids.filter((id) => id !== fixtureId);
-              props.onUpdateCueMetadataDraft(cue, {
+              commitCueMetadata({
                 mib_fixture_ids: enabled ? [...fixtureIds, fixtureId] : fixtureIds,
               });
             };
@@ -634,6 +655,7 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                     {`${cue.targets.length} fixture(s) / ${(cue.steps ?? []).length} step(s) / ${cue.video_targets.length} video / ${cue.video_output_targets.length} video output(s) / ${(cue.effect_targets ?? []).length} effect(s) / ${displayNumber(cue.fade_ms, 0)}ms / ${cue.tracking ? "Track" : "Block"}${cue.mark ? " / MIB" : ""}`}
                   </span>
                 </div>
+                <Show when={props.mode !== "scene-settings"}>
                 <div class="cueEditRow">
                   <label>
                     Scene #
@@ -899,18 +921,23 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                     />
                   </label>
                 </div>
+                </Show>
                 <CueStepEditor
                   cue={cue}
                   bpm={props.bpm}
                   onSave={props.onSetCueSteps}
-                  onUseAuthoredBeats={(authored_beats) =>
-                    props.onUpdateCueMetadataDraft(cue, { authored_beats })}
+                  onUseAuthoredBeats={(authored_beats) => commitCueMetadata({ authored_beats })}
                 />
                 <details class="cueMibEditor cueEditOnly">
-                  <summary>MIB targets ({draft().mib_fixture_ids.length === 0 ? "Auto" : draft().mib_fixture_ids.length})</summary>
-                  <p>Auto considers every fixture targeted by this Cue. Selecting fixtures limits MIB to that set; dark-only safety remains enforced.</p>
+                  <summary>
+                    <span>MIB targets</span>
+                    <small class="tabularNums">{draft().mib_fixture_ids.length === 0 ? "Auto" : draft().mib_fixture_ids.length}</small>
+                  </summary>
+                  <Show when={props.mode !== "scene-settings"}>
+                    <p>Auto considers every fixture targeted by this Cue. Selecting fixtures limits MIB to that set; dark-only safety remains enforced.</p>
+                  </Show>
                   <div class="buttonRow">
-                    <button disabled={draft().mib_fixture_ids.length === 0} onClick={() => props.onUpdateCueMetadataDraft(cue, { mib_fixture_ids: [] })}>Use Auto</button>
+                    <button disabled={draft().mib_fixture_ids.length === 0} onClick={() => commitCueMetadata({ mib_fixture_ids: [] })}>Use Auto</button>
                   </div>
                   <div class="cueMibTargets">
                     <For each={mibTargetIds()}>
@@ -928,8 +955,10 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   </div>
                 </details>
                 <details class="cueIfcbTiming">
-                  <summary>IFCB timing overrides</summary>
-                  <p>Blank Fade inherits the cue Fade. Delay holds the current value before that family starts.</p>
+                  <summary><span>IFCB timing overrides</span></summary>
+                  <Show when={props.mode !== "scene-settings"}>
+                    <p>Blank Fade inherits the cue Fade. Delay holds the current value before that family starts.</p>
+                  </Show>
                   <div class="cueIfcbTimingGrid tabularNums">
                     {([
                       ["Intensity", "intensity_fade_ms", "intensity_delay_ms"],
@@ -949,8 +978,11 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                             onInput={(event) => updateIfcbTiming({
                               [fadeKey]: event.currentTarget.value === "" ? null : Number(event.currentTarget.value),
                             })}
+                            onChange={() => commitCueMetadata()}
+                            onKeyDown={commitOnEnter}
                             onBlur={(event) => {
                               event.currentTarget.value = displayNumber(draft().ifcb_timing[fadeKey], 0);
+                              commitCueMetadata();
                             }}
                           />
                         </label>
@@ -961,8 +993,11 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                             min="0"
                             value={displayNumber(draft().ifcb_timing[delayKey], 0)}
                             onInput={(event) => updateIfcbTiming({ [delayKey]: Number(event.currentTarget.value) })}
+                            onChange={() => commitCueMetadata()}
+                            onKeyDown={commitOnEnter}
                             onBlur={(event) => {
                               event.currentTarget.value = displayNumber(draft().ifcb_timing[delayKey], 0);
+                              commitCueMetadata();
                             }}
                           />
                         </label>
@@ -971,8 +1006,13 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   </div>
                 </details>
                 <details class="cuePartsEditor cueEditOnly">
-                  <summary>Cue Parts ({draft().parts.length})</summary>
-                  <p>Assign each fixture, video layer, or video output to one part. Lighting adds IFCB Delay; video holds until Part Delay. Blank Part Fade inherits the Cue Fade.</p>
+                  <summary>
+                    <span>Cue Parts</span>
+                    <small class="tabularNums">{draft().parts.length}</small>
+                  </summary>
+                  <Show when={props.mode !== "scene-settings"}>
+                    <p>Assign each fixture, video layer, or video output to one part. Lighting adds IFCB Delay; video holds until Part Delay. Blank Part Fade inherits the Cue Fade.</p>
+                  </Show>
                   <div class="buttonRow">
                     <button disabled={draft().parts.length >= 16 || (cue.targets.length === 0 && cue.video_targets.length === 0 && cue.video_output_targets.length === 0)} onClick={addPart}>Add Cue Part</button>
                   </div>
@@ -981,8 +1021,8 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                       <fieldset class="cuePartRow">
                         <legend>Part {part.number}</legend>
                         <div class="cuePartFields tabularNums">
-                          <label>Number<input type="number" min="1" max="999" value={part.number} onInput={(event) => updatePart(partIndex(), { number: Number(event.currentTarget.value) })} /></label>
-                          <label>Label<input maxlength="64" value={part.label} onInput={(event) => updatePart(partIndex(), { label: event.currentTarget.value })} /></label>
+                          <label>Number<input type="number" min="1" max="999" value={part.number} onInput={(event) => updatePart(partIndex(), { number: Number(event.currentTarget.value) })} onChange={() => commitCueMetadata()} onKeyDown={commitOnEnter} onBlur={() => commitCueMetadata()} /></label>
+                          <label>Label<input maxlength="64" value={part.label} onInput={(event) => updatePart(partIndex(), { label: event.currentTarget.value })} onChange={() => commitCueMetadata()} onKeyDown={commitOnEnter} onBlur={() => commitCueMetadata()} /></label>
                           <label>
                             Delay ms
                             <input
@@ -990,8 +1030,11 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                               min="0"
                               value={displayNumber(part.delay_ms, 0)}
                               onInput={(event) => updatePart(partIndex(), { delay_ms: Number(event.currentTarget.value) })}
+                              onChange={() => commitCueMetadata()}
+                              onKeyDown={commitOnEnter}
                               onBlur={(event) => {
                                 event.currentTarget.value = displayNumber(part.delay_ms, 0);
+                                commitCueMetadata();
                               }}
                             />
                           </label>
@@ -1005,12 +1048,15 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                               onInput={(event) => updatePart(partIndex(), {
                                 fade_ms: event.currentTarget.value === "" ? null : Number(event.currentTarget.value),
                               })}
+                              onChange={() => commitCueMetadata()}
+                              onKeyDown={commitOnEnter}
                               onBlur={(event) => {
                                 event.currentTarget.value = displayNumber(part.fade_ms, 0);
+                                commitCueMetadata();
                               }}
                             />
                           </label>
-                          <button class="danger" onClick={() => props.onUpdateCueMetadataDraft(cue, { parts: draft().parts.filter((_, index) => index !== partIndex()) })}>Remove Part</button>
+                          <button class="danger" onClick={() => commitCueMetadata({ parts: draft().parts.filter((_, index) => index !== partIndex()) })}>Remove Part</button>
                         </div>
                         <div class="cuePartTargets" aria-label={`Fixture assignments for Cue Part ${part.number}`}>
                           <For each={cue.targets}>
@@ -1055,8 +1101,13 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   </For>
                 </details>
                 <details class="cuePaletteEditor cueEditOnly">
-                  <summary>Reference Palettes ({cue.palette_targets.length})</summary>
-                  <p>Checked palettes resolve their latest values on GO. Explicit values stored in this Cue take priority.</p>
+                  <summary>
+                    <span>Reference Palettes</span>
+                    <small class="tabularNums">{cue.palette_targets.length}</small>
+                  </summary>
+                  <Show when={props.mode !== "scene-settings"}>
+                    <p>Checked palettes resolve their latest values on GO. Explicit values stored in this Cue take priority.</p>
+                  </Show>
                   <Show when={props.palettes.length > 0} fallback={<p class="empty">Capture a palette in the Programmer area first.</p>}>
                     <div class="cuePaletteTargets">
                       <For each={props.palettes}>
@@ -1082,11 +1133,13 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   applyHint="Save Recall stores this Effect Recall list. An empty list clears all saved Effect Recall targets."
                   onChange={(effect_targets) => props.onUpdateCueMetadataDraft(cue, { effect_targets })}
                 />
+                <Show when={props.mode !== "scene-settings"}>
                 <p class="cueLookUpdateHint cueEditOnly">
                   <span>Update Look recaptures the current Store Scope:</span>{" "}
                   <strong>{cueCaptureScopeLabel(props.cueCaptureScope)}</strong>.{" "}
                   <span>It does not save Recall edits.</span>
                 </p>
+                </Show>
                 <Show when={draft().effect_targets.length === 0}>
                   <p class="cueLookUpdateHint cueEditOnly">
                     No Effect Recall targets are selected. Save Recall will clear all saved Effect Recall targets.
@@ -1100,7 +1153,6 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   <button class="cueEditOnly" onClick={() => void props.onMoveCue(cue.id, 1)} disabled={cueIndex() === stableCues.length - 1}>
                     Down
                   </button>
-                  </Show>
                   <button
                     class="cueEditOnly cueSaveDetails"
                     title="Saves Cue details only. Effect Recall uses Save Recall."
@@ -1109,6 +1161,7 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   >
                     Save Details
                   </button>
+                  </Show>
                   <button
                     class="cueEditOnly cueSaveRecall"
                     onClick={() => void props.onSetCueEffectTargets(cue.id, draft().effect_targets)}

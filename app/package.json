@@ -84,6 +84,7 @@
     "check:effect-draft": "node scripts/check-effect-draft-helpers.mjs",
     "check:value-generator": "node scripts/check-value-effect-generator.mjs",
     "check:fx-visual": "node scripts/check-effect-visualization.mjs",
+    "check:movement-axis": "node scripts/check-movement-axis.mjs",
     "check:fx-palettes": "node scripts/check-fx-color-palettes.mjs",
     "check:fx-catalog": "node scripts/check-fx-catalog.mjs",
     "check:fx-parameters": "node scripts/check-fx-parameters.mjs",

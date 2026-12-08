@@ -12149,22 +12149,47 @@ pub enum MoveReferenceAxis {
     Tilt,
 }
 
+/// Words that make a Pan/Tilt-named control a movement modifier (speed, timing,
+/// mode or continuous rotation) rather than a position axis.
+const MOVE_MODIFIER_SUFFIXES: [&str; 5] = ["speed", "time", "mode", "rotate", "rotation"];
+
 /// The one movement-axis classifier shared by project validation, the engine
-/// and the desktop shell: ASCII alphanumeric normalization, Tilt taking
-/// precedence over Pan, and substring matching for profile-specific aliases.
-/// Movement modifiers such as `PanTiltSpeed`, `PanMode` or `TiltRotate` name a
-/// speed or mode, not a position axis, so they are never a Pan or Tilt control.
+/// and the desktop shell (mirrored by `app/src/movementAxis.ts`). Words are
+/// split at non-ASCII-alphanumeric characters and lower-to-upper CamelCase
+/// boundaries, then ASCII-lowercased. Pan/Tilt use substring matching over the
+/// joined words so profile aliases (`Head 2 Pan`, `Model A Pan`) stay axes;
+/// Tilt takes precedence over Pan. A control naming both axes (`PanTiltSpeed`)
+/// or containing a word that ends in a modifier (`PanMode`, `Pan Time`,
+/// `TiltRotate`) is never a position axis.
 pub fn move_reference_axis(attribute: &str) -> Option<MoveReferenceAxis> {
-    let normalized = attribute
-        .chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .flat_map(|character| character.to_lowercase())
-        .collect::<String>();
-    let tilt = normalized.contains("tilt");
-    let pan = normalized.contains("pan");
-    let modifier = ["speed", "time", "mode", "rotat"]
-        .iter()
-        .any(|word| normalized.contains(word));
+    let mut words: Vec<String> = Vec::new();
+    let mut previous_lowercase = false;
+    let mut current = String::new();
+    for character in attribute.chars() {
+        if !character.is_ascii_alphanumeric() {
+            if !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
+            previous_lowercase = false;
+            continue;
+        }
+        if previous_lowercase && character.is_ascii_uppercase() {
+            words.push(std::mem::take(&mut current));
+        }
+        previous_lowercase = character.is_ascii_lowercase();
+        current.push(character.to_ascii_lowercase());
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    let joined = words.concat();
+    let tilt = joined.contains("tilt");
+    let pan = joined.contains("pan");
+    let modifier = words.iter().any(|word| {
+        MOVE_MODIFIER_SUFFIXES
+            .iter()
+            .any(|suffix| word.ends_with(suffix))
+    });
     if (pan && tilt) || modifier {
         None
     } else if tilt {
@@ -13467,6 +13492,14 @@ mod tests {
             ("PanMode", None),
             ("TiltRotate", None),
             ("Pan Time", None),
+            ("PANMODE", None),
+            ("Pan/Tilt Speed", None),
+            ("Model A Pan", Some(Pan)),
+            ("Generic: Model A Pan", Some(Pan)),
+            ("Timer Pan", Some(Pan)),
+            ("Pan Fine", Some(Pan)),
+            ("PositionMSpeed", None),
+            ("Pan\u{130}ME", Some(Pan)),
             ("Dimmer", None),
         ] {
             assert_eq!(move_reference_axis(attribute), axis, "{attribute}");

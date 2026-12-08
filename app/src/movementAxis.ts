@@ -1,18 +1,45 @@
 /**
- * Renderer mirror of `protocol::move_reference_axis`: ASCII alphanumeric
- * normalization, Tilt taking precedence over Pan, substring aliases, and
- * movement modifiers (`PanTiltSpeed`, `PanMode`, `TiltRotate`) never counted
- * as a position axis.
+ * Renderer mirror of `protocol::move_reference_axis`. Words are split at
+ * non-ASCII-alphanumeric characters and lower-to-upper CamelCase boundaries,
+ * then ASCII-lowercased. Pan/Tilt use substring matching over the joined words
+ * so aliases (`Head 2 Pan`, `Model A Pan`) stay axes; Tilt takes precedence.
+ * A control naming both axes (`PanTiltSpeed`) or containing a word that ends in
+ * a modifier (`PanMode`, `Pan Time`, `TiltRotate`) is never a position axis.
  */
 export type MovementAxis = "pan" | "tilt";
 
-const MOVEMENT_MODIFIERS = ["speed", "time", "mode", "rotat"];
+const MOVE_MODIFIER_SUFFIXES = ["speed", "time", "mode", "rotate", "rotation"];
+
+const movementWords = (attribute: string) => {
+  const words: string[] = [];
+  let current = "";
+  let previousLowercase = false;
+  for (const character of attribute) {
+    if (!/^[A-Za-z0-9]$/.test(character)) {
+      if (current) words.push(current);
+      current = "";
+      previousLowercase = false;
+      continue;
+    }
+    const uppercase = character >= "A" && character <= "Z";
+    if (previousLowercase && uppercase) {
+      words.push(current);
+      current = "";
+    }
+    previousLowercase = character >= "a" && character <= "z";
+    current += uppercase ? character.toLowerCase() : character;
+  }
+  if (current) words.push(current);
+  return words;
+};
 
 export const movementAxis = (attribute: string): MovementAxis | null => {
-  const normalized = attribute.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const tilt = normalized.includes("tilt");
-  const pan = normalized.includes("pan");
-  if ((pan && tilt) || MOVEMENT_MODIFIERS.some((word) => normalized.includes(word))) return null;
+  const words = movementWords(attribute);
+  const joined = words.join("");
+  const tilt = joined.includes("tilt");
+  const pan = joined.includes("pan");
+  const modifier = words.some((word) => MOVE_MODIFIER_SUFFIXES.some((suffix) => word.endsWith(suffix)));
+  if ((pan && tilt) || modifier) return null;
   if (tilt) return "tilt";
   if (pan) return "pan";
   return null;

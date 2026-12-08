@@ -2394,18 +2394,18 @@ h3 {
 .controlBothGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
   min-height: 0;
   overflow: auto;
-  padding: 12px;
+  padding: 8px 12px;
 }
 
 .controlBothDomainCard {
   display: grid;
   align-content: start;
-  gap: 12px;
+  gap: 6px;
   min-width: 0;
-  padding: 12px;
+  padding: 8px 12px;
   border: 1px solid var(--theme-line-strong);
   border-radius: 8px;
   background: rgba(15, 22, 29, 0.72);
@@ -32391,10 +32391,11 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 }
 
 .attributeDeskSurface > .channelFunctionPanel > summary {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 6px 10px;
   height: auto;
   min-height: 44px;
   overflow: hidden;
@@ -32464,15 +32465,15 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
 .channelFunctionSummaryChip {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  flex: 0 1 auto;
+  grid-template-columns: auto auto auto;
+  flex: 0 0 auto;
   align-items: center;
   gap: 6px;
-  min-width: 112px;
+  min-width: max-content;
   overflow: hidden;
   border: 1px solid var(--theme-line);
   background: var(--theme-raised);
-  padding: 2px 5px;
+  padding: 2px 6px;
 }
 
 .channelFunctionSummaryChip strong,
@@ -33627,7 +33628,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   overflow: hidden;
   color: var(--theme-muted);
   font-size: var(--fs-text);
-  line-height: 1;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
   padding-left: 2px;
@@ -41044,4 +41045,48 @@ strong, b { font-weight: var(--fw-text); }
 .app .layoutSetup .mappingSelectionsColumn .mappingSelectionAssign {
   padding: 4px 6px;
   background: transparent;
+}
+
+/* Calm Color/Gobo Wheel Slots and Attribute Desk inputs onto the dark console palette */
+.app .colorWheelSlotGrid button,
+.app .goboWheelSlotGrid button {
+  background: var(--theme-panel);
+  border-color: var(--ui-border);
+  color: var(--theme-text);
+}
+
+.app .colorWheelSlotGrid button:hover,
+.app .goboWheelSlotGrid button:hover {
+  background: var(--theme-raised);
+  border-color: var(--theme-line-strong);
+}
+
+.app .colorWheelSlotGrid button.active,
+.app .goboWheelSlotGrid button.active {
+  background: var(--ui-surface-control);
+  color: var(--theme-text);
+  border-color: var(--ui-selection-line);
+  box-shadow: inset 2px 0 0 var(--ui-selection-line);
+}
+
+.app .colorWheelSlotGrid button.active small,
+.app .goboWheelSlotGrid button.active small {
+  color: var(--theme-muted);
+}
+
+.app .attributeDeskSurface :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  select
+) {
+  background: var(--ui-surface-control);
+  border-color: var(--ui-border);
+  color: var(--theme-text);
+}
+
+.app .attributeDeskSurface :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  select
+):focus-visible {
+  border-color: var(--ui-selection-line);
+  outline: none;
 }

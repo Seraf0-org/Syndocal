@@ -1,5 +1,5 @@
 import type { DmxOutputConfig, SerialPortSummary, UsbDmxUniversesStatus, SerialDmxMachineBindingIdentity } from "./types";
-import { isNoNetworkDmxSentinel, validateUniverseTablePlan, type DmxUniverseTablePlan } from "./dmxUniverseTable";
+import { networkTableRows, validateUniverseTablePlan, type DmxUniverseTablePlan } from "./dmxUniverseTable";
 import { networkDmxRoutePayload } from "./networkDmxRoutes";
 export interface DmxUniverseApplyContext {
   network: DmxOutputConfig[];
@@ -82,7 +82,7 @@ export async function applyDmxUniverseTable(plan: DmxUniverseTablePlan, context:
       if (start.some(row => row.universe === universe) && !rebind.some(row => row.universe === universe) && binding?.state !== "selected_and_present")
         throw new Error(`Reconnect or select the USB-DMX device for universe ${universe}.`);
     }
-    const appliedNetwork = context.network.filter(row => !isNoNetworkDmxSentinel(row));
+    const appliedNetwork = networkTableRows(context.network);
     const networkChanged = JSON.stringify(networkDmxRoutePayload(appliedNetwork)) !== JSON.stringify(networkDmxRoutePayload(desired.network));
     if (!stop.length && !rebind.length && !removed.length && !start.length && !networkChanged)
       return;

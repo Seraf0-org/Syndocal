@@ -5,9 +5,15 @@ import {resolve} from 'node:path';
 import ts from 'typescript';
 const require=createRequire(import.meta.url),cache=new Map();
 function load(file){const path=resolve(import.meta.dirname,'../src',file+'.ts');if(cache.has(path))return cache.get(path);const module={exports:{}};cache.set(path,module.exports);const js=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;new Function('require','module','exports',js)((name)=>name.startsWith('./')?load(name.slice(2)):require(name),module,module.exports);return module.exports;}
-const {isNoNetworkDmxSentinel,usbTableRows,universeTableSignature,validateUniverseTablePlan}=load('dmxUniverseTable');
+const {isNoNetworkDmxSentinel,isDisabledLegacySerialDmxRow,networkTableRows,usbTableRows,universeTableSignature,validateUniverseTablePlan}=load('dmxUniverseTable');
 const row={enabled:false,protocol:'ArtNet',target_ip:'0.0.0.0',port:0,universe:0,serial_port:'',serial_baud_rate:57600};
 assert(isNoNetworkDmxSentinel(row));for(const patch of [{target_ip:'127.0.0.1'},{serial_baud_rate:9600},{enabled:true},{port:6454},{universe:1}])assert(!isNoNetworkDmxSentinel({...row,...patch}));
+const serialRow={enabled:false,protocol:'EnttecUsbPro',target_ip:'127.0.0.1',port:6454,universe:0,serial_port:'',serial_baud_rate:57600};
+for(const protocol of ['EnttecUsbPro','DmxKingUltraDmx','EnttecOpenDmx'])assert(isDisabledLegacySerialDmxRow({...serialRow,protocol}));
+assert(!isDisabledLegacySerialDmxRow({...serialRow,enabled:true}));assert(!isDisabledLegacySerialDmxRow({...serialRow,protocol:'ArtNet'}));
+assert.deepEqual(networkTableRows([serialRow]),[]);assert.deepEqual(networkTableRows([row]),[]);
+assert.throws(()=>validateUniverseTablePlan({network:[{...serialRow,enabled:true}],usb:[]},null,false,false),/invalid/);
+assert.equal(universeTableSignature([serialRow],null),universeTableSignature([],null));
 const legacy={...row,target_ip:'127.0.0.1',port:6454};validateUniverseTablePlan({network:[legacy],usb:[]},null,false,false);
 validateUniverseTablePlan({network:[],usb:[]},null,true,false);
 validateUniverseTablePlan({network:Array.from({length:256},(_,i)=>({...legacy,universe:i})),usb:[]},null,false,false);
@@ -24,4 +30,4 @@ assert.throws(()=>validateUniverseTablePlan({network:[],usb:[{universe:0,enabled
 assert.throws(()=>validateUniverseTablePlan({network:[],usb:[{universe:0,enabled:true,port},{universe:1,enabled:true,port}]},{bindings:[],cables:[],persistenceError:null},false,true),/own device/);
 assert.throws(()=>validateUniverseTablePlan({network:[],usb:[{universe:2,enabled:true}]},{bindings:[],cables:[],persistenceError:null},false,true),/Select a device/);
 assert.equal(universeTableSignature([],status),universeTableSignature([],{...status,cables:[{...cable,detail:'new detail',liveFrameQueued:true,routeStatusRevision:'40'}]}));
-console.log('DMX table plan: exact sentinel, explicit legacy U0, empty/256 network routes, active fault truth, blackout/stale/device identity fences passed.');
+console.log('DMX table plan: exact sentinel, disabled legacy serial rows outside the network table, explicit legacy U0, empty/256 network routes, active fault truth, blackout/stale/device identity fences passed.');

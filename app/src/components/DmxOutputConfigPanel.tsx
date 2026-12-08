@@ -1,7 +1,7 @@
 import "./DmxUniverseTable.css";
 import { For, Index, Show, createEffect, createSignal, untrack, onMount, onCleanup } from "solid-js";
 import type { DmxOutputConfig, DmxOutputRouteTelemetry, SerialPortSummary, UsbDmxUniversesStatus } from "../types";
-import { isNoNetworkDmxSentinel, usbTableRows, universeTableSignature, validateUniverseTablePlan, type DmxUniverseTablePlan } from "../dmxUniverseTable";
+import { networkTableRows, usbTableRows, universeTableSignature, validateUniverseTablePlan, type DmxUniverseTablePlan } from "../dmxUniverseTable";
 import { hasExactMachineLocalOpenDmxIdentity, sameUsbDmxCable } from "../usbDmxIdentity";
 import { serialDmxDeviceInstance } from "../serialDmxDeviceInstance";
 import { networkDmxRouteState, sameNetworkDmxRoute } from "../dmxUniverseState";
@@ -28,7 +28,7 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
   const [transport, setTransport] = createSignal("ArtNet"), [selected, setSelected] = createSignal(""), [page, setPage] = createSignal(0);
   let epoch: number | undefined, observed = "";
   const reload = () => {
-    setNetwork(props.routes.filter(row => !isNoNetworkDmxSentinel(row)).map(row => ({ ...row })));
+    setNetwork(networkTableRows(props.routes).map(row => ({ ...row })));
     setUsb(usbTableRows(props.usbDmxUniverses));
     setDirty(false);
     setConflict(false);
@@ -272,7 +272,7 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
           data-network-dmx-routes>
           <Index
             each={network()}>{(row, index) => {
-              const applied = () => props.routes.filter(value => !isNoNetworkDmxSentinel(value))[index];
+              const applied = () => networkTableRows(props.routes)[index];
               const state = () => applied() ? networkDmxRouteState(applied()!, props.routeTelemetry.find(value => value.index === index)) : { label: "Not applied", tone: "idle" };
               return (
               <Show

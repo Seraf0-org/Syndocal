@@ -12,6 +12,17 @@ export interface DmxUniverseTablePlan {
 export const isNoNetworkDmxSentinel = (row: DmxOutputConfig) => !row.enabled && row.protocol === "ArtNet"
   && row.target_ip === "0.0.0.0" && row.port === 0 && row.universe === 0
   && row.serial_port === "" && row.serial_baud_rate === 57600;
+/**
+ * A disabled pre-table project row for a USB serial interface. It outputs
+ * nothing and is not a network route (USB devices are machine-local bindings),
+ * so the network table neither shows nor validates it. Enabled serial rows stay
+ * visible and fail validation instead of being silently dropped.
+ */
+export const isDisabledLegacySerialDmxRow = (row: DmxOutputConfig) => !row.enabled
+  && (row.protocol === "EnttecUsbPro" || row.protocol === "DmxKingUltraDmx" || row.protocol === "EnttecOpenDmx");
+/** Project routes the network table owns: excludes the no-network sentinel and disabled legacy serial rows. */
+export const networkTableRows = (routes: DmxOutputConfig[]) =>
+  routes.filter(row => !isNoNetworkDmxSentinel(row) && !isDisabledLegacySerialDmxRow(row));
 export function usbTableRows(status: UsbDmxUniversesStatus | null): DmxUniverseTablePlan["usb"] {
   const universes = new Set(status?.bindings.map(row => row.universe) ?? []);
   for (const cable of status?.cables ?? [])
@@ -21,7 +32,7 @@ export function usbTableRows(status: UsbDmxUniversesStatus | null): DmxUniverseT
 }
 /** Revisions, details and frame queue counters are telemetry, not draft configuration. */
 export function universeTableSignature(network: DmxOutputConfig[], status: UsbDmxUniversesStatus | null) {
-  return JSON.stringify({ network: network.filter(row => !isNoNetworkDmxSentinel(row)), usb: usbTableRows(status), bindings: status?.bindings.map(({ universe, identity, state }) => ({ universe, identity, state })), known: status !== null, persistenceError: status?.persistenceError });
+  return JSON.stringify({ network: networkTableRows(network), usb: usbTableRows(status), bindings: status?.bindings.map(({ universe, identity, state }) => ({ universe, identity, state })), known: status !== null, persistenceError: status?.persistenceError });
 }
 export function validateUniverseTablePlan(plan: DmxUniverseTablePlan, status: UsbDmxUniversesStatus | null, stale: boolean, blackout: boolean) {
   networkDmxRoutePayload(plan.network);

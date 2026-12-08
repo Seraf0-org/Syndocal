@@ -22852,6 +22852,14 @@ impl EngineRuntime {
         self.timeline_id = snapshot.timeline.id;
         self.timeline_label = snapshot.timeline.label.clone();
         self.timeline_bank = snapshot.timeline_bank.clone();
+        // Store bank entries in the order they will be published once selected,
+        // so a later bank commit does not re-sort an entry behind the saved image.
+        for timeline in &mut self.timeline_bank {
+            let mut canonical = timeline.clone();
+            if canonicalize_timeline_authored_order(&mut canonical).is_ok() {
+                *timeline = canonical;
+            }
+        }
         self.timeline_layers = snapshot.timeline.layers.clone();
         self.timeline_events = snapshot
             .timeline
@@ -39648,7 +39656,7 @@ impl EngineRuntime {
         &self,
         mut timeline: TimelineSnapshot,
     ) -> Result<(TimelineSnapshot, Vec<RuntimeTimelineEvent>), String> {
-        normalize_and_validate_timeline_layers(&mut timeline.layers, &timeline.events)?;
+        canonicalize_timeline_authored_order(&mut timeline)?;
         normalize_and_validate_timeline_audio_clips(&timeline.layers, &mut timeline.audio_clips)?;
         protocol::clear_timeline_transport_runtime(&mut timeline);
         validate_timeline_authoring(&timeline, &self.media_assets)?;
@@ -56959,6 +56967,26 @@ fn resolve_timeline_event_layer(
     any_solo: bool,
 ) -> Result<ResolvedTimelineLayer, String> {
     resolve_timeline_layer(layers, event.layer_id, &event.track, any_solo)
+}
+
+/// Put an authored Timeline image into the canonical order the engine
+/// publishes: layer orders renumbered by display section and events sorted by
+/// `(time_ms, resolved layer order, id)`. A bank entry that is installed as
+/// the active Timeline is exported from its sorted runtime events, so an
+/// authored candidate must already use this order or its durable image would
+/// differ from the engine image it publishes.
+pub fn canonicalize_timeline_authored_order(timeline: &mut TimelineSnapshot) -> Result<(), String> {
+    normalize_and_validate_timeline_layers(&mut timeline.layers, &timeline.events)?;
+    let any_solo = timeline.layers.iter().any(|layer| layer.solo);
+    let mut keyed = Vec::with_capacity(timeline.events.len());
+    for event in timeline.events.drain(..) {
+        let order =
+            resolve_timeline_layer(&timeline.layers, event.layer_id, &event.track, any_solo)?.order;
+        keyed.push((order, event));
+    }
+    keyed.sort_by_key(|(order, event)| (event.time_ms, *order, event.id));
+    timeline.events = keyed.into_iter().map(|(_, event)| event).collect();
+    Ok(())
 }
 
 fn normalize_and_validate_timeline_layers(
@@ -138367,6 +138395,67 @@ mod tests {
         );
         assert_eq!(engine.cue_lists, authoritative_lists);
         assert_eq!(engine.active_cue_id, Some(1));
+    }
+
+    #[test]
+    fn selecting_unsorted_bank_timeline_persists_canonical_authored_order() {
+        fn event(id: TimelineEventId, cue_id: CueId, time_ms: u64) -> TimelineCueEventSummary {
+            TimelineCueEventSummary {
+                id,
+                cue_id,
+                time_ms,
+                track: TimelineTrackKind::Lighting,
+                ..TimelineCueEventSummary::default()
+            }
+        }
+        fn event_ids(timeline: &TimelineSnapshot) -> Vec<TimelineEventId> {
+            timeline.events.iter().map(|event| event.id).collect()
+        }
+        let mut snapshot = child_graph_snapshot(vec![
+            child_graph_plain_cue(1, 1),
+            child_graph_plain_cue(2, 2),
+        ]);
+        let mut unsorted = snapshot.timeline.clone();
+        unsorted.id = TimelineId(710);
+        unsorted.label = "Authored out of order".to_string();
+        unsorted.events = vec![event(403, 1, 900), event(402, 2, 100), event(401, 1, 100)];
+        snapshot.timeline_bank = vec![snapshot.timeline.clone(), unsorted.clone()];
+
+        let mut engine = child_graph_test_engine();
+        engine.load_project_snapshot_checked(snapshot).unwrap();
+        let loaded = engine.build_persistence_snapshot();
+        let inactive = loaded
+            .timeline_bank
+            .iter()
+            .find(|timeline| timeline.id == TimelineId(710))
+            .unwrap();
+        assert_eq!(event_ids(inactive), vec![401, 402, 403]);
+
+        // The application commits a canonicalized candidate before publishing
+        // the raw bank. Selecting the out-of-order entry must persist exactly
+        // that candidate, otherwise the committed checkpoint diverges from the
+        // engine image and the UI blocks Timeline transport.
+        let mut raw_bank = loaded.timeline_bank.clone();
+        *raw_bank
+            .iter_mut()
+            .find(|timeline| timeline.id == TimelineId(710))
+            .unwrap() = unsorted;
+        let mut candidate = raw_bank.clone();
+        for timeline in &mut candidate {
+            canonicalize_timeline_authored_order(timeline).unwrap();
+        }
+        engine
+            .apply_timeline_bank_state(raw_bank, TimelineId(710), false)
+            .unwrap();
+        let persisted = engine.build_persistence_snapshot();
+        assert_eq!(persisted.timeline.id, TimelineId(710));
+        assert_eq!(event_ids(&persisted.timeline), vec![401, 402, 403]);
+        assert_eq!(persisted.timeline_bank.len(), candidate.len());
+        for (persisted, candidate) in persisted.timeline_bank.iter().zip(&candidate) {
+            assert_eq!(persisted.id, candidate.id);
+            assert_eq!(persisted.events, candidate.events);
+            assert_eq!(persisted.layers, candidate.layers);
+        }
     }
 
     #[test]

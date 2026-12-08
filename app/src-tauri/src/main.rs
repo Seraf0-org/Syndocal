@@ -12277,8 +12277,17 @@ fn commit_authoritative_timeline_advanced(
             let (timeline_bank, active_timeline_id, play, selected_items) =
                 timeline_bank_candidate_for_request(state, &before_snapshot, request)?;
             let mut candidate = before_snapshot.clone();
-            candidate.timeline_bank = timeline_bank.clone();
-            candidate.timeline = timeline_bank
+            candidate.timeline_bank = timeline_bank;
+            // The engine installs the active entry from its sorted runtime
+            // events, so the durable image must use that same canonical order.
+            // Otherwise selecting a Timeline authored in another order commits
+            // a checkpoint that the engine image immediately contradicts, and
+            // the UI blocks transport waiting for a revision that never comes.
+            for timeline in &mut candidate.timeline_bank {
+                engine::canonicalize_timeline_authored_order(timeline)?;
+            }
+            candidate.timeline = candidate
+                .timeline_bank
                 .iter()
                 .find(|timeline| timeline.id == active_timeline_id)
                 .cloned()

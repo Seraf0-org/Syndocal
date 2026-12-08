@@ -64413,26 +64413,63 @@ fn runtime_segment_color_component(attribute: &str) -> Option<&'static str> {
             .strip_prefix(alias)
             .is_some_and(|suffix| suffix.chars().all(|character| character.is_ascii_digit()))
     };
-    [
-        ("red", ["colorred", "colourred", "colorrgbred", "red"]),
+    // GDTF additive names (`ColorAdd_R`, `ColorAdd_R2`, ...) are the same
+    // emitters as the Daslight names; without them a multi-cell bar collapses
+    // to its first cell and pixel effects cannot address cells 2..n.
+    const COMPONENT_ALIASES: [(&str, &[&str]); 7] = [
+        (
+            "red",
+            &["colorred", "colourred", "colorrgbred", "red", "coloraddr", "colouraddr"],
+        ),
         (
             "green",
-            ["colorgreen", "colourgreen", "colorrgbgreen", "green"],
+            &[
+                "colorgreen",
+                "colourgreen",
+                "colorrgbgreen",
+                "green",
+                "coloraddg",
+                "colouraddg",
+            ],
         ),
-        ("blue", ["colorblue", "colourblue", "colorrgbblue", "blue"]),
+        (
+            "blue",
+            &["colorblue", "colourblue", "colorrgbblue", "blue", "coloraddb", "colouraddb"],
+        ),
         (
             "white",
-            ["colorwhite", "colourwhite", "colorrgbwhite", "white"],
+            &[
+                "colorwhite",
+                "colourwhite",
+                "colorrgbwhite",
+                "white",
+                "coloraddw",
+                "colouraddw",
+            ],
         ),
         (
             "amber",
-            ["coloramber", "colouramber", "colorrgbamber", "amber"],
+            &[
+                "coloramber",
+                "colouramber",
+                "colorrgbamber",
+                "amber",
+                "coloradda",
+                "colouradda",
+            ],
         ),
-        ("uv", ["coloruv", "colouruv", "colorrgbuv", "uv"]),
-        ("lime", ["colorlime", "colourlime", "colorrgblime", "lime"]),
-    ]
-    .into_iter()
-    .find_map(|(component, aliases)| aliases.into_iter().any(matches_alias).then_some(component))
+        (
+            "uv",
+            &["coloruv", "colouruv", "colorrgbuv", "uv", "coloradduv", "colouradduv"],
+        ),
+        (
+            "lime",
+            &["colorlime", "colourlime", "colorrgblime", "lime", "coloraddl", "colouraddl"],
+        ),
+    ];
+    COMPONENT_ALIASES
+        .into_iter()
+        .find_map(|(component, aliases)| aliases.iter().any(|alias| matches_alias(alias)).then_some(component))
 }
 
 fn runtime_color_targets(
@@ -111363,6 +111400,41 @@ mod tests {
             bindings[1].outputs.get("ColorAmber 2"),
             Some(RuntimeColorOutput::Zero)
         ));
+    }
+
+    #[test]
+    fn color_spatial_beam_bindings_split_gdtf_color_add_cells() {
+        let mut controls = Vec::new();
+        for cell in 0..8_u16 {
+            let suffix = if cell == 0 { String::new() } else { (cell + 1).to_string() };
+            for (offset, component) in ["R", "G", "B", "A"].into_iter().enumerate() {
+                controls.push(test_color_control(
+                    &format!("ColorAdd_{component}{suffix}"),
+                    cell * 4 + offset as u16 + 1,
+                ));
+            }
+        }
+        controls.push(test_color_control("Shutter1", 33));
+        controls.push(test_color_control("Dimmer", 34));
+        let bindings = compile_runtime_color_segment_bindings(&controls);
+        assert_eq!(bindings.len(), 8);
+        assert_eq!(
+            bindings[7].outputs.keys().cloned().collect::<HashSet<_>>(),
+            HashSet::from([
+                "ColorAdd_R8".to_string(),
+                "ColorAdd_G8".to_string(),
+                "ColorAdd_B8".to_string(),
+                "ColorAdd_A8".to_string(),
+            ])
+        );
+        assert!(matches!(
+            bindings[7].outputs.get("ColorAdd_A8"),
+            Some(RuntimeColorOutput::Zero)
+        ));
+        // Mixed-colour names stay out of the primary components.
+        assert_eq!(runtime_segment_color_component("ColorAdd_RY"), None);
+        assert_eq!(runtime_segment_color_component("ColorAdd_WW"), None);
+        assert_eq!(runtime_segment_color_component("ColorAdd_UV3"), Some("uv"));
     }
 
     #[test]

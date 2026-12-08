@@ -33,6 +33,34 @@ pub(super) fn trim(state: &mut PersistedOutputLeaseReceiptState) -> Result<(), o
     Ok(())
 }
 
+/// Renderer principals are minted per page load (`renderer:<random UUID>`) and
+/// the webview never outlives the backend process, so after a restart no
+/// renderer can retry under a previous process's principal. An origin kept only
+/// by its retired physical replay guard is therefore unreachable once loaded by
+/// a new process. Dropping it at load keeps per-launch origins from filling the
+/// bounded origin table, which otherwise rejects every later output-control
+/// request with `RequestCapacity` (surfaced as `internal`). Origins with a
+/// receipt, a Pending barrier, an active replay guard or a retained public
+/// terminal, and every non-renderer principal, are kept.
+pub(super) fn drop_unreachable_retired_renderer_origins(state: &mut PersistedOutputLeaseReceiptState) -> usize {
+    let before = state.origins.len();
+    let PersistedOutputLeaseReceiptState {
+        origins, receipts, pending, managed_exact_both_output_control_terminals: terminals,
+        managed_exact_both_output_control_pending_terminals: pending_terminals, ..
+    } = state;
+    origins.retain(|origin| {
+        let unreachable = origin.retired_physical_replay_guard
+            && !origin.replay_guard
+            && origin.principal.starts_with("renderer:")
+            && !receipts.iter().any(|receipt| receipt.key.principal == origin.principal && receipt.key.domain == origin.domain)
+            && !pending.iter().any(|row| row.key.principal == origin.principal && row.key.domain == origin.domain)
+            && !terminals.iter().any(|terminal| terminal.principal == origin.principal)
+            && !pending_terminals.iter().any(|terminal| terminal.principal == origin.principal);
+        !unreachable
+    });
+    before - origins.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,6 +108,37 @@ mod tests {
         let mut future = state.clone(); future.version = 4; assert!(migrate_output_lease_receipt_state_to_current(&mut future).is_err());
         let mut invalid = state; invalid.version = 2; invalid.origins[0].retired_physical_replay_guard = true;
         assert!(migrate_output_lease_receipt_state_to_current(&mut invalid).is_err());
+    }
+    #[test]
+    fn restart_drops_only_unreachable_retired_renderer_origins_and_reopens_capacity() {
+        let mut state = fixture();
+        let retired = |principal: String, high_water_request_id: u64| PersistedOutputLeaseReceiptOrigin {
+            principal, domain: OUTPUT_LEASE_OUTPUT_CONTROL_DOMAIN.to_string(), high_water_request_id,
+            replay_guard: false, retired_physical_replay_guard: true,
+        };
+        let receipt_owner = state.origins[0].principal.clone();
+        while state.origins.len() < MAX_DURABLE_OUTPUT_LEASE_ORIGINS - 1 {
+            let id = state.origins.len() as u64;
+            state.origins.push(retired(format!("renderer:dead-{id}"), id));
+        }
+        // A non-renderer principal keeps its guard: it may outlive the process.
+        state.origins.push(retired("agent:persistent".to_string(), 1));
+        assert_eq!(state.origins.len(), MAX_DURABLE_OUTPUT_LEASE_ORIGINS);
+        validate_output_lease_receipt_state(&state).unwrap();
+
+        let lease_id = state.receipts[0].lease_id.unwrap();
+        let fresh = || OutputLeaseRequest::from_action("renderer:new-launch".to_string(), OUTPUT_LEASE_OUTPUT_CONTROL_DOMAIN.to_string(),
+            1, OutputLeaseRequestAction::ObserveExpiry { lease_id }).unwrap();
+        let mut full = OutputLeaseDurableReceiptJournal::in_memory(); full.state = state.clone();
+        assert_eq!(full.prepare(&fresh()), Err(output_lease::OutputLeaseError::RequestCapacity));
+
+        let dropped = drop_unreachable_retired_renderer_origins(&mut state);
+        assert_eq!(dropped, MAX_DURABLE_OUTPUT_LEASE_ORIGINS - 2);
+        validate_output_lease_receipt_state(&state).unwrap();
+        let kept = state.origins.iter().map(|origin| origin.principal.as_str()).collect::<Vec<_>>();
+        assert_eq!(kept, [receipt_owner.as_str(), "agent:persistent"]);
+        let mut reopened = OutputLeaseDurableReceiptJournal::in_memory(); reopened.state = state;
+        assert_eq!(reopened.prepare(&fresh()), Ok(OutputLeaseDurablePrepareResult::Fresh));
     }
     #[test]
     fn one_shot_probe_receipts_survive_ordinary_receipt_pressure() {

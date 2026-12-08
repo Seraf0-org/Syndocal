@@ -9,6 +9,7 @@ import {
 } from "./effectVisualization";
 import { chaserDefaultLevel, chaserDefaultSeed, chaserStepsFromTargets } from "./chaserDraft";
 import { defaultMovePathPoints } from "./moveEffect";
+import { hasSinglePanTiltPair, movementAxis } from "./movementAxis";
 import type {
   CueSummary,
   EffectParamsSnapshot,
@@ -56,15 +57,7 @@ export const sceneFxTargetFixtures = (
   return fixtures.filter((fixture) => fixtureIds.has(fixture.id));
 };
 
-const pairedPanTilt = (fixture: PatchedFixtureSummary) => {
-  const axes = fixture.controls.reduce((counts, control) => {
-    const attribute = normalizedAttribute(control.attribute);
-    if (attribute.includes("tilt")) counts.tilt += 1;
-    else if (attribute.includes("pan")) counts.pan += 1;
-    return counts;
-  }, { pan: 0, tilt: 0 });
-  return axes.pan === 1 && axes.tilt === 1;
-};
+const pairedPanTilt = (fixture: PatchedFixtureSummary) => hasSinglePanTiltPair(fixture.controls);
 
 export const sceneMoveFxAvailable = (
   cue: CueSummary,
@@ -412,9 +405,9 @@ export const previewSceneFxFixtures = (
         : sourcePoint;
       const values: Record<string, number> = {};
       for (const control of fixture.controls) {
-        const attribute = normalizedAttribute(control.attribute);
-        if (attribute.includes("tilt")) values[control.attribute] = (1 - point.y / 100) * 65_535;
-        else if (attribute.includes("pan")) values[control.attribute] = (point.x / 100) * 65_535;
+        const axis = movementAxis(control.attribute);
+        if (axis === "tilt") values[control.attribute] = (1 - point.y / 100) * 65_535;
+        else if (axis === "pan") values[control.attribute] = (point.x / 100) * 65_535;
       }
       return setFixtureAttributes(fixture, values);
     });

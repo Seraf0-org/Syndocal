@@ -1070,6 +1070,7 @@ import { AppWorkspaceView } from "./components/AppWorkspaceView";
 import { PersistentWorkspaceView } from "./components/PersistentWorkspaceView";
 import { SetupIoWorkspaceView } from "./components/SetupIoWorkspaceView";
 import { loadPanel } from "./components/LazyPanelBoundary";
+import { hasSinglePanTiltPair } from "./movementAxis";
 const CustomProfileEditorPanel = lazy(() => loadPanel(() => import("./components/CustomProfileEditorPanel")).then((module) => ({ default: module.CustomProfileEditorPanel })));
 
 
@@ -8004,15 +8005,8 @@ function createAppView() {
     const current = canonicalChaserAttribute(effectAttribute());
     return attributes.find((attribute) => canonicalChaserAttribute(attribute) === current) ?? attributes[0] ?? "";
   });
-  const moveCompatibleTargetFixtures = createMemo(() => effectTargetFixtures().filter((fixture) => {
-    const axes = fixture.controls.reduce((counts, control) => {
-      const normalized = control.attribute.toLowerCase().replace(/[^a-z0-9]/g, "");
-      if (normalized.includes("tilt")) counts.tilt += 1;
-      else if (normalized.includes("pan")) counts.pan += 1;
-      return counts;
-    }, { pan: 0, tilt: 0 });
-    return axes.pan === 1 && axes.tilt === 1;
-  }));
+  const moveCompatibleTargetFixtures = createMemo(() =>
+    effectTargetFixtures().filter((fixture) => hasSinglePanTiltPair(fixture.controls)));
   const chaserCurrentTargetSteps = createMemo(() =>
     chaserStepsFromTargets(
       effectTargetMode() === "video" ? [] : effectTargetFixtures().map((fixture) => fixture.id),

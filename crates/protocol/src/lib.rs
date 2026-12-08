@@ -12143,24 +12143,33 @@ fn validate_fixture_attribute_reference(
     Ok(())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum MoveReferenceAxis {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveReferenceAxis {
     Pan,
     Tilt,
 }
 
-/// Keep static project validation byte-for-byte aligned with the engine's
-/// movement-axis classifier: ASCII alphanumeric normalization, Tilt taking
+/// The one movement-axis classifier shared by project validation, the engine
+/// and the desktop shell: ASCII alphanumeric normalization, Tilt taking
 /// precedence over Pan, and substring matching for profile-specific aliases.
-fn move_reference_axis(attribute: &str) -> Option<MoveReferenceAxis> {
+/// Movement modifiers such as `PanTiltSpeed`, `PanMode` or `TiltRotate` name a
+/// speed or mode, not a position axis, so they are never a Pan or Tilt control.
+pub fn move_reference_axis(attribute: &str) -> Option<MoveReferenceAxis> {
     let normalized = attribute
         .chars()
         .filter(|character| character.is_ascii_alphanumeric())
         .flat_map(|character| character.to_lowercase())
         .collect::<String>();
-    if normalized.contains("tilt") {
+    let tilt = normalized.contains("tilt");
+    let pan = normalized.contains("pan");
+    let modifier = ["speed", "time", "mode", "rotat"]
+        .iter()
+        .any(|word| normalized.contains(word));
+    if (pan && tilt) || modifier {
+        None
+    } else if tilt {
         Some(MoveReferenceAxis::Tilt)
-    } else if normalized.contains("pan") {
+    } else if pan {
         Some(MoveReferenceAxis::Pan)
     } else {
         None
@@ -13445,6 +13454,25 @@ fn default_cue_lists() -> Vec<CueListSummary> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn movement_modifiers_are_not_pan_or_tilt_axes() {
+        use super::{move_reference_axis, MoveReferenceAxis::{Pan, Tilt}};
+        for (attribute, axis) in [
+            ("Pan", Some(Pan)),
+            ("Tilt", Some(Tilt)),
+            ("Head 2 Pan", Some(Pan)),
+            ("Generic: Tilt Fine", Some(Tilt)),
+            ("PanTiltSpeed", None),
+            ("Generic: PanTiltSpeed", None),
+            ("PanMode", None),
+            ("TiltRotate", None),
+            ("Pan Time", None),
+            ("Dimmer", None),
+        ] {
+            assert_eq!(move_reference_axis(attribute), axis, "{attribute}");
+        }
+    }
+
     use super::{
         canonical_video_output_mapping_field, set_video_output_mapping_field_value,
         validate_timeline_tempo_meter_map, video_output_mapping_field_value, AudioSpectrumBand,

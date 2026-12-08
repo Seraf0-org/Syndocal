@@ -1121,6 +1121,7 @@ impl OutputLeaseDurableReceiptJournal {
             .receipts
             .iter()
             .any(|receipt| receipt.key.domain == OUTPUT_LEASE_DSF2026_PROBE_DOMAIN);
+        output_lease_receipt_retention::drop_unreachable_retired_renderer_origins(&mut state);
         self.path = Some(path);
         self.state = state;
         Ok(())
@@ -70904,9 +70905,11 @@ fn fixture_supports_move_effect(fixture: &PatchedFixtureSummary) -> bool {
     let mut has_pan = false;
     let mut has_tilt = false;
     for control in &fixture.controls {
-        let normalized = normalize_custom_attribute_name(&control.attribute);
-        has_pan |= normalized.contains("pan") && !normalized.contains("tilt");
-        has_tilt |= normalized.contains("tilt");
+        match protocol::move_reference_axis(&control.attribute) {
+            Some(protocol::MoveReferenceAxis::Pan) => has_pan = true,
+            Some(protocol::MoveReferenceAxis::Tilt) => has_tilt = true,
+            None => {}
+        }
     }
     has_pan && has_tilt
 }

@@ -70128,13 +70128,9 @@ fn is_dimmer_attribute(attribute: &str) -> bool {
 }
 
 fn movement_axis(attribute: &str) -> Option<MovementAxis> {
-    let normalized = normalized_attribute_name(attribute);
-    if normalized.contains("tilt") {
-        Some(MovementAxis::Tilt)
-    } else if normalized.contains("pan") {
-        Some(MovementAxis::Pan)
-    } else {
-        None
+    match protocol::move_reference_axis(attribute)? {
+        protocol::MoveReferenceAxis::Pan => Some(MovementAxis::Pan),
+        protocol::MoveReferenceAxis::Tilt => Some(MovementAxis::Tilt),
     }
 }
 

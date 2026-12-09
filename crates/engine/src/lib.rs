@@ -29983,6 +29983,7 @@ impl EngineRuntime {
                 self.timeline_playhead_boundary_armed = self.timeline_playing;
                 self.apply_timeline_automations();
                 self.apply_timeline_video_automations();
+                self.chase_timeline_events_at_position(now);
                 self.establish_child_transports_at_position(now);
                 self.apply_child_timeline_automations();
                 self.timeline_paused_at = (!self.timeline_playing).then_some(now);
@@ -43262,6 +43263,51 @@ impl EngineRuntime {
         for transport_index in 0..self.child_transports.len() {
             self.deactivate_child_transport(transport_index);
         }
+    }
+
+    /// Recall every Timeline block that already contains the playhead after a
+    /// seek, as forward playback would have left it. Without this a seek into
+    /// the middle of a section left the stage dark until the next block
+    /// started. Blocks that end before the playhead release their static
+    /// holders; blocks starting exactly at the playhead stay with the
+    /// boundary trigger so they are not recalled twice.
+    fn chase_timeline_events_at_position(&mut self, now: Instant) {
+        let position = self.timeline_position_ms;
+        let contains = |event: &RuntimeTimelineEvent| {
+            !event.layer_muted_effective
+                && event.duration_ms > 0
+                && event.time_ms < position
+                && position < timeline_event_end_ms(event)
+        };
+        let stale = self
+            .timeline_static_holders
+            .iter()
+            .map(|holder| holder.event_id)
+            .filter(|event_id| {
+                !self
+                    .timeline_events
+                    .iter()
+                    .any(|event| event.id == *event_id && contains(event))
+            })
+            .collect::<Vec<_>>();
+        for event_id in stale {
+            self.finish_timeline_block_fade_out(event_id);
+            self.release_timeline_static_holder(event_id);
+        }
+        let chased = self
+            .timeline_events
+            .iter()
+            .enumerate()
+            .filter(|(_, event)| contains(event))
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        if chased.is_empty() {
+            return;
+        }
+        for event_index in chased {
+            self.request_timeline_event_at_index(event_index, now);
+        }
+        self.reconcile_timeline_effect_activations_at_position(position, now);
     }
 
     fn establish_child_transports_at_position(&mut self, now: Instant) {
@@ -130647,7 +130693,12 @@ mod tests {
         runtime.trigger_timeline_events_between(0, 0, true, true, started_at);
         assert_eq!(runtime.active_effect_activation_indices.len(), 1);
 
+        // A seek inside the block re-establishes exactly one instance at the
+        // new position; a seek past the block leaves nothing behind.
         runtime.apply_command(EngineCommand::SeekTimeline(500));
+        assert_eq!(runtime.active_effect_activation_indices.len(), 1);
+        assert!(runtime.pending_cues.is_empty());
+        runtime.apply_command(EngineCommand::SeekTimeline(1_000));
         assert!(runtime.active_effect_activation_indices.is_empty());
         assert!(runtime.pending_cues.is_empty());
 
@@ -132794,6 +132845,70 @@ mod tests {
             vec![255, 64, 64, 64],
             "{bottom_later:?}"
         );
+    }
+
+    #[test]
+    fn seek_into_a_block_recalls_the_block_that_contains_the_playhead() {
+        let mut runtime = runtime_with_lfo_effects(&[]);
+        static_attr_cue(&mut runtime, 1, "Dimmer", u16::MAX);
+        static_attr_cue(&mut runtime, 2, "Dimmer", 0x4000);
+        runtime.timeline_layers = vec![timeline_test_layer(
+            10,
+            0,
+            false,
+            false,
+            false,
+            TimelineLayerKind::Lighting,
+        )];
+        runtime.timeline_events = vec![
+            timeline_test_event(10, 1, 0, 10, 1_500, 1),
+            timeline_test_event(20, 2, 1_500, 10, 1_500, 1),
+        ];
+        runtime.recompute_timeline_event_layers().unwrap();
+        let start = Instant::now();
+        runtime.rebuild_effect_activations(start);
+        let dimmer = |runtime: &mut EngineRuntime| {
+            let now = Instant::now();
+            runtime.apply_active_fade(now);
+            runtime.render_dmx_frame_for_universe(0, now)[0]
+        };
+        assert_eq!(dimmer(&mut runtime), 0);
+
+        // Paused seek into the second block shows that block's look at once.
+        runtime.apply_command(EngineCommand::SeekTimeline(2_000));
+        assert_eq!(runtime.last_error, None);
+        assert_eq!(dimmer(&mut runtime), 64);
+
+        // Seeking back releases the later block and recalls the earlier one.
+        runtime.apply_command(EngineCommand::SeekTimeline(500));
+        assert_eq!(runtime.last_error, None);
+        assert_eq!(dimmer(&mut runtime), 255);
+        assert_eq!(
+            runtime
+                .timeline_static_holders
+                .iter()
+                .map(|holder| holder.event_id)
+                .collect::<Vec<_>>(),
+            vec![10]
+        );
+
+        // Playing on from the chased position still hands over at the next
+        // block boundary without recalling the chased block a second time.
+        runtime.timeline_playing = true;
+        runtime.timeline_playhead_boundary_armed = false;
+        runtime.last_tick_interval = Duration::from_millis(50);
+        let mut now = Instant::now();
+        for _ in 0..25 {
+            now += Duration::from_millis(50);
+            runtime.advance_timeline(now);
+        }
+        assert!(
+            runtime.timeline_position_ms >= 1_600,
+            "{}",
+            runtime.timeline_position_ms
+        );
+        runtime.apply_active_fade(now);
+        assert_eq!(runtime.render_dmx_frame_for_universe(0, now)[0], 64);
     }
 
     #[test]

@@ -21,15 +21,6 @@ impl super::super::output_lease::output_lease_keepalive::OutputLeaseKeepaliveFai
         Ok(())
     }
 
-    fn request_safety_blackout(
-        &mut self,
-        _: &super::super::output_lease::output_lease_keepalive::OutputLeaseKeepaliveFailStopPlan,
-    ) -> Result<(), super::super::output_lease::output_lease_keepalive::OutputLeaseKeepalivePortError>
-    {
-        self.0.push("safety");
-        Ok(())
-    }
-
     fn advance_failure_fence(
         &mut self,
         _: &super::super::output_lease::output_lease_keepalive::OutputLeaseKeepaliveFailStopPlan,
@@ -517,7 +508,6 @@ fn canonical_boundary_ports_precede_exact_release_and_wire_dto() {
         ports.0,
         vec![
             "cancel",
-            "safety",
             "fence",
             "dmx-usb-artnet",
             "spout-native",
@@ -606,7 +596,6 @@ fn newly_committed_enable_journal_failure_enters_all_deny_before_exact_release()
         ports.0,
         vec![
             "cancel",
-            "safety",
             "fence",
             "dmx-usb-artnet",
             "spout-native",

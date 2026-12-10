@@ -16,8 +16,6 @@ const fence = {
   project_publication_generation: 5,
   output_epoch: 6,
   output_generation: 7,
-  safety_blackout_epoch: 8,
-  safety_blackout_generation: 9,
 };
 
 const controllerSource = await read("src/outputControlController.ts");
@@ -77,7 +75,6 @@ const operationFor = (action) => ({
   enable_show_spout_outputs: runtime.OUTPUT_SHOW_SPOUT_OUTPUTS_ENABLE_OPERATION_ID,
   reset_show_spout_outputs: runtime.OUTPUT_SHOW_SPOUT_OUTPUTS_RESET_OPERATION_ID,
   arm: runtime.OUTPUT_OWNERSHIP_ARM_OPERATION_ID,
-  release_blackout: runtime.OUTPUT_BLACKOUT_RELEASE_OPERATION_ID,
   set_blackout: runtime.OUTPUT_BLACKOUT_SET_OPERATION_ID,
   take_over_standby: runtime.OUTPUT_STANDBY_TAKEOVER_OPERATION_ID,
   add_display: runtime.OUTPUT_DISPLAY_ADD_OPERATION_ID,
@@ -105,7 +102,6 @@ const commandFor = (action) => ({
   enable_show_spout_outputs: "enable_show_spout_outputs_v2",
   reset_show_spout_outputs: "reset_show_spout_outputs_v1",
   arm: "arm_output_control_v2",
-  release_blackout: "release_blackout_output_control_v2",
   set_blackout: "set_blackout_output_control_v2",
   take_over_standby: "take_over_output_control_v2",
   add_display: "add_display_output_v2",
@@ -181,7 +177,6 @@ const showSpoutOutputsAction = { kind: "enable_show_spout_outputs", lease: lease
 const showSpoutResetAction = Object.freeze({ kind: "reset_show_spout_outputs" });
 const ordinaryActions = [
   { kind: "arm", role: "lighting", lease: lease() },
-  { kind: "release_blackout", lease: lease() },
   {
     kind: "take_over_standby",
     force: true,
@@ -298,7 +293,7 @@ const receiptFor = (
   const relinquished = action.kind === "relinquish_output_lease";
   const outcome = ({
     set_network_dmx_routes: "authorized",
-    arm: "authorized", set_blackout: "authorized", release_blackout: "authorized", take_over_standby: "authorized",
+    arm: "authorized", set_blackout: "authorized", take_over_standby: "authorized",
     add_display: "authorized", assign_video_output_composition: "authorized",
     set_lighting_master: "authorized", set_group_submaster: "authorized", set_video_master: "authorized", take_video_clip: "authorized", launch_video_clip: "authorized",
     [canonicalShowArtNetActionKind]: "authorized",
@@ -404,7 +399,7 @@ for (const action of [enableAction, ...ordinaryActions, ...lifecycleActions]) {
   const harness = createHarness({ action, queryState: action.kind === "recover_lease" ? "orphaned" : "active" });
   const receipt = action.kind === "acquire_lease"
     ? await runtime.executeOutputLeaseLifecycle(harness.invoke, action)
-    : action.kind === "enable_output" || action.kind === "arm" || action.kind === "release_blackout"
+    : action.kind === "enable_output" || action.kind === "arm"
       || action.kind === "take_over_standby" || action.kind === "add_display"
       || action.kind === "assign_video_output_composition"
       || action.kind === "set_lighting_master"
@@ -536,8 +531,6 @@ assert.equal(
 );
 assert.equal(showArtNetLoopbackReceipt.fence_after.output_epoch, showArtNetLoopbackReceipt.fence_before.output_epoch);
 assert.equal(showArtNetLoopbackReceipt.fence_after.output_generation, showArtNetLoopbackReceipt.fence_before.output_generation);
-assert.equal(showArtNetLoopbackReceipt.fence_after.safety_blackout_epoch, showArtNetLoopbackReceipt.fence_before.safety_blackout_epoch);
-assert.equal(showArtNetLoopbackReceipt.fence_after.safety_blackout_generation, showArtNetLoopbackReceipt.fence_before.safety_blackout_generation);
 
 for (const [name, mutate] of [
   ["unchanged project fence", (receipt) => { receipt.receipt.fence_after = structuredClone(receipt.receipt.fence_before); }],
@@ -560,23 +553,6 @@ for (const [name, mutate] of [
   );
 }
 
-const concurrentS0Harness = createHarness({
-  action: showArtNetLoopbackRouteAction,
-  queryState: "active",
-  receiptTransform: (receipt) => {
-    receipt.receipt.fence_after.safety_blackout_generation += 1;
-    return receipt;
-  },
-});
-const concurrentS0Receipt = await runtime.executeOutputControl(
-  concurrentS0Harness.invoke,
-  showArtNetLoopbackRouteAction,
-);
-assert.equal(
-  concurrentS0Receipt.fence_after.safety_blackout_generation,
-  concurrentS0Receipt.fence_before.safety_blackout_generation + 1,
-  "an independently advanced priority S0 authority must remain reportable",
-);
 
 for (const [action, operationId, command] of [
   [showSerialDmxEnableAction, runtime.OUTPUT_SHOW_SERIAL_DMX_SAFETY_BLACKOUT_ROUTE_ENABLE_OPERATION_ID, "enable_show_serial_dmx_safety_blackout_route_v1"],
@@ -664,8 +640,6 @@ for (const field of [
   "project_epoch",
   "output_epoch",
   "output_generation",
-  "safety_blackout_epoch",
-  "safety_blackout_generation",
 ]) {
   assert.equal(
     showSpoutPersistedStartReceipt.fence_after[field],
@@ -677,7 +651,6 @@ for (const field of [
 for (const [name, mutate] of [
   ["skipped project revision", (receipt) => { receipt.receipt.fence_after.project_revision += 1; }],
   ["mutated output generation", (receipt) => { receipt.receipt.fence_after.output_generation += 1; }],
-  ["mutated safety generation", (receipt) => { receipt.receipt.fence_after.safety_blackout_generation += 1; }],
 ]) {
   const harness = createHarness({
     action: showSpoutOutputsAction,
@@ -818,108 +791,16 @@ assert.equal(
   true,
   "normal Enable remains satisfied only while exactly one active Both lease exists",
 );
-assert.match(
-  controllerSource,
-  /export async function executeBlackoutRelease\(/,
-  "blackout release helper must remain an explicit controller boundary",
-);
-const blackoutReleaseSourceStart = controllerSource.indexOf(
-  "export async function executeBlackoutRelease(",
-);
-const blackoutReleaseSourceEnd = controllerSource.indexOf(
-  "\nexport ",
-  blackoutReleaseSourceStart + 1,
-);
-assert.notEqual(
-  blackoutReleaseSourceStart,
-  -1,
-  "blackout release helper source must be discoverable",
-);
-const blackoutReleaseSource = controllerSource.slice(
-  blackoutReleaseSourceStart,
-  blackoutReleaseSourceEnd === -1 ? controllerSource.length : blackoutReleaseSourceEnd,
-);
-assert.match(
-  blackoutReleaseSource,
-  /hasOnlyActiveOutputLease[\s\S]*await enableOutput\(invoke\)[\s\S]*executeOutputControl\(invoke, \{ kind: "release_blackout", lease \}\)/,
-  "blackout release must recover the canonical Both lease only through the existing Enable path",
-);
-assert.match(
-  blackoutReleaseSource,
-  /const enableReceipt = await enableOutput\(invoke\)[\s\S]*enabledLease = enableReceipt\.lease_result[\s\S]*skipPublicLeaseQuery: "enabled-lease-proof"/,
-  "blackout recovery must consume the validated Enable receipt as its immediate release proof",
-);
 assert.doesNotMatch(
-  blackoutReleaseSource,
-  /await enableOutput\(invoke\)[\s\S]*await queryOutputLeaseAuthority\(invoke\)[\s\S]*selectOnlyActiveOutputLease/,
-  "blackout recovery must not depend on a second fail-fast lease read after Enable",
+  controllerSource,
+  /executeBlackoutRelease|release_blackout|safety_blackout_(epoch|generation)/,
+  "there is no separate safety blackout latch to release",
 );
 assert.equal(
   runtime.hasOnlyActiveOutputLease(leaseQuery([]), ["lighting", "video"]),
   false,
   "expired or missing authority must re-enable the normal one-click Enable path",
 );
-
-const blackoutReleaseAction = { kind: "release_blackout", lease: lease() };
-const blackoutRecoveryCalls = [];
-const blackoutRecoveryInvoke = async (command, args) => {
-  blackoutRecoveryCalls.push(command);
-  if (command === "allocate_output_control_request_id_v1") return allocatedRequestId++;
-  if (command === "query_output_control_authority_v1") {
-    assert.equal(args, undefined);
-    return { operation_id: runtime.OUTPUT_CONTROL_AUTHORITY_QUERY_OPERATION_ID, fence: structuredClone(fence) };
-  }
-  if (command === "query_output_lease_authority_v1") {
-    assert.equal(args, undefined);
-    // The public read lane intentionally remains stale after Enable.  The
-    // Enable receipt, not a second fail-fast query, is the proof consumed by
-    // the immediate blackout Release bridge.
-    return leaseQuery([{ status: "unavailable" }]);
-  }
-  if (command === "enable_output_control_v2") {
-    assert.deepEqual(args.request.action, enableAction);
-    return receiptFor(args.request, enableAction);
-  }
-  if (command === "release_blackout_output_control_v2") {
-    assert.deepEqual(args.request.action, blackoutReleaseAction);
-    return receiptFor(args.request, blackoutReleaseAction);
-  }
-  throw new Error(`unexpected blackout recovery command: ${command}`);
-};
-const blackoutRecoveryReceipt = await runtime.executeBlackoutRelease(blackoutRecoveryInvoke);
-assert.equal(blackoutRecoveryReceipt.operation_id, runtime.OUTPUT_BLACKOUT_RELEASE_OPERATION_ID);
-assert.deepEqual(blackoutRecoveryCalls, [
-  "query_output_lease_authority_v1",
-  "query_output_control_authority_v1",
-  "query_output_lease_authority_v1",
-  "allocate_output_control_request_id_v1",
-
-  "enable_output_control_v2",
-  "query_output_control_authority_v1",
-  "allocate_output_control_request_id_v1",
-
-  "release_blackout_output_control_v2",
-], "a missing lease may recover exactly once before the fenced release");
-
-const activeBlackoutHarness = createHarness({ action: blackoutReleaseAction, queryState: "active" });
-await runtime.executeBlackoutRelease(activeBlackoutHarness.invoke);
-assert.equal(activeBlackoutHarness.executeCalls, 1, "an active Both lease must release without an Enable mutation");
-
-const splitBlackoutCalls = [];
-await assert.rejects(
-  runtime.executeBlackoutRelease(async (command, args) => {
-    splitBlackoutCalls.push(command);
-    if (command === "query_output_lease_authority_v1") return leaseQuery([{
-      status: "held_active",
-      authority: lease(),
-      resources: ["lighting"],
-    }]);
-    throw new Error(`unexpected split blackout command: ${command}`);
-  }),
-  /requires one active local Both output lease/,
-  "an active split lease must remain fail-closed and must not be auto-recovered",
-);
-assert.deepEqual(splitBlackoutCalls, ["query_output_lease_authority_v1"]);
 
 assert.equal(
   runtime.hasOnlyActiveOutputLease(leaseQuery([
@@ -1050,8 +931,8 @@ for (const identity of [0, -1, Number.MAX_SAFE_INTEGER + 1, 1.5, '1', null]) {
   await assert.rejects(runtime.executeOutputControl(h.invoke, ordinaryActions[0]), /native request identity was invalid/);
   assert.equal(h.executeCalls, 0);
 }
-const idHarness = createHarness({action: blackoutReleaseAction, loseFirstReply: true});
-await runtime.executeBlackoutRelease(idHarness.invoke);
+const idHarness = createHarness({action: ordinaryActions[0], loseFirstReply: true});
+await runtime.executeOutputControl(idHarness.invoke, ordinaryActions[0]);
 assert.equal(idHarness.calls.filter(x=>x.command==='allocate_output_control_request_id_v1').length, 1);
 assert.equal(idHarness.executeArgs[0], idHarness.executeArgs[1], 'reply loss retains the exact native-allocated request');
 
@@ -1151,7 +1032,7 @@ const requiredCommands = [
   "get_show_serial_dmx_safety_blackout_route_status_v1",
   "select_serial_dmx_machine_binding_v1",
   "send_dsf2026_artnet_acceptance_probe_v1",
-  "release_blackout_output_control_v2", "set_blackout_output_control_v2", "take_over_output_control_v2",
+  "set_blackout_output_control_v2", "take_over_output_control_v2",
   "acquire_output_lease_v2", "force_transfer_output_lease_v2", "query_output_lease_authority_v1",
   "recover_output_lease_v2", "relinquish_output_lease_v2", "renew_output_lease_v2",
 ];
@@ -1176,7 +1057,6 @@ const canonicalOutputMutationWrappers = [
   "force_transfer_output_lease_v2",
   "recover_output_lease_v2",
 
-  "release_blackout_output_control_v2",
   "relinquish_output_lease_v2",
   "renew_output_lease_v2",
   "send_dsf2026_artnet_acceptance_probe_v1",
@@ -1198,7 +1078,6 @@ const outputControlWrappers = new Set([
   "send_dsf2026_artnet_acceptance_probe_v1",
   "stop_show_serial_dmx_safety_blackout_route_v1",
 
-  "release_blackout_output_control_v2",
   "set_blackout_output_control_v2",
   "take_over_output_control_v2",
 ]);
@@ -1438,7 +1317,6 @@ assert.doesNotMatch(controllerSource, /consent_token|prepare_output_consent|quer
 for (const operationId of [
   "syndocal.output.enable.v2",
   "syndocal.output.ownership.arm.v2",
-  "syndocal.output.blackout.release.v2",
   "syndocal.output.standby.takeover.v2",
   "syndocal.output.display.add.v2",
   "syndocal.output.video.composition.assign.v2",
@@ -1613,7 +1491,7 @@ assert.match(dmxOutputPanelSource, /hasExactMachineLocalOpenDmxIdentity/);
 assert.match(dmxOutputPanelSource, /sameUsbDmxCable/);
 assert.match(dmxOutputPanelSource, /Status unavailable/);
 const tableApplySource = await read("src/applyDmxUniverseTable.ts");
-assert.match(tableApplySource, /context\.safetyBlackoutEngaged/);
+assert.doesNotMatch(tableApplySource, /safetyBlackout|holdOutputs/, "faulted USB recovery needs no blackout hold; the cable restarts with a fresh zero frame");
 assert.match(tableApplySource, /context\.isCurrent\(\)/);
 assert.match(tableApplySource, /context\.stopUsb/);
 assert.match(usbDmxIdentitySource, /export const hasExactMachineLocalOpenDmxIdentity[\s\S]*port\.usb_vid > 0[\s\S]*port\.usb_pid > 0[\s\S]*serial_number[\s\S]*serialDmxDeviceInstance/);
@@ -1721,7 +1599,7 @@ assert.match(
 );
 assert.match(
   appSource,
-  /listen<unknown>\("syndocal:\/\/show-serial-dmx-route-status-v1"[\s\S]*setSerialDmxRouteStatusEventFenceAvailable\(true\)[\s\S]*\.catch\([\s\S]*setSerialDmxRouteStatusEventFenceAvailable\(false\)[\s\S]*translateUiText\("Worker status unavailable — S0 required", uiLocale\(\)\)/,
+  /listen<unknown>\("syndocal:\/\/show-serial-dmx-route-status-v1"[\s\S]*setSerialDmxRouteStatusEventFenceAvailable\(true\)[\s\S]*\.catch\([\s\S]*setSerialDmxRouteStatusEventFenceAvailable\(false\)[\s\S]*translateUiText\("USB-DMX status unavailable", uiLocale\(\)\)/,
   "listener installation failure must leave USB-DMX controls in localized persistent Unknown state",
 );
 assert.match(
@@ -1736,12 +1614,10 @@ assert.match(
 );
 assert.match(tableApplySource, /workerShutdownCompleted[\s\S]*liveFrameQueued[\s\S]*zeroFrameQueued/,
   "new table Apply preflight preserves physical-worker shutdown and zero-write fences");
-assert.match(tableApplySource, /cable\.faulted && !held/,
-  "faulted USB recovery still runs only while DMX is held (by the operator's state or the app's own hold)");
 assert.match(
   engineShowSerialDmxStatusSource,
-  /fn require_show_serial_dmx_enable_admission[\s\S]*status\.active \|\| status\.live_frame_queued[\s\S]*!status\.worker_shutdown_completed[\s\S]*status\.zero_frame_queued[\s\S]*!status\.faulted[\s\S]*status\.faulted && \(!safety_authority_engaged \|\| !physical_s0_latched\)/,
-  "native USB-DMX replacement admission must fence active/live, detached shutdown, nonfaulted incomplete S0, and unlatchable fault recovery",
+  /fn require_show_serial_dmx_enable_admission[\s\S]*status\.active \|\| status\.live_frame_queued[\s\S]*!status\.worker_shutdown_completed[\s\S]*status\.zero_frame_queued[\s\S]*!status\.faulted \{/,
+  "native USB-DMX replacement admission must fence active/live, detached shutdown, and a nonfaulted incomplete zero",
 );
 const engineSerialEnableBody = engineSource.slice(
   engineSource.indexOf("fn apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory"),
@@ -1754,12 +1630,12 @@ assert.match(
 );
 assert.match(
   engineShowSerialDmxTestsSource,
-  /show_serial_dmx_stop_wedged_gate_stays_s0_faulted_and_refuses_a_replacement_worker[\s\S]*replacement_factory_called[\s\S]*did not complete bounded shutdown/,
+  /show_serial_dmx_stop_wedged_gate_stays_faulted_and_refuses_a_replacement_worker[\s\S]*replacement_factory_called[\s\S]*did not complete bounded shutdown/,
   "the deterministic engine proof must reject a replacement while an old bounded shutdown was detached",
 );
 assert.match(
   engineShowSerialDmxTestsSource,
-  /show_serial_dmx_joined_fault_recovery_requires_s0_then_clears_only_after_a_fresh_zero[\s\S]*fail_next_write[\s\S]*fresh B initial S0 failure[\s\S]*failed_b_status\.faulted[\s\S]*only the fresh B initial physical S0 zero may clear the joined fault/,
+  /show_serial_dmx_joined_fault_recovery_clears_only_after_a_fresh_zero[\s\S]*fail_next_write[\s\S]*fresh B initial zero failure[\s\S]*failed_b_status\.faulted[\s\S]*only the fresh B initial physical zero may clear the joined fault/,
   "the deterministic engine proof must retain a joined fault through B initial-zero failure and clear it only after a fresh zero receipt",
 );
 assert.match(mainSource, /mod show_serial_dmx_route;/,
@@ -2430,7 +2306,7 @@ await assert.rejects(runtime.executeTargetBlackout(async command => {
 }, "lighting", true), /Exactly one active output lease/);
 assert.deepEqual(inactiveCalls, ["query_output_lease_authority_v1"], "blackout must not momentarily arm a previously inactive output");
 
-for (const field of ["safety_blackout_epoch", "safety_blackout_generation", "output_epoch", "project_publication_generation"]) {
+for (const field of ["output_epoch", "project_publication_generation"]) {
   const action = { kind: "set_blackout", target: "lighting", enabled: true, lease: lease() };
   const harness = createHarness({ action, receiptTransform(response) {
     response.receipt.fence_after[field]++;

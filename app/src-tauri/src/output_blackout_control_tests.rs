@@ -5,7 +5,6 @@ use crate::tests::MediaAssetA6CommandHarness;
 fn fence(state: &AppState) -> OutputControlFenceV1 {
     let coordinator = state.project_coordinator.lock().unwrap();
     let output = state.engine.output_ownership_status();
-    let safety = state.engine.safety_blackout_authority();
     OutputControlFenceV1 {
         process_incarnation: 1,
         session_incarnation: 1,
@@ -15,8 +14,6 @@ fn fence(state: &AppState) -> OutputControlFenceV1 {
         project_publication_generation: coordinator.publication_generation,
         output_epoch: output.epoch + 1,
         output_generation: output.generation + 1,
-        safety_blackout_epoch: safety.epoch,
-        safety_blackout_generation: safety.generation,
     }
 }
 
@@ -119,7 +116,6 @@ fn target_blackout_final_authorization_after_actual_commit_locks_cannot_publish_
     let after = state.engine.snapshot();
     assert_eq!(after.video.blackout, before.video.blackout);
     assert_eq!(after.blackout, before.blackout);
-    assert_eq!(after.safety_blackout_engaged, before.safety_blackout_engaged);
     let accepted = set_blackout_with_output_control_fence(
         state, OutputControlTargetRoleV1::Video, true, &current, &request, None,
     ).unwrap();
@@ -256,7 +252,6 @@ fn target_blackout_toggle_is_published_and_exact_retry_never_reapplies() {
     );
     assert_eq!(after.output_epoch, current.output_epoch);
     assert_eq!(after.output_generation, current.output_generation);
-    assert_eq!(after.safety_blackout_epoch, current.safety_blackout_epoch);
     let snapshot = state.engine.snapshot();
     assert!(snapshot.blackout);
     assert!(!snapshot.video.blackout);
@@ -400,7 +395,6 @@ fn target_blackout_each_target_and_direction_commits_exact_persisted_image() {
                 after.project_checkpoint_hash,
                 before.project_checkpoint_hash
             );
-            assert_eq!(after.safety_blackout_epoch, before.safety_blackout_epoch);
             let mut persisted = state.engine.persistence_snapshot().unwrap();
             crate::use_authored_video_snapshot(&mut persisted);
             let lighting = if target == OutputControlTargetRoleV1::Video {

@@ -34,8 +34,8 @@ use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use engine::{
-    EngineHandle, OutputOwnershipTeardownLease, SafetyBlackoutAuthority,
-    TimelineFollowVideoRenderSnapshot, VideoPresentationSample,
+    EngineHandle, OutputOwnershipTeardownLease, TimelineFollowVideoRenderSnapshot,
+    VideoPresentationSample,
 };
 use protocol::{
     OutputOwnershipState, TimelineFollowSettlementAck, TimelineFollowSettlementAckResult,
@@ -396,9 +396,8 @@ pub(super) fn timeline_follow_epoch_matches_ready_owner(
 }
 
 /// Comparable local observations used to admit one CPU-backed output render.
-/// The owner, rendered project image, output route, mapping, safety bits, and
-/// the runtime safety-blackout latch authority are captured as one authority
-/// and rechecked immediately before the SDK boundary. See the module docs for
+/// The owner, rendered project image, output route, mapping and video
+/// blackout bit are captured as one authority and rechecked immediately before the SDK boundary. See the module docs for
 /// why the presentation token — not deep video equality — is the content
 /// mutation fence.
 ///
@@ -409,7 +408,6 @@ pub(super) fn timeline_follow_epoch_matches_ready_owner(
 pub(super) struct OutputPresentationAuthority {
     ownership: protocol::OutputOwnershipStatus,
     project_blackout: bool,
-    blackout_authority: SafetyBlackoutAuthority,
     output: protocol::VideoOutputSummary,
     route_endpoint_name: String,
     presentation_config_token: u64,
@@ -420,7 +418,6 @@ pub(super) fn capture_output_presentation_authority(
     expected_kind: VideoOutputKind,
     sample: &VideoPresentationSample,
     ownership: protocol::OutputOwnershipStatus,
-    blackout_authority: SafetyBlackoutAuthority,
     output_id: VideoOutputId,
     route_endpoint_name: &str,
 ) -> Result<OutputPresentationAuthority, String> {
@@ -459,7 +456,6 @@ pub(super) fn capture_output_presentation_authority(
     Ok(OutputPresentationAuthority {
         ownership,
         project_blackout: snapshot.video.blackout,
-        blackout_authority,
         output,
         route_endpoint_name: route_endpoint_name.to_string(),
         presentation_config_token: sample.config_token,
@@ -477,13 +473,7 @@ impl OutputPresentationAuthority {
     }
 
     pub(super) fn project_blackout(&self) -> bool {
-        // S0 reservation precedes snapshot publication. Either authority
-        // requires black until both have cleared.
-        self.project_blackout || self.blackout_authority.engaged
-    }
-
-    pub(super) fn blackout_authority(&self) -> SafetyBlackoutAuthority {
-        self.blackout_authority
+        self.project_blackout
     }
 
     #[cfg(test)]
@@ -509,7 +499,7 @@ impl OutputPresentationAuthority {
 /// permits sending the old frame or proves the provenance of a content token.
 #[derive(Debug)]
 pub(super) enum OutputPresentationRevalidationError {
-    SafetyChanged(String),
+    BlackoutChanged(String),
     PresentationChanged(String),
     Other(String),
 }
@@ -517,7 +507,7 @@ pub(super) enum OutputPresentationRevalidationError {
 impl std::fmt::Display for OutputPresentationRevalidationError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::SafetyChanged(reason)
+            Self::BlackoutChanged(reason)
             | Self::PresentationChanged(reason)
             | Self::Other(reason) => formatter.write_str(reason),
         }
@@ -581,19 +571,14 @@ pub(super) fn revalidate_output_presentation_authority_classified(
             authority.output.id
         )));
     }
-    // Safety blackout latch: visible bit plus engaged/epoch/generation
-    // authority.
+    // Video blackout bit.
     if current.video.blackout != authority.project_blackout {
-        return Err(OutputPresentationRevalidationError::SafetyChanged(format!(
-            "{backend_label} output {} project safety blackout changed before send",
-            authority.output.id
-        )));
-    }
-    if engine.safety_blackout_authority() != authority.blackout_authority() {
-        return Err(OutputPresentationRevalidationError::SafetyChanged(format!(
-            "{backend_label} output {} project safety blackout authority changed before send",
-            authority.output.id
-        )));
+        return Err(OutputPresentationRevalidationError::BlackoutChanged(
+            format!(
+                "{backend_label} output {} video blackout changed before send",
+                authority.output.id
+            ),
+        ));
     }
     // Presentation-content mutation fence: every published presentation
     // mutation — including a mutate/revert pair that restores deep equality
@@ -688,7 +673,7 @@ pub(super) fn send_frame_if_authorized_typed<T>(
     send: impl FnOnce() -> Result<T, PhysicalOutputSendError>,
 ) -> Result<T, PhysicalOutputSendError> {
     // FC-28 fail-close authority fence. The full revalidation compares the
-    // captured ownership epoch/generation, safety-blackout authority, and
+    // captured ownership epoch/generation, video blackout bit, and
     // complete mapping/output identity against a fresh engine presentation
     // sample, ending with an exact presentation-token comparison. The final
     // statement before the SDK boundary is one more bare token load: every
@@ -716,26 +701,16 @@ pub(super) fn send_frame_if_authorized_typed<T>(
     send()
 }
 
-/// After transport-specific validation, check S0 reservation as well as its
-/// eventually published presentation token immediately before the SDK call.
+/// After transport-specific validation, check the presentation token once
+/// more immediately before the SDK call.
 pub(super) fn revalidate_final_sdk_authority(
     engine: &EngineHandle,
     authority: &OutputPresentationAuthority,
 ) -> Result<(), PhysicalOutputSendError> {
-    validate_final_sdk_sample(authority, engine.video_presentation_config_token(),
-        engine.safety_blackout_authority())
-}
-
-pub(super) fn validate_final_sdk_sample(
-    authority: &OutputPresentationAuthority,
-    token: u64,
-    safety: SafetyBlackoutAuthority,
-) -> Result<(), PhysicalOutputSendError> {
-    if token != authority.presentation_config_token
-        || safety != authority.blackout_authority
-    {
+    if engine.video_presentation_config_token() != authority.presentation_config_token {
         return Err(PhysicalOutputSendError::Revoked(
-            "Output presentation or safety authority changed immediately before SDK send".into()));
+            "Output presentation authority changed immediately before SDK send".into(),
+        ));
     }
     Ok(())
 }

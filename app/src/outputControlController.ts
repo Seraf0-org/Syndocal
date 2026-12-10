@@ -9,7 +9,6 @@ export const OUTPUT_DISPLAY_ADD_AUTHORITY_QUERY_OPERATION_ID =
   "syndocal.query.output.display.add.authority.v1";
 export const OUTPUT_OWNERSHIP_ARM_OPERATION_ID = "syndocal.output.ownership.arm.v2";
 export const OUTPUT_BLACKOUT_SET_OPERATION_ID = "syndocal.output.blackout.set.v2";
-export const OUTPUT_BLACKOUT_RELEASE_OPERATION_ID = "syndocal.output.blackout.release.v2";
 export const OUTPUT_STANDBY_TAKEOVER_OPERATION_ID = "syndocal.output.standby.takeover.v2";
 export const OUTPUT_DISPLAY_ADD_OPERATION_ID = "syndocal.output.display.add.v2";
 export const OUTPUT_EXTERNAL_ADD_OPERATION_ID = "syndocal.output.external.add.v2";
@@ -75,8 +74,6 @@ export interface OutputControlFence {
   project_publication_generation: number;
   output_epoch: number;
   output_generation: number;
-  safety_blackout_epoch: number;
-  safety_blackout_generation: number;
 }
 
 /** The persisted project identity expected by a caller before a mutation. */
@@ -220,7 +217,7 @@ export type OutputUsbDmxUniverseRouteEnableAction = {
   universe: number;
   lease: OutputLeaseAuthority;
 };
-/** Stop one universe's USB-DMX cable under the engaged S0. */
+/** Stop one universe's USB-DMX cable. */
 export type OutputUsbDmxUniverseRouteStopAction = {
   kind: "stop_usb_dmx_universe_route";
   universe: number;
@@ -260,7 +257,6 @@ export type OutputControlAction =
   | OutputShowSpoutOutputsResetAction
   | { kind: "arm"; role: OutputControlTargetRole; lease: OutputLeaseAuthority }
   | { kind: "set_blackout"; target: OutputControlTargetRole; enabled: boolean; lease: OutputLeaseAuthority }
-  | { kind: "release_blackout"; lease: OutputLeaseAuthority }
   | {
       kind: "take_over_standby";
       force: boolean;
@@ -545,7 +541,6 @@ const operationIdForAction = (action: OutputControlOperationAction): string => {
     case "reset_show_spout_outputs": return OUTPUT_SHOW_SPOUT_OUTPUTS_RESET_OPERATION_ID;
     case "arm": return OUTPUT_OWNERSHIP_ARM_OPERATION_ID;
     case "set_blackout": return OUTPUT_BLACKOUT_SET_OPERATION_ID;
-    case "release_blackout": return OUTPUT_BLACKOUT_RELEASE_OPERATION_ID;
     case "take_over_standby": return OUTPUT_STANDBY_TAKEOVER_OPERATION_ID;
     case "add_display": return OUTPUT_DISPLAY_ADD_OPERATION_ID;
     case "add_external_output": return OUTPUT_EXTERNAL_ADD_OPERATION_ID;
@@ -581,7 +576,6 @@ type OutputControlInvokeCommand =
   | "reset_show_spout_outputs_v1"
   | "arm_output_control_v2"
   | "set_blackout_output_control_v2"
-  | "release_blackout_output_control_v2"
   | "take_over_output_control_v2"
   | "add_display_output_v2"
   | "add_external_output_v2"
@@ -616,7 +610,6 @@ const commandForAction = (action: OutputControlOperationAction): OutputControlIn
     case "reset_show_spout_outputs": return "reset_show_spout_outputs_v1";
     case "arm": return "arm_output_control_v2";
     case "set_blackout": return "set_blackout_output_control_v2";
-    case "release_blackout": return "release_blackout_output_control_v2";
     case "take_over_standby": return "take_over_output_control_v2";
     case "add_display": return "add_display_output_v2";
     case "add_external_output": return "add_external_output_v2";
@@ -658,7 +651,7 @@ const hasExactKeys = (value: Record<string, unknown>, expected: readonly string[
 const outputControlFenceKeys = [
   "process_incarnation", "session_incarnation", "project_epoch", "project_revision",
   "project_checkpoint_hash", "project_publication_generation", "output_epoch",
-  "output_generation", "safety_blackout_epoch", "safety_blackout_generation",
+  "output_generation",
 ] as const;
 
 const assertFence = (value: unknown, errorMessage: string): OutputControlFence => {
@@ -670,9 +663,7 @@ const assertFence = (value: unknown, errorMessage: string): OutputControlFence =
     || !isLowerHexSha256(value.project_checkpoint_hash)
     || !isNonnegativeSafeInteger(value.project_publication_generation)
     || !isPositiveSafeInteger(value.output_epoch)
-    || !isPositiveSafeInteger(value.output_generation)
-    || !isPositiveSafeInteger(value.safety_blackout_epoch)
-    || !isPositiveSafeInteger(value.safety_blackout_generation)) throw new Error(errorMessage);
+    || !isPositiveSafeInteger(value.output_generation)) throw new Error(errorMessage);
   return value as unknown as OutputControlFence;
 };
 
@@ -684,9 +675,7 @@ const fencesEqual = (left: OutputControlFence, right: OutputControlFence): boole
   && left.project_checkpoint_hash === right.project_checkpoint_hash
   && left.project_publication_generation === right.project_publication_generation
   && left.output_epoch === right.output_epoch
-  && left.output_generation === right.output_generation
-  && left.safety_blackout_epoch === right.safety_blackout_epoch
-  && left.safety_blackout_generation === right.safety_blackout_generation;
+  && left.output_generation === right.output_generation;
 
 const assertLeaseAuthority = (value: unknown, errorMessage: string): OutputLeaseAuthority => {
   if (!isObject(value) || !hasExactKeys(value, ["lease_id", "generation"])
@@ -1008,8 +997,6 @@ const assertAction = (action: OutputControlOperationAction): void => {
     if (!hasExactKeys(record, ["kind", "target", "enabled", "lease"])
       || !["lighting", "video", "both"].includes(action.target)
       || typeof action.enabled !== "boolean") throw new Error("Output blackout action was invalid; nothing was applied.");
-  } else if (action.kind === "release_blackout") {
-    if (!hasExactKeys(record, ["kind", "lease"])) throw new Error("OutputControl release action was invalid; nothing was applied.");
   } else if (action.kind === "take_over_standby") {
     if (!hasExactKeys(record, ["kind", "force", "standby_session_id", "standby_generation", "lease"])
       || typeof action.force !== "boolean" || !action.standby_session_id
@@ -1209,7 +1196,6 @@ const assertLeaseResult = (value: unknown, action: OutputControlOperationAction)
       if (outcome !== "authorized" || phase !== "held_active" || !sameResources(resources, resourcesForRole(action.role))) throw new Error(errorMessage);
       break;
     case "set_blackout":
-    case "release_blackout":
       if (outcome !== "authorized" || phase !== "held_active" || !sameResources(resources, ["lighting", "video"])) throw new Error(errorMessage);
       break;
     case "take_over_standby":
@@ -1325,9 +1311,7 @@ const assertResponse = (
     && fenceAfter.project_checkpoint_hash !== fenceBefore.project_checkpoint_hash
     && fenceAfter.project_publication_generation === fenceBefore.project_publication_generation + 1
     && fenceAfter.output_epoch === fenceBefore.output_epoch
-    && fenceAfter.output_generation === fenceBefore.output_generation
-    && fenceAfter.safety_blackout_epoch === fenceBefore.safety_blackout_epoch
-    && fenceAfter.safety_blackout_generation === fenceBefore.safety_blackout_generation;
+    && fenceAfter.output_generation === fenceBefore.output_generation;
   const fenceUnchangedPhysicalAction = action.kind === "set_display_window_open"
     || action.kind === "set_lighting_master"
     || action.kind === "set_group_submaster"
@@ -1350,9 +1334,7 @@ const assertResponse = (
       && fenceAfter.project_checkpoint_hash !== fenceBefore.project_checkpoint_hash
       && fenceAfter.project_publication_generation === fenceBefore.project_publication_generation + 1
       && fenceAfter.output_epoch === fenceBefore.output_epoch
-      && fenceAfter.output_generation === fenceBefore.output_generation
-      && (action.kind !== "set_blackout" && !isVideoAuthoringAction(action) || fenceAfter.safety_blackout_epoch === fenceBefore.safety_blackout_epoch
-        && fenceAfter.safety_blackout_generation === fenceBefore.safety_blackout_generation);
+      && fenceAfter.output_generation === fenceBefore.output_generation;
   const resetWithoutLease = action.kind === "reset_show_spout_outputs" && result.lease_result === null;
   if (!fencesEqual(fenceBefore, expectedFence)
     || result.outcome === "no_op" && !fenceUnchanged
@@ -1385,7 +1367,6 @@ const assertSelectedLeaseIsUsable = (query: OutputLeaseAuthorityQuery, action: O
   if (selected.length !== 1 || selected[0].authority.generation !== action.lease.generation
     || action.kind === "arm" && selected[0].status !== "held_active"
     || action.kind === "set_blackout" && selected[0].status !== "held_active"
-    || action.kind === "release_blackout" && selected[0].status !== "held_active"
     || action.kind === "set_network_dmx_routes" && selected[0].status !== "held_active"
     || action.kind === "enable_show_art_net_loopback_route" && selected[0].status !== "held_active"
     || action.kind === "enable_show_serial_dmx_safety_blackout_route" && selected[0].status !== "held_active"
@@ -1411,7 +1392,7 @@ const assertSelectedLeaseIsUsable = (query: OutputLeaseAuthorityQuery, action: O
     || action.kind === "recover_lease" && selected[0].status !== "held_orphaned") {
     throw new Error("Selected output lease is unavailable, orphaned, stale, or has the wrong resources; nothing was applied.");
   }
-  if (action.kind === "arm" || action.kind === "set_blackout" || action.kind === "release_blackout" || action.kind === "take_over_standby") {
+  if (action.kind === "arm" || action.kind === "set_blackout" || action.kind === "take_over_standby") {
     const expectedResources = action.kind === "arm"
       ? resourcesForRole(action.role)
       : ["lighting", "video"] as const;
@@ -1457,7 +1438,7 @@ type OutputControlExecutionOptions = {
    * or an exact post-Standby expiry observation. Native admission still
    * revalidates owner, scope, generation and the complete control fence.
    */
-  skipPublicLeaseQuery?: "display-authority" | "enabled-lease-proof" | "expired-video-retirement";
+  skipPublicLeaseQuery?: "display-authority" | "expired-video-retirement";
   /** Bind expiry cleanup to the exact post-retirement query, including output state. */
   expectedFence?: OutputControlFence;
   /**
@@ -1495,11 +1476,9 @@ const executeOutputControlOperation = async (
   if (options.skipPublicLeaseQuery) {
     const displayBypass = options.skipPublicLeaseQuery === "display-authority"
       && (action.kind === "add_display" || action.kind === "set_display_window_open");
-    const enabledLeaseProofBypass = options.skipPublicLeaseQuery === "enabled-lease-proof"
-      && action.kind === "release_blackout";
     const expiredRetirementBypass = options.skipPublicLeaseQuery === "expired-video-retirement"
       && action.kind === "relinquish_output_lease" && options.expectedFence !== undefined;
-    if (!displayBypass && !enabledLeaseProofBypass && !expiredRetirementBypass) {
+    if (!displayBypass && !expiredRetirementBypass) {
       throw new Error("This action requires a canonical lease observation; nothing was applied.");
     }
   } else if (action.kind !== "reset_show_spout_outputs" && action.kind !== "replace_video_authoring_lease") {
@@ -1705,56 +1684,6 @@ export async function enableOutputUnlessCancelled(
   abortReason: () => string | null,
 ): Promise<OutputControlReceipt> {
   return executeOutputControlOperation(invoke, { kind: "enable_output" }, { abortBeforeDispatch: abortReason });
-}
-
-/**
- * Release the global DMX safety latch through the same owner-bound R4 route
- * used by the ordinary operator control.  S0 engage is intentionally
- * lease-free, so a restart/expiry can leave the latch engaged while no active
- * Both lease is visible.  In that one bounded case, recover the canonical
- * local Both lease first; never auto-recover when any active split/foreign or
- * ambiguous lease exists, because that would conceal an ownership conflict.
- */
-export async function executeBlackoutRelease(
-  invoke: FrontendTauriInvoke,
-): Promise<OutputControlReceipt> {
-  const expectedResources = ["lighting", "video"] as const;
-  let leaseQuery = await queryOutputLeaseAuthority(invoke);
-  let lease: OutputLeaseAuthority;
-  if (hasOnlyActiveOutputLease(leaseQuery, expectedResources)) {
-    lease = selectOnlyActiveOutputLease(leaseQuery, expectedResources);
-  } else if (!leaseQuery.statuses.some((status) => status.status === "held_active")) {
-    // Engage can be issued safely before Enable Output.  Recovering the
-    // canonical Both lease keeps the existing native ReleaseBlackout
-    // ownership/consent boundary intact while making the UI toggle usable
-    // after a process restart or lease expiry.
-    const enableReceipt = await enableOutput(invoke);
-    const enabledLease = enableReceipt.lease_result;
-    if (!enabledLease
-      || enabledLease.phase !== "held_active"
-      || enabledLease.outcome !== "acquired" && enabledLease.outcome !== "recovered"
-      || !sameResources(enabledLease.resources, expectedResources)) {
-      throw new Error(
-        "Output enable returned without a current active Both lease; blackout remains engaged. Refresh output ownership in Setup > I/O.",
-      );
-    }
-    // Do not immediately re-read the public query here.  That query is a
-    // fail-fast observation and can still show the pre-Enable view while the
-    // renderer's read lane settles.  The receipt is the exact successful
-    // Enable proof; Release still performs its own backend owner/fence/lease
-    // CAS before touching the safety latch.
-    lease = { ...enabledLease.authority };
-    return executeOutputControlOperation(
-      invoke,
-      { kind: "release_blackout", lease },
-      { skipPublicLeaseQuery: "enabled-lease-proof" },
-    );
-  } else {
-    throw new Error(
-      "Blackout control requires one active local Both output lease; resolve output ownership in Setup > I/O first. Blackout remains engaged.",
-    );
-  }
-  return executeOutputControl(invoke, { kind: "release_blackout", lease });
 }
 
 /** Targeted blackout never arms previously inactive physical outputs. */

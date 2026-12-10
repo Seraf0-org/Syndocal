@@ -62,7 +62,7 @@ const projectReplacement = args.includes('--project-replacement');
 if (projectReplacement) {
   args.splice(args.indexOf('--project-replacement'), 1);
   assert.ok(!args.some(arg => ['--project-replacement-preflight', '--recovery-storage', '--display-window', '--runtime-authority',
-    '--controller-event-pressure', '--controller-safety-pressure', '--controller-burst', '--controller-inflight',
+    '--controller-event-pressure', '--controller-burst', '--controller-inflight',
     '--controller-expiry', '--controller-restart', '--controller-output', '--authored-controls', '--input-diagnostics',
     '--backup-json', '--project-json', '--lease-expiry', '--tap-bpm', '--diagnostics', '--external-high-risk', '--external-revocation'].includes(arg)),
   'Typed project replacement owns a separate native project/file lane');
@@ -71,7 +71,7 @@ const projectReplacementPreflight = args.includes('--project-replacement-preflig
 if (projectReplacementPreflight) {
   args.splice(args.indexOf('--project-replacement-preflight'), 1);
   assert.ok(!args.some(arg => ['--recovery-storage', '--display-window', '--runtime-authority', '--controller-event-pressure',
-    '--controller-safety-pressure', '--controller-burst', '--controller-inflight', '--controller-expiry',
+    '--controller-burst', '--controller-inflight', '--controller-expiry',
     '--controller-restart', '--controller-output', '--authored-controls', '--input-diagnostics', '--backup-json',
     '--project-json', '--lease-expiry', '--tap-bpm', '--diagnostics', '--external-high-risk', '--external-revocation'].includes(arg)),
   'Project replacement preflight owns a separate native project/managed-output lane');
@@ -80,7 +80,7 @@ const recoveryStorage = args.includes('--recovery-storage');
 if (recoveryStorage) {
   args.splice(args.indexOf('--recovery-storage'), 1);
   assert.ok(!args.some(arg => ['--display-window', '--runtime-authority', '--controller-event-pressure',
-    '--controller-safety-pressure', '--controller-burst', '--controller-inflight', '--controller-expiry',
+    '--controller-burst', '--controller-inflight', '--controller-expiry',
     '--controller-restart', '--controller-output', '--authored-controls', '--input-diagnostics', '--backup-json',
     '--project-json', '--lease-expiry', '--tap-bpm', '--diagnostics', '--external-high-risk', '--external-revocation'].includes(arg)),
   'Recovery storage acceptance owns a separate native profile/restart lane');
@@ -97,15 +97,14 @@ if (displayWindow) {
 const runtimeAuthority = args.includes('--runtime-authority');
 if (runtimeAuthority) {
   args.splice(args.indexOf('--runtime-authority'), 1);
-  assert.ok(!args.some(arg => ['--controller-event-pressure', '--controller-safety-pressure', '--controller-burst',
+  assert.ok(!args.some(arg => ['--controller-event-pressure', '--controller-burst',
     '--controller-inflight', '--controller-expiry', '--controller-restart', '--controller-output', '--authored-controls',
     '--input-diagnostics', '--backup-json', '--project-json', '--lease-expiry', '--tap-bpm', '--diagnostics',
     '--external-high-risk', '--external-revocation'].includes(arg)), 'Runtime authority reads own a separate read-only lane');
 }
 const controllerEventPressure = args.includes('--controller-event-pressure');
 if (controllerEventPressure) args.splice(args.indexOf('--controller-event-pressure'), 1);
-const controllerSafetyPressure = args.includes('--controller-safety-pressure');
-if (controllerSafetyPressure) args.splice(args.indexOf('--controller-safety-pressure'), 1);
+assert.ok(!args.includes('--controller-safety-pressure'), 'The separate safety blackout lane was removed with the S0 latch');
 const controllerBurst = args.includes('--controller-burst');
 if (controllerBurst) args.splice(args.indexOf('--controller-burst'), 1);
 const controllerInFlight = args.includes('--controller-inflight');
@@ -151,9 +150,7 @@ assert.ok(!controllerInFlight || !(controllerOutput || controllerRestart || cont
   'Live native in-flight crash owns a separate project/output/file/process lane');
 assert.ok(!controllerBurst || !(controllerInFlight || controllerOutput || controllerRestart || controllerExpiry || projectJson || backupJson || leaseExpiry || externalHighRisk || externalRevocation || tapBpm || diagnostics),
   'Live native burst owns a separate project/output/request lane');
-assert.ok(!controllerSafetyPressure || !(controllerBurst || controllerInFlight || controllerOutput || controllerRestart || controllerExpiry || projectJson || backupJson || leaseExpiry || externalHighRisk || externalRevocation || tapBpm || diagnostics),
-  'Live native safety pressure owns a separate project/output/request/revocation lane');
-assert.ok(!controllerEventPressure || !(controllerSafetyPressure || controllerBurst || controllerInFlight || controllerOutput || controllerRestart || controllerExpiry || projectJson || backupJson || leaseExpiry || externalHighRisk || externalRevocation || tapBpm || diagnostics),
+assert.ok(!controllerEventPressure || !(controllerBurst || controllerInFlight || controllerOutput || controllerRestart || controllerExpiry || projectJson || backupJson || leaseExpiry || externalHighRisk || externalRevocation || tapBpm || diagnostics),
   'Live native event pressure owns a separate project/output/observation lane');
 const take = name => { const index = args.indexOf(name); assert.ok(index >= 0 && index + 1 < args.length, `Required: ${name}`); return args.splice(index, 2)[1]; };
 const executable = take('--expected-executable');
@@ -330,18 +327,6 @@ try {
     assert.notEqual(backend.descriptor.instanceId, priorInstance);
     checks.push({ check: 'event-pressure-owned-process-reset-before-common-lifecycle', passed: true });
     first = backend.descriptor;
-  }
-  if (controllerSafetyPressure) {
-    for (const safetyPressure of ['saturation', 'kill_switch']) {
-      await nativeControllerOutput(backend, options, checks, { safetyPressure });
-      const priorInstance = backend.descriptor.instanceId;
-      await stop();
-      await start();
-      await pair(); await install();
-      assert.notEqual(backend.descriptor.instanceId, priorInstance);
-      checks.push({ check: `native-${safetyPressure}-owned-restart-restores-empty-disarmed-qa`, passed: true });
-    }
-    first = await readDescriptor(options);
   }
   if (controllerExpiry) await nativeControllerOutput(backend, options, checks, { leaseExpiry: true });
   if (controllerRestart || controllerInFlight) {
@@ -602,11 +587,6 @@ await fs.writeFile(evidence, `${JSON.stringify({ schemaVersion: 1, timestamp: ne
     displayWindowPhysicalCoreSha256: createHash('sha256').update(await fs.readFile(new URL('../../app/src-tauri/src/main.rs', import.meta.url))).digest('hex'),
     stdioHarnessSha256: createHash('sha256').update(await fs.readFile(new URL('./native-stdio-session.mjs', import.meta.url))).digest('hex'),
   } : {}),
-  ...(controllerSafetyPressure ? {
-    safetyPressureHarnessSha256: createHash('sha256').update(await fs.readFile(new URL('./native-controller-safety-pressure.mjs', import.meta.url))).digest('hex'),
-    controllerOutputHarnessSha256: createHash('sha256').update(await fs.readFile(new URL('./native-controller-output.mjs', import.meta.url))).digest('hex'),
-    stdioHarnessSha256: createHash('sha256').update(await fs.readFile(new URL('./native-stdio-session.mjs', import.meta.url))).digest('hex'),
-  } : {}),
   ...(externalRevocation ? {
     revocationHarnessSha256: createHash('sha256').update(await fs.readFile(new URL('./native-high-risk-revocation.mjs', import.meta.url))).digest('hex'),
     revocationTransport: 'Separate stdio MCP requests, native claim/revoke/execute commands; QA renderer generation retired immediately before graceful close',
@@ -620,7 +600,6 @@ await fs.writeFile(evidence, `${JSON.stringify({ schemaVersion: 1, timestamp: ne
     : recoveryStorage ? 'Actual isolated WebView2 recovery storage preservation and actionable production startup error across native restarts; unchanged empty native checkpoint/journal and closed output gates. No recovery load/discard UI action, successful recovery acknowledgement, browser write/quota fault, older-generation fallback, full upgrade/template/backup/recovery matrix, physical output or release acceptance'
     : displayWindow ? 'Actual native small decorated enabled Display shell/GPU lifecycle on the editor monitor through authenticated MCP, exact grants/fences/lease and terminal receipt replay. Private empty composition, no media/audio/active DMX route or fixture. No visible content/color/pixel, fullscreen/topology/hotplug, AddDisplay, all output operations, hardware/venue or release acceptance'
     : controllerEventPressure ? 'Actual native 2048-record retention gap, authenticated MCP slow subscriber, authoritative resnapshot and exact runtime-delta convergence under 64-slot pending broker pressure with live whole-image loopback output. Local fenced Loop changes keep the established 4/s rate; real production query adapter completes individually claimed reads. No Engine command-queue saturation, every adapter/event, complete tick/frame/audio/UI budget, physical device, venue or release acceptance'
-    : controllerSafetyPressure ? 'Actual 64-slot external broker pending saturation, 10000 R4 intents and local native S0 all-zero loopback output before/after revocation and while Kill Switch is active. Existing renderer registration retains immutable external work; no Engine command-queue saturation, complete tick/frame/audio/UI budget, publisher event-gap, physical device, venue or release acceptance'
       : controllerBurst ? 'Actual 10000 stdio discovery and 10000 R4 master intents with software loopback ArtDMX reception and measured packet intervals only; no complete output tick/frame/audio/UI budget, publisher event-gap, local priority Blackout under saturation, physical device, venue or release acceptance'
       : controllerInFlight ? 'Actual native queued, claimed and native-committed R4 master/R5 diagnostic requests interrupted before broker completion; unknown restart status never re-executes, software loopback re-Arm remains explicit and owned export bytes remain intact. No physical fixtures, recording/authored crash matrix, worker-internal interruption, full durable mutation completion or release acceptance'
       : controllerRestart ? 'Actual native forced process termination/restart and explicit re-Arm with software loopback reception only; no physical fixtures, venue, serial DMX, video, worker-specific failure, in-flight mutation crash durability or whole controller-loss/re-arm acceptance'

@@ -22,13 +22,10 @@ fn configure(
     fail: bool,
 ) -> Result<(), String> {
     let before = runtime.build_snapshot(0);
-    let safety = runtime.shared_telemetry.safety_blackout_authority();
     let (ack, receiver) = mpsc::sync_channel(1);
     runtime.apply_command(EngineCommand::SetNetworkDmxRoutesPublished {
         expected_outputs: before.dmx_outputs.clone(),
         routes,
-        expected_safety_epoch: safety.epoch,
-        expected_safety_generation: safety.generation,
         expires_at: Instant::now() + Duration::from_secs(1),
         ack,
     });
@@ -138,18 +135,15 @@ fn network_dmx_routes_failed_publication_restores_exact_prior_senders() {
 }
 
 #[test]
-fn network_dmx_routes_stale_expired_and_safety_changes_do_not_mutate_routes() {
+fn network_dmx_routes_stale_expired_and_duplicate_changes_do_not_mutate_routes() {
     let mut runtime = runtime();
     let before = runtime.build_snapshot(0).dmx_outputs;
-    let safety = runtime.shared_telemetry.safety_blackout_authority();
     let requested = vec![route(1, 16455, NetworkDmxProtocol::ArtNet)];
     assert!(
         runtime
             .apply_network_dmx_routes(
                 &[],
                 &requested,
-                safety.epoch,
-                safety.generation,
                 Instant::now() + Duration::from_secs(1)
             )
             .is_err()
@@ -159,8 +153,6 @@ fn network_dmx_routes_stale_expired_and_safety_changes_do_not_mutate_routes() {
             .apply_network_dmx_routes(
                 &before,
                 &requested,
-                safety.epoch,
-                safety.generation,
                 Instant::now() - Duration::from_secs(1)
             )
             .is_err()
@@ -169,20 +161,7 @@ fn network_dmx_routes_stale_expired_and_safety_changes_do_not_mutate_routes() {
         runtime
             .apply_network_dmx_routes(
                 &before,
-                &requested,
-                safety.epoch,
-                safety.generation + 1,
-                Instant::now() + Duration::from_secs(1)
-            )
-            .is_err()
-    );
-    assert!(
-        runtime
-            .apply_network_dmx_routes(
-                &before,
                 &[requested[0].clone(), requested[0].clone()],
-                safety.epoch,
-                safety.generation,
                 Instant::now() + Duration::from_secs(1)
             )
             .is_err()
@@ -307,7 +286,7 @@ fn complete_network_table_rejects_standby() {
 }
 
 #[test]
-fn complete_network_table_configures_under_exact_s0_without_releasing_it() {
+fn complete_network_table_configures_and_sends_the_live_frame() {
     let mut runtime = runtime();
     let mut request = sample_patch_request("Blackout configured fixture", 1);
     request.universe = 7;
@@ -321,8 +300,6 @@ fn complete_network_table_configures_under_exact_s0_without_releasing_it() {
         attribute: "Dimmer".into(),
         value: 149 * 257,
     });
-    let (_, safety) = runtime.shared_telemetry.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
     receiver
         .set_read_timeout(Some(Duration::from_secs(1)))
@@ -337,18 +314,9 @@ fn complete_network_table_configures_under_exact_s0_without_releasing_it() {
         false,
     )
     .unwrap();
-    assert_eq!(runtime.shared_telemetry.safety_blackout_authority(), safety);
     let snapshot = RwLock::new(runtime.build_snapshot(0));
     runtime.tick(1, &snapshot);
     let mut packet = [0; 530];
-    assert_eq!(receiver.recv(&mut packet).unwrap(), 530);
-    assert_eq!(&packet[18..], &[0; 512]);
-    let (_, _, released) = runtime
-        .shared_telemetry
-        .release_safety_blackout(safety.epoch, safety.generation)
-        .unwrap();
-    runtime.safety_blackout_engaged = released.engaged;
-    runtime.tick(2, &snapshot);
     assert_eq!(receiver.recv(&mut packet).unwrap(), 530);
     assert_eq!(packet[18], 149);
 }

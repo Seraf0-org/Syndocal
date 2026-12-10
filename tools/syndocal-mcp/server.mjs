@@ -39,8 +39,6 @@ const CANONICAL_OPERATION_IDS = new Set([
   'syndocal.runtime.timeline.transport.set_playing.v1',
   'syndocal.runtime.timeline.loop.commit.v1',
   'syndocal.runtime.timeline.follow.abort.v1',
-  'syndocal.safety.blackout.engage.v1',
-  'syndocal.output.blackout.release.v2',
   'syndocal.output.blackout.set.v2',
   'syndocal.output.lighting.master.set.v2',
   'syndocal.output.group.submaster.set.v2',

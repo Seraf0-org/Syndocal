@@ -145,13 +145,6 @@ impl OutputLeaseKeepaliveFailStopPorts for Ports {
         self.call("cancel")
     }
 
-    fn request_safety_blackout(
-        &mut self,
-        _: &OutputLeaseKeepaliveFailStopPlan,
-    ) -> Result<(), OutputLeaseKeepalivePortError> {
-        self.call("s0")
-    }
-
     fn advance_failure_fence(
         &mut self,
         _: &OutputLeaseKeepaliveFailStopPlan,
@@ -970,10 +963,7 @@ fn durable_enable_arm_failure_returns_a_bound_fail_stop_without_idle_preflight()
     else {
         panic!("bound admission failure plan must execute")
     };
-    assert_eq!(
-        ports.calls,
-        ["cancel", "s0", "fence", "dmx", "spout", "persist"]
-    );
+    assert_eq!(ports.calls, ["cancel", "fence", "dmx", "spout", "persist"]);
     assert_eq!(
         manager.complete_fail_stop(execution).unwrap(),
         OutputLeaseKeepaliveFailStopCompletion::Completed
@@ -1012,7 +1002,7 @@ fn duplicate_durable_enable_while_faulting_resumes_the_captured_plan_after_adapt
         execute_fail_stop_plan(&mut ports, captured),
         OutputLeaseKeepaliveFailStopExecutionOutcome::StaleNoop
     ));
-    assert_eq!(ports.calls.len(), 6);
+    assert_eq!(ports.calls.len(), 5);
     assert_eq!(manager.snapshot().state, OutputLeaseKeepaliveState::Faulted);
 }
 
@@ -1209,7 +1199,7 @@ fn expired_registry_renewal_returns_a_receipt_that_faults_the_same_run() {
 }
 
 #[test]
-fn fail_stop_executes_s0_before_retirement_in_canonical_order() {
+fn fail_stop_executes_retirement_in_canonical_order() {
     let (registry, _grant, receipt) = registry_with_grant(60_000);
     let (mut manager, run) = arm(&registry, &receipt, 1);
     let plan = manager
@@ -1217,10 +1207,7 @@ fn fail_stop_executes_s0_before_retirement_in_canonical_order() {
         .unwrap();
     let mut ports = Ports::default();
     execute_current_plan(&mut manager, &mut ports, plan);
-    assert_eq!(
-        ports.calls,
-        ["cancel", "s0", "fence", "dmx", "spout", "persist"]
-    );
+    assert_eq!(ports.calls, ["cancel", "fence", "dmx", "spout", "persist"]);
 }
 
 #[test]
@@ -1241,7 +1228,7 @@ fn stale_fail_stop_plan_loses_the_execution_claim_without_port_calls() {
         execute_fail_stop_plan(&mut ports, old),
         OutputLeaseKeepaliveFailStopExecutionOutcome::StaleNoop
     ));
-    assert_eq!(ports.calls.len(), 6);
+    assert_eq!(ports.calls.len(), 5);
     assert_eq!(
         manager.complete_fail_stop(execution).unwrap(),
         OutputLeaseKeepaliveFailStopCompletion::Completed

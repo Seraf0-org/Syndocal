@@ -955,7 +955,6 @@ impl SyphonRouteWorker {
                     let presentation_sample = render_engine.video_presentation_sample();
                     let snapshot = &presentation_sample.snapshot;
                     let ownership = render_engine.output_ownership_status();
-                    let blackout_authority = render_engine.safety_blackout_authority();
                     renderer
                         .frame_provider_mut()
                         .set_bpm(Some(snapshot.clock.bpm));
@@ -965,7 +964,6 @@ impl SyphonRouteWorker {
                         protocol::VideoOutputKind::SyphonServer,
                         &presentation_sample,
                         ownership,
-                        blackout_authority,
                         output_id,
                         &render_sender_name,
                     )
@@ -1788,7 +1786,7 @@ fn syphon_render_error_decision(
     String,
 > {
     match error {
-        OutputPresentationRevalidationError::SafetyChanged(reason)
+        OutputPresentationRevalidationError::BlackoutChanged(reason)
         | OutputPresentationRevalidationError::PresentationChanged(reason) => Ok((
             TimelineFollowOutputRenderDecision::Retry {
                 reason,
@@ -2036,7 +2034,6 @@ mod tests {
             protocol::VideoOutputKind::SyphonServer,
             &engine.video_presentation_sample(),
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             &format!("Test Syphon {output_id}"),
         )

@@ -6,7 +6,6 @@ export async function nativeProjectReplacementPreflight({ backend, promote, gran
   authority, checkpoint, ownership, stable, awaitImage, full, zero, pause, packets, healthy, ownerId, load, file, checks }) {
   await promote();
   await grant('output', 'syndocal.output.enable.v2');
-  await grant('output', 'syndocal.output.blackout.release.v2');
   // This bundle also includes the free-running preview clock. Compare the
   // complete authority metadata separately from its volatile rendered image.
   const readAuthority = async () => { const { snapshot, ...metadata } = await authority(); return metadata; };
@@ -60,14 +59,7 @@ export async function nativeProjectReplacementPreflight({ backend, promote, gran
   await pause(500); healthy();
   assert.equal(packets(), stopped, 'Valid Open must stop its managed loopback sender');
   checks.push({ check: 'native-valid-open-retires-managed-output', passed: true });
-  const reenabled = accepted((await output('syndocal.output.enable.v2', { kind: 'enable_output' })).receipt);
-  assert.equal((await backend.invoke('get_snapshot')).snapshot.safety_blackout_engaged, true,
-    'Managed replacement leaves S0 engaged; Enable alone cannot silently release it');
-  await awaitImage(zero);
-  const safeReenable = await stable('native-explicit-reenable-retains-s0-zero-image', zero);
-  checks.push({ check: 'native-enable-after-project-replacement-retains-s0-and-live-zero-image', passed: true, ...safeReenable.observation });
-  accepted((await output('syndocal.output.blackout.release.v2', { kind: 'release_blackout', lease: reenabled.lease_result.authority })).receipt);
-  assert.equal((await backend.invoke('get_snapshot')).snapshot.safety_blackout_engaged, false);
+  accepted((await output('syndocal.output.enable.v2', { kind: 'enable_output' })).receipt);
   await awaitImage(full);
   const renewedLive = await stable('native-reenabled-full-image-before-valid-new', full);
   checks.push({ check: 'native-explicit-reenable-after-valid-open-produces-live-whole-image', passed: true, ...renewedLive.observation });
@@ -78,8 +70,6 @@ export async function nativeProjectReplacementPreflight({ backend, promote, gran
   assert.equal(created.ok, true, JSON.stringify(created));
   assert.equal((await authority()).project_epoch, current.project_epoch + 1);
   assert.deepEqual((await checkpoint()).snapshot.fixtures, []);
-  assert.equal((await backend.invoke('get_snapshot')).snapshot.safety_blackout_engaged, false,
-    'An empty desktop New must not carry the retirement latch');
   assert.equal((await ownership()).lighting_allowed, false);
   assert.equal((await ownership()).video_allowed, false);
   await awaitImage(zero);

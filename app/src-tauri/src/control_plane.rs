@@ -20,7 +20,7 @@ use protocol::control_plane::{
 };
 use protocol::control_plane_command::{
     CUE_LIST_DELETE_OPERATION_ID, CUE_LIST_RENAME_OPERATION_ID, CUE_LIST_REORDER_OPERATION_ID,
-    OUTPUT_BLACKOUT_RELEASE_OPERATION_ID, OUTPUT_BLACKOUT_SET_OPERATION_ID,
+    OUTPUT_BLACKOUT_SET_OPERATION_ID,
     OUTPUT_CONTROL_AUTHORITY_QUERY_OPERATION_ID, OUTPUT_CONTROL_COMMAND_SCHEMA_VERSION,
     OUTPUT_DISPLAY_ADD_OPERATION_ID, OUTPUT_DISPLAY_WINDOW_SET_OPEN_OPERATION_ID,
     OUTPUT_EXTERNAL_ADD_OPERATION_ID, OUTPUT_VIDEO_CONFIGURE_OPERATION_ID,
@@ -42,7 +42,7 @@ use protocol::control_plane_command::{
     OUTPUT_USB_DMX_UNIVERSE_ROUTE_STOP_OPERATION_ID,
     OUTPUT_SHOW_SPOUT_OUTPUTS_ENABLE_OPERATION_ID, OUTPUT_SHOW_SPOUT_OUTPUTS_RESET_OPERATION_ID,
     OUTPUT_STANDBY_TAKEOVER_OPERATION_ID, OUTPUT_VIDEO_COMPOSITION_ASSIGN_OPERATION_ID,
-    SAFETY_BLACKOUT_ENGAGE_OPERATION_ID, SCENE_CREATE_AUTHORITATIVE_V1_OPERATION_ID,
+    SCENE_CREATE_AUTHORITATIVE_V1_OPERATION_ID,
     SET_EFFECT_ENABLED_OPERATION_ID, TIMELINE_FOLLOW_ABORT_AUTHORITY_QUERY_OPERATION_ID,
     TIMELINE_FOLLOW_ABORT_OPERATION_ID, TIMELINE_LOOP_RUNTIME_AUTHORITY_QUERY_OPERATION_ID,
     TIMELINE_LOOP_RUNTIME_OPERATION_ID, TIMELINE_TRANSPORT_AUTHORITY_QUERY_OPERATION_ID,
@@ -72,9 +72,9 @@ const KEYBOARD_SHORTCUT_SOURCE_MANIFEST: &str =
 const KEYBOARD_SHORTCUT_SOURCE_MANIFEST_SCHEMA_VERSION: u16 = 1;
 const KEYBOARD_APP_SHORTCUT_SOURCE_COUNT: usize = 30;
 const KEYBOARD_PROJECT_FILE_SHORTCUT_SOURCE_COUNT: usize = 3;
-const FROZEN_TAURI_ROUTE_ADMISSION_COUNT: usize = 596;
+const FROZEN_TAURI_ROUTE_ADMISSION_COUNT: usize = 594;
 const FROZEN_TAURI_ROUTE_ADMISSION_SHA256: &str =
-    "928d220cd821527d806f71ff73df444cc9c773474c85c74c7375542902e45a5c";
+    "53d2e3b4bb2a3c2db27d950624b4fdf84a2b4c035e738dec67016af7bc5668ad";
 /// The command source is parsed and validated exactly once.  Local discovery
 /// calls only clone this immutable, validated value; they never parse source
 /// text or make an external request on the invocation path.
@@ -217,7 +217,7 @@ fn classify_registered_tauri_route(command: &str) -> Option<TauriRouteAdmissionC
         command,
         // The role handlers apply Standby only: they disarm output and can
         // never arm it, which needs the authenticated OutputControl path.
-        "safety_blackout_engage_v1" | "set_output_ownership_role" | "arm_output_ownership_role"
+        "set_output_ownership_role" | "arm_output_ownership_role"
     ) {
         Class::SafetyMutation
     } else if matches!(
@@ -522,7 +522,6 @@ fn is_tauri_runtime_mutation(command: &str) -> bool {
             // until an external adapter and query schema are separately reviewed.
             | "replace_video_authoring_lease_v1"
             | "refresh_video_layer_metadata"
-            | "release_blackout_output_control_v2"
             | "set_blackout_output_control_v2"
             | "set_group_submaster_output_control_v2"
             | "set_lighting_master_output_control_v2"
@@ -1077,16 +1076,6 @@ fn canonical_source_inventory_descriptor(
                 ),
             }
         }
-        CanonicalSourceFamily::EngineCommand
-            if descriptor.source_id == "safety_blackout_engage_published" =>
-        {
-            SourceDisposition::InternalStepOf {
-                target: SourceKey::new(
-                    CanonicalSourceFamily::TauriCommand,
-                    "safety_blackout_engage_v1",
-                ),
-            }
-        }
         _ => SourceDisposition::Unclassified {
             reason: effect_enabled_unclassified_reason(descriptor)
                 .unwrap_or_else(|| unclassified_reason(source_family))
@@ -1304,8 +1293,6 @@ enum ReviewedCanonicalOperation {
     SetTimelineTransportPlaying,
     CommitTimelineLoopRuntime,
     AbortTimelineFollow,
-    EngageSafetyBlackout,
-    ReleaseBlackout,
     SetBlackout,
     SetLightingMaster,
     SetGroupSubmaster,
@@ -1360,8 +1347,6 @@ impl ReviewedCanonicalOperation {
             Self::SetTimelineTransportPlaying => TIMELINE_TRANSPORT_SET_PLAYING_OPERATION_ID,
             Self::CommitTimelineLoopRuntime => TIMELINE_LOOP_RUNTIME_OPERATION_ID,
             Self::AbortTimelineFollow => TIMELINE_FOLLOW_ABORT_OPERATION_ID,
-            Self::EngageSafetyBlackout => SAFETY_BLACKOUT_ENGAGE_OPERATION_ID,
-            Self::ReleaseBlackout => OUTPUT_BLACKOUT_RELEASE_OPERATION_ID,
             Self::SetBlackout => OUTPUT_BLACKOUT_SET_OPERATION_ID,
             Self::SetLightingMaster => OUTPUT_LIGHTING_MASTER_SET_OPERATION_ID,
             Self::SetGroupSubmaster => OUTPUT_GROUP_SUBMASTER_SET_OPERATION_ID,
@@ -1433,8 +1418,6 @@ fn reviewed_canonical_operation(command: &str) -> Option<ReviewedCanonicalOperat
             Some(ReviewedCanonicalOperation::CommitTimelineLoopRuntime)
         }
         "abort_timeline_follow_runtime_v1" => Some(ReviewedCanonicalOperation::AbortTimelineFollow),
-        "safety_blackout_engage_v1" => Some(ReviewedCanonicalOperation::EngageSafetyBlackout),
-        "release_blackout_output_control_v2" => Some(ReviewedCanonicalOperation::ReleaseBlackout),
         "set_blackout_output_control_v2" => Some(ReviewedCanonicalOperation::SetBlackout),
         "set_lighting_master_output_control_v2" => {
             Some(ReviewedCanonicalOperation::SetLightingMaster)
@@ -1608,17 +1591,6 @@ fn canonical_descriptor_for_source(
             AdapterPolicy::LocalWindowRuntimeSafetyMutation,
             ReceiptPolicy::ExactTerminalReceipt,
         ),
-        ReviewedCanonicalOperation::EngageSafetyBlackout => (
-            OperationClass::Mutation,
-            vec![
-                OperationCapability::LocalWindowBound,
-                OperationCapability::SafetyBlackoutEngage,
-                OperationCapability::AllowedDuringFullLock,
-            ],
-            OperationIdempotency::Mutating,
-            AdapterPolicy::LocalWindowEmergencySafetyMutation,
-            ReceiptPolicy::ExactTerminalReceipt,
-        ),
         ReviewedCanonicalOperation::ArmOutputOwnership
         | ReviewedCanonicalOperation::TakeOverStandby
         | ReviewedCanonicalOperation::AssignVideoOutputComposition
@@ -1642,8 +1614,7 @@ fn canonical_descriptor_for_source(
             AdapterPolicy::LocalWindowDangerousOutputControl,
             ReceiptPolicy::ExactTerminalReceipt,
         ),
-        ReviewedCanonicalOperation::ReleaseBlackout
-        | ReviewedCanonicalOperation::SetDisplayWindowOpen
+        ReviewedCanonicalOperation::SetDisplayWindowOpen
         | ReviewedCanonicalOperation::SetBlackout
         | ReviewedCanonicalOperation::SetLightingMaster
         | ReviewedCanonicalOperation::SetGroupSubmaster
@@ -1684,12 +1655,9 @@ fn canonical_descriptor_for_source(
         class,
         risk: if matches!(reviewed, ReviewedCanonicalOperation::NewProject | ReviewedCanonicalOperation::OpenProject | ReviewedCanonicalOperation::RestoreProjectBackup | ReviewedCanonicalOperation::SaveProjectFile | ReviewedCanonicalOperation::SaveProjectAsFile | ReviewedCanonicalOperation::SaveUserTemplateFile | ReviewedCanonicalOperation::SaveProjectBackupFile | ReviewedCanonicalOperation::DeleteProjectBackupFile | ReviewedCanonicalOperation::ManageProjectBackupDeletionJournal | ReviewedCanonicalOperation::AcknowledgeProjectFile) {
             OperationRisk::R5
-        } else if matches!(reviewed, ReviewedCanonicalOperation::EngageSafetyBlackout) {
-            OperationRisk::S0
         } else if matches!(
             reviewed,
-            ReviewedCanonicalOperation::ReleaseBlackout
-                | ReviewedCanonicalOperation::ArmOutputOwnership
+            ReviewedCanonicalOperation::ArmOutputOwnership
                 | ReviewedCanonicalOperation::TakeOverStandby
                 | ReviewedCanonicalOperation::AddDisplayOutput
                 | ReviewedCanonicalOperation::AddExternalOutput
@@ -1740,8 +1708,6 @@ fn canonical_descriptor_for_source(
             ReviewedCanonicalOperation::SetEffectEnabled | ReviewedCanonicalOperation::ReorderCueLists
                 | ReviewedCanonicalOperation::RenameCueList | ReviewedCanonicalOperation::DeleteCueList
                 | ReviewedCanonicalOperation::CreateSceneAuthoritativeV1 | ReviewedCanonicalOperation::SetTimelineTransportPlaying
-                | ReviewedCanonicalOperation::EngageSafetyBlackout
-                | ReviewedCanonicalOperation::ReleaseBlackout
                 | ReviewedCanonicalOperation::ArmOutputOwnership
                 | ReviewedCanonicalOperation::TakeOverStandby
                 | ReviewedCanonicalOperation::AddDisplayOutput
@@ -1791,8 +1757,6 @@ fn canonical_descriptor_for_source(
             ReviewedCanonicalOperation::SetTimelineTransportPlaying
                 | ReviewedCanonicalOperation::CommitTimelineLoopRuntime
                 | ReviewedCanonicalOperation::AbortTimelineFollow
-                | ReviewedCanonicalOperation::EngageSafetyBlackout
-                | ReviewedCanonicalOperation::ReleaseBlackout
                 | ReviewedCanonicalOperation::ArmOutputOwnership
                 | ReviewedCanonicalOperation::TakeOverStandby
                 | ReviewedCanonicalOperation::AddDisplayOutput
@@ -1836,16 +1800,13 @@ fn canonical_descriptor_for_source(
             RatePolicy::FailClosed
         },
         payload_policy: PayloadPolicy::FailClosed,
-        consent_policy: if matches!(reviewed, ReviewedCanonicalOperation::EngageSafetyBlackout) {
-            ConsentPolicy::NotRequiredForSafetyOnly
-        } else if matches!(
+        consent_policy: if matches!(
             reviewed,
             ReviewedCanonicalOperation::EnableOutput
                 | ReviewedCanonicalOperation::AddDisplayOutput
                 | ReviewedCanonicalOperation::AddExternalOutput
                 | ReviewedCanonicalOperation::ConfigureVideoOutput
                 | ReviewedCanonicalOperation::RemoveVideoOutput
-                | ReviewedCanonicalOperation::ReleaseBlackout
                 | ReviewedCanonicalOperation::SetDisplayWindowOpen
                 | ReviewedCanonicalOperation::SetBlackout
                 | ReviewedCanonicalOperation::SetLightingMaster
@@ -2128,22 +2089,10 @@ fn descriptor_for_command(operation_id: &str) -> OperationDescriptor {
             TIMELINE_FOLLOW_ABORT_OPERATION_ID,
         );
     }
-    if operation_id == "safety_blackout_engage_v1" {
-        return unavailable_descriptor_for_semantic_operation(
-            operation_id,
-            SAFETY_BLACKOUT_ENGAGE_OPERATION_ID,
-        );
-    }
     if operation_id == "set_blackout_output_control_v2" {
         return unavailable_descriptor_for_semantic_operation(
             operation_id,
             OUTPUT_BLACKOUT_SET_OPERATION_ID,
-        );
-    }
-    if operation_id == "release_blackout_output_control_v2" {
-        return unavailable_descriptor_for_semantic_operation(
-            operation_id,
-            OUTPUT_BLACKOUT_RELEASE_OPERATION_ID,
         );
     }
     if operation_id == "arm_output_control_v2" {
@@ -2270,8 +2219,7 @@ fn command_schema(operation_id: &str, direction: &str) -> SchemaIdentity {
         name: format!("{operation_id}.{direction}"),
         version: if matches!(
             operation_id,
-            OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
-                | OUTPUT_BLACKOUT_SET_OPERATION_ID
+            OUTPUT_BLACKOUT_SET_OPERATION_ID
                 | OUTPUT_OWNERSHIP_ARM_OPERATION_ID
                 | OUTPUT_STANDBY_TAKEOVER_OPERATION_ID
                 | OUTPUT_DISPLAY_ADD_OPERATION_ID
@@ -2678,9 +2626,9 @@ mod tests {
         assert_eq!(counts[&TauriRouteAdmissionClass::ProjectReplacement], 11);
         assert_eq!(counts[&TauriRouteAdmissionClass::ProjectHistory], 3);
         assert_eq!(counts[&TauriRouteAdmissionClass::LocalPhysicalMutation], 8);
-        assert_eq!(counts[&TauriRouteAdmissionClass::RuntimeMutation], 183);
+        assert_eq!(counts[&TauriRouteAdmissionClass::RuntimeMutation], 182);
         assert_eq!(counts[&TauriRouteAdmissionClass::FileExportMutation], 30);
-        assert_eq!(counts[&TauriRouteAdmissionClass::SafetyMutation], 3);
+        assert_eq!(counts[&TauriRouteAdmissionClass::SafetyMutation], 2);
         assert_eq!(counts[&TauriRouteAdmissionClass::RecoveryMaintenance], 28);
         assert_eq!(counts[&TauriRouteAdmissionClass::Retired], 27);
         // The machine-role selector's Standby (disarm) must stay reachable;
@@ -2747,7 +2695,7 @@ mod tests {
         // Spout reset account for the six manifest entries below.
         // RequestPlaybackLayerSnapshot (DEC-PLAYBACK-LAYER-001) adds one
         // read-only Engine source.
-        const ENGINE_COMMAND_COUNT: usize = 287;
+        const ENGINE_COMMAND_COUNT: usize = 285;
         const REMOTE_INPUT_EVENT_COUNT: usize = 51;
         const REMOTE_CLIENT_REQUEST_COUNT: usize = 7;
         const REMOTE_WIRE_OPERATION_COUNT: usize = 58;
@@ -2777,7 +2725,7 @@ mod tests {
         // add two more of each. Native output cadence health adds one read-only
         // Tauri source and one frontend invocation source; the read-only Media
         // Health folder listing (`select_media_relink_folder`) adds one more of each.
-        const FRONTEND_INVOKE_COUNT: usize = 516;
+        const FRONTEND_INVOKE_COUNT: usize = 514;
         assert_eq!(MIDI_OSC_DMX_OPERATION_COUNT, 240);
         assert_eq!(
             registry.operations.len(),
@@ -2787,7 +2735,7 @@ mod tests {
                 + MIDI_OSC_DMX_OPERATION_COUNT
                 + FRONTEND_INVOKE_COUNT
         );
-        assert_eq!(registry.operations.len(), 1755);
+        assert_eq!(registry.operations.len(), 1749);
         verify_registry_exact_set(&names, &registry).unwrap();
         let r0 = registry
             .operations
@@ -2866,10 +2814,6 @@ mod tests {
             );
         }
         for (source_id, semantic_operation_id) in [
-            (
-                "release_blackout_output_control_v2",
-                OUTPUT_BLACKOUT_RELEASE_OPERATION_ID,
-            ),
             (
                 "set_blackout_output_control_v2",
                 OUTPUT_BLACKOUT_SET_OPERATION_ID,
@@ -3184,21 +3128,22 @@ mod tests {
 
         const TAURI_COUNT: usize = FROZEN_TAURI_ROUTE_ADMISSION_COUNT;
         // 277 prior engine sources plus the distinct atomic
-        // `ResetShowSpoutOutputsExactPublished` source.
-        const ENGINE_COUNT: usize = 287;
+        // `ResetShowSpoutOutputsExactPublished` source, less the two removed
+        // safety blackout engage/release commands.
+        const ENGINE_COUNT: usize = 285;
         const REMOTE_COUNT: usize = 116;
         const MIDI_OSC_DMX_COUNT: usize = 240;
-        const FRONTEND_COUNT: usize = 516;
+        const FRONTEND_COUNT: usize = 514;
         const LEGACY_SOURCE_TOTAL: usize =
             TAURI_COUNT + ENGINE_COUNT + REMOTE_COUNT + MIDI_OSC_DMX_COUNT + FRONTEND_COUNT;
         const KEYBOARD_APP_COUNT: usize = 30;
         const KEYBOARD_PROJECT_FILE_COUNT: usize = 3;
         const SOURCE_TOTAL: usize =
             LEGACY_SOURCE_TOTAL + KEYBOARD_APP_COUNT + KEYBOARD_PROJECT_FILE_COUNT;
-        assert_eq!(LEGACY_SOURCE_TOTAL, 1755);
-        assert_eq!(SOURCE_TOTAL, 1788);
+        assert_eq!(LEGACY_SOURCE_TOTAL, 1749);
+        assert_eq!(SOURCE_TOTAL, 1782);
         assert_eq!(canonical.source_inventory.len(), SOURCE_TOTAL);
-        assert_eq!(canonical.canonical_operations.len(), 81);
+        assert_eq!(canonical.canonical_operations.len(), 79);
 
         let output_control_operations = canonical
             .canonical_operations
@@ -3206,8 +3151,7 @@ mod tests {
             .filter(|operation| {
                 matches!(
                     operation.operation_id.as_str(),
-                    OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
-                        | OUTPUT_BLACKOUT_SET_OPERATION_ID
+                    OUTPUT_BLACKOUT_SET_OPERATION_ID
                         | OUTPUT_LIGHTING_MASTER_SET_OPERATION_ID
                         | OUTPUT_GROUP_SUBMASTER_SET_OPERATION_ID
                         | OUTPUT_VIDEO_MASTER_SET_OPERATION_ID
@@ -3240,12 +3184,8 @@ mod tests {
                 )
             })
             .collect::<Vec<_>>();
-        assert_eq!(output_control_operations.len(), 31);
+        assert_eq!(output_control_operations.len(), 30);
         for (source_id, operation_id) in [
-            (
-                "release_blackout_output_control_v2",
-                OUTPUT_BLACKOUT_RELEASE_OPERATION_ID,
-            ),
             (
                 "set_blackout_output_control_v2",
                 OUTPUT_BLACKOUT_SET_OPERATION_ID,
@@ -3355,7 +3295,6 @@ mod tests {
                         | OUTPUT_EXTERNAL_ADD_OPERATION_ID
                         | OUTPUT_VIDEO_CONFIGURE_OPERATION_ID
                         | OUTPUT_VIDEO_REMOVE_OPERATION_ID
-                        | OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
                         | OUTPUT_BLACKOUT_SET_OPERATION_ID
                         | OUTPUT_DISPLAY_WINDOW_SET_OPEN_OPERATION_ID
                         | OUTPUT_LIGHTING_MASTER_SET_OPERATION_ID
@@ -3394,7 +3333,6 @@ mod tests {
                         | OUTPUT_EXTERNAL_ADD_OPERATION_ID
                         | OUTPUT_VIDEO_CONFIGURE_OPERATION_ID
                         | OUTPUT_VIDEO_REMOVE_OPERATION_ID
-                        | OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
                         | OUTPUT_BLACKOUT_SET_OPERATION_ID
                         | OUTPUT_DISPLAY_WINDOW_SET_OPEN_OPERATION_ID
                         | OUTPUT_LIGHTING_MASTER_SET_OPERATION_ID
@@ -3611,9 +3549,9 @@ mod tests {
                 )
             })
             .collect::<Vec<_>>();
-        assert_eq!(direct.len(), 81);
+        assert_eq!(direct.len(), 79);
         assert_eq!(aliases.len(), FRONTEND_COUNT);
-        assert_eq!(internal_steps.len(), 4);
+        assert_eq!(internal_steps.len(), 3);
         assert_eq!(structural_routes.len(), 1);
         // The additional atomic Show Spout Reset engine source is deliberately
         // retained as an unclassified engine source; its local Tauri route is
@@ -3647,7 +3585,7 @@ mod tests {
         // The two authoring authority routes are local-only; their frontend
         // sources are aliases, and do not create external canonical operations.
         // Saving fixture selections is one more local Stage authoring route.
-        assert_eq!(unclassified.len(), 1186);
+        assert_eq!(unclassified.len(), 1185);
         assert_eq!(support_phases.len(), 0);
         assert_eq!(
             direct.len()
@@ -3909,28 +3847,6 @@ mod tests {
                 .map(|operation| operation.operation_id.as_str()),
             Some(TIMELINE_FOLLOW_ABORT_OPERATION_ID)
         );
-        let safety_blackout_direct = direct
-            .iter()
-            .find(|source| source.source_key.source_id == "safety_blackout_engage_v1")
-            .expect("S0 safety blackout must be a direct canonical source");
-        assert_eq!(
-            canonical
-                .canonical_operation_for_source(&safety_blackout_direct.source_key)
-                .unwrap()
-                .map(|operation| operation.operation_id.as_str()),
-            Some(SAFETY_BLACKOUT_ENGAGE_OPERATION_ID)
-        );
-        let safety_blackout_alias = aliases
-            .iter()
-            .find(|source| source.source_key.source_id == "safety_blackout_engage_v1")
-            .expect("frontend S0 safety blackout must retain its canonical alias row");
-        assert_eq!(
-            canonical
-                .canonical_operation_for_source(&safety_blackout_alias.source_key)
-                .unwrap()
-                .map(|operation| operation.operation_id.as_str()),
-            Some(SAFETY_BLACKOUT_ENGAGE_OPERATION_ID)
-        );
         for (source_id, target_id) in [
             ("set_effect_enabled_published", "set_effect_enabled"),
             (
@@ -3938,10 +3854,6 @@ mod tests {
                 "set_timeline_transport_playing_runtime_v1",
             ),
             ("abort_timeline_follow", "abort_timeline_follow_runtime_v1"),
-            (
-                "safety_blackout_engage_published",
-                "safety_blackout_engage_v1",
-            ),
         ] {
             let published_step = internal_steps
                 .iter()
@@ -3967,13 +3879,9 @@ mod tests {
             if matches!(operation.operation_id.as_str(), PROJECT_NEW_OPERATION_ID | PROJECT_OPEN_OPERATION_ID | PROJECT_BACKUP_RESTORE_OPERATION_ID | "syndocal.project.save.v1" | "syndocal.project.save_as.v1" | "syndocal.project.template.save.v1" | "syndocal.project.backup.create.v1" | protocol::control_plane_file::BACKUP_DELETE_ID | protocol::control_plane_backup_management::MANAGE_ID | "syndocal.project.file.acknowledge.v1") {
                 assert_eq!(operation.risk, OperationRisk::R5);
                 assert_eq!(operation.audit, OperationAuditRequirement::Immutable);
-            } else if operation.operation_id == SAFETY_BLACKOUT_ENGAGE_OPERATION_ID {
-                assert_eq!(operation.risk, OperationRisk::S0);
-                assert_eq!(operation.audit, OperationAuditRequirement::Immutable);
             } else if matches!(
                 operation.operation_id.as_str(),
-                OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
-                    | OUTPUT_BLACKOUT_SET_OPERATION_ID
+                OUTPUT_BLACKOUT_SET_OPERATION_ID
                     | OUTPUT_OWNERSHIP_ARM_OPERATION_ID
                     | OUTPUT_STANDBY_TAKEOVER_OPERATION_ID
                     | OUTPUT_DISPLAY_ADD_OPERATION_ID
@@ -4121,37 +4029,9 @@ mod tests {
                         OperationCapability::AllowedDuringFullLock,
                     ]
                 );
-            } else if operation.operation_id == SAFETY_BLACKOUT_ENGAGE_OPERATION_ID {
-                assert_eq!(operation.class, OperationClass::Mutation);
-                assert_eq!(operation.idempotency, OperationIdempotency::Mutating);
-                assert_eq!(
-                    operation.adapter_policy,
-                    AdapterPolicy::LocalWindowEmergencySafetyMutation
-                );
-                assert_eq!(
-                    operation.receipt_policy,
-                    ReceiptPolicy::ExactTerminalReceipt
-                );
-                assert_eq!(
-                    operation.rate_policy,
-                    RatePolicy::TokenBucket4PerSecondBurst8
-                );
-                assert_eq!(
-                    operation.consent_policy,
-                    ConsentPolicy::NotRequiredForSafetyOnly
-                );
-                assert_eq!(
-                    operation.capabilities,
-                    vec![
-                        OperationCapability::LocalWindowBound,
-                        OperationCapability::SafetyBlackoutEngage,
-                        OperationCapability::AllowedDuringFullLock,
-                    ]
-                );
             } else if matches!(
                 operation.operation_id.as_str(),
-                OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
-                    | OUTPUT_BLACKOUT_SET_OPERATION_ID
+                OUTPUT_BLACKOUT_SET_OPERATION_ID
                     | OUTPUT_OWNERSHIP_ARM_OPERATION_ID
                     | OUTPUT_STANDBY_TAKEOVER_OPERATION_ID
                     | OUTPUT_DISPLAY_ADD_OPERATION_ID
@@ -4193,7 +4073,6 @@ mod tests {
                             | OUTPUT_EXTERNAL_ADD_OPERATION_ID
                             | OUTPUT_VIDEO_CONFIGURE_OPERATION_ID
                             | OUTPUT_VIDEO_REMOVE_OPERATION_ID
-                            | OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
                             | OUTPUT_BLACKOUT_SET_OPERATION_ID
                             | OUTPUT_DISPLAY_WINDOW_SET_OPEN_OPERATION_ID
                             | OUTPUT_LIGHTING_MASTER_SET_OPERATION_ID
@@ -4228,7 +4107,6 @@ mod tests {
                             | OUTPUT_EXTERNAL_ADD_OPERATION_ID
                             | OUTPUT_VIDEO_CONFIGURE_OPERATION_ID
                             | OUTPUT_VIDEO_REMOVE_OPERATION_ID
-                            | OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
                             | OUTPUT_BLACKOUT_SET_OPERATION_ID
                             | OUTPUT_DISPLAY_WINDOW_SET_OPEN_OPERATION_ID
                             | OUTPUT_LIGHTING_MASTER_SET_OPERATION_ID
@@ -4425,11 +4303,11 @@ mod tests {
     fn legacy_v1_registry_json_and_count_remain_inventory_honest() {
         let legacy = registry().unwrap();
         // Includes both native and frontend sources for generator create/update.
-        assert_eq!(legacy.operations.len(), 1755);
+        assert_eq!(legacy.operations.len(), 1749);
         let encoded = serde_json::to_value(&legacy).unwrap();
         assert_eq!(encoded["schema"]["version"], CONTROL_PLANE_SCHEMA_VERSION);
         let operations = encoded["operations"].as_array().unwrap();
-        assert_eq!(operations.len(), 1755);
+        assert_eq!(operations.len(), 1749);
         assert!(operations.iter().all(|operation| {
             operation["source_family"] != "keyboard_app"
                 && operation["source_family"] != "keyboard_project_file"

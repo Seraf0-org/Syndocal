@@ -583,7 +583,8 @@ assert.deepEqual(
 // Project-qualified video authoring lease observation and replacement add two
 // local output-control routes in 2907a2ea (513 total). Syphon server discovery
 // adds one read-only route (514 total), and the seamless-loop derived clip render one file-export route (515 total).
-// Saved fixture Selections add one Stage mutation route, set_fixture_selections (516 total),
+// Saved fixture Selections add one Stage mutation route, set_fixture_selections (516 total).
+// Removing the safety blackout engage and release routes leaves 514,
 // with the exact 138/31 mutation
 // classifications checked against both App and control_plane.rs below.
 assert(manifest.includes("set_network_dmx_routes_v1"), "network universes must use the canonical output-control route");
@@ -603,7 +604,7 @@ assert(manifest.includes("get_live_video_output_health"), "native output cadence
 for (const command of ["add_external_output_v2", "configure_video_output_v2", "remove_video_output_v2"]) {
   assert(manifest.includes(command), `${command} must use canonical output authoring`);
 }
-assert.equal(manifest.length, 516, "frontend Tauri manifest count drifted");
+assert.equal(manifest.length, 514, "frontend Tauri manifest count drifted");
 assert(manifest.includes("discover_syphon_sources"), "read-only Syphon server discovery must stay inventoried");
 assert.equal(backendRendererMutations.length, 138, "backend renderer-ticketed classification count drifted");
 assert.equal(backendServerMutations.length, 31, "backend authoritative classification count drifted");
@@ -1103,7 +1104,6 @@ const approvedRawDynamicDispatchers = new Map([
     "invoke",
     "invokeTimelineFollowAbortRuntime",
     "invokeProjectPublicationCommand",
-    "invokeSafetyBlackoutRuntime",
     "invokeTimelineLoopRuntime",
     "invokeTimelineTransportRuntime",
   ])],
@@ -1137,9 +1137,6 @@ const sourceContract = (source, marker, nextMarker, required, forbidden = []) =>
 sourceContract(appText, "const invokeTimelineFollowAbortRuntime", "const timelineFollowAbortRuntime", [
   '"query_timeline_follow_abort_authority_v1"',
   '"abort_timeline_follow_runtime_v1"',
-]);
-sourceContract(appText, "const invokeSafetyBlackoutRuntime", "const targetBlackout", [
-  '"safety_blackout_engage_v1"',
 ]);
 sourceContract(appText, "const invokeTimelineTransportRuntime", "const timelineTransportRuntime", [
   '"query_timeline_transport_authority_v1"',

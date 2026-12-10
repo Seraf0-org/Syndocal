@@ -143,7 +143,7 @@ const serialEnableEnd = controller.indexOf("const enableShowSerialDmxSafetyBlack
 assert.ok(serialEnableStart >= 0 && serialEnableEnd > serialEnableStart,
   "USB arm helper must remain bounded for fresh authority auditing");
 assert.match(controller.slice(serialEnableStart, serialEnableEnd), /selectFreshBothOutputLease\(\)/,
-  "stage 4 USB arm must also select the current Both generation after S0");
+  "stage 4 USB arm must also select the current Both generation");
 assert.match(preparation, /confirmedBinding = await confirmSerialDmxMachineBindingInternal\(port\)/,
   "stage 2 must retain the native binding result for the same Prepare sequence");
 assert.match(controller.slice(serialEnableStart, serialEnableEnd), /confirmedBinding\?\.state === "selected_and_present"/,
@@ -161,8 +161,9 @@ assert.match(nativeMain, /fn committed_show_artnet_loopback_route_fence\([\s\S]*
   "the Stage 3 seam must preserve the exact committed fence constructor");
 assert.doesNotMatch(artNetCommit, /physical activation only:[\s\S]*expected_fence\.clone\(\)/,
   "stage 3 must not conceal its persisted route mutation behind the admitted fence");
-assert.match(preparation, /if \(!options\.safetyBlackout\(\)\)/,
-  "clear safety admits the retained USB worker without a global blackout mutation");
+assert.match(preparation, /await enableShowSerialDmxSafetyBlackoutRouteInternal\(confirmedBinding\);\s*await waitForShowSerialDmxLive\(\);/,
+  "the armed USB worker must confirm a live frame; there is no separate blackout latch to wait behind");
+assert.doesNotMatch(preparation, /safetyBlackout\(\)/, "USB preparation never consults a removed safety latch");
 assert.doesNotMatch(preparation, /enableShowSpoutOutputs|resetShowSpoutOutputs/,
   "quick setup must not alter the independent Spout route");
 
@@ -305,7 +306,6 @@ function leaseFixture(initial = "unavailable", config = {}) {
       queryDsf2026ArtNetAcceptanceProbeStatus: async () => null,
       queryOutputLeaseAuthority: async () => { events.push("lease-query"); if(config.staleDuringLeaseQuery) authorityCurrent=false; return structuredClone({statuses}); },
       selectOnlyActiveOutputLease: select,
-      executeBlackoutRelease: async () => { events.push("release-blackout"); return {}; },
       enableOutput: async (_invoke, expectedProject) => {
         assert.deepEqual(expectedProject,{project_epoch:0,project_revision:1,checkpoint_hash:"fixture-checkpoint"},"managed authority enable retains the captured project identity");
         events.push("enable-output");
@@ -322,8 +322,11 @@ function leaseFixture(initial = "unavailable", config = {}) {
         actions.push(structuredClone(action));
       },
     },
-    "./serialDmxStatusPoller": {createSerialDmxStatusPoller:()=>({refresh:async()=>{},invalidate:()=>{}})},
-    "./safetyBlackoutRuntimeController": {createSafetyBlackoutRuntimeController:()=>({engage:async()=>"applied"})},
+    // The armed worker reports a live frame once the route has been enabled.
+    "./serialDmxStatusPoller": {createSerialDmxStatusPoller:poller=>({refresh:async()=>{
+      if(actions.some(action=>action.kind==="enable_show_serial_dmx_safety_blackout_route"))
+        poller.commit({binding:null,route:{active:true,liveFrameQueued:true,faulted:false}});
+    },invalidate:()=>{}})},
     "./serialDmxStatusValidation": {},
   };
   const exports = {};
@@ -334,7 +337,7 @@ function leaseFixture(initial = "unavailable", config = {}) {
     refreshSnapshot:async()=>config.snapshot ?? {},refreshProjectAuthority:async()=>{},
     captureProjectAuthorityIdentity:()=>({project_epoch:0,project_revision:1,checkpoint_hash:"fixture-checkpoint"}),
     isProjectAuthorityIdentityCurrent:()=>authorityCurrent,
-    safetyBlackout:()=>true,setSerialPorts:()=>{},
+    setSerialPorts:()=>{},
   });
   return {instance,events,messages,actions,setStatuses:value=>{statuses=value;}};
 }
@@ -395,7 +398,7 @@ for (const method of routeMethods) {
   await f.instance.prepareShowDmx({ name: "COM-fixture", windows_device_instance_id: "fixture" });
   assert.equal(f.actions.filter((action) => action.kind === "enable_show_serial_dmx_safety_blackout_route").length, 1,
     "a fixture-less show preparation with a confirmed USB identity must arm Open DMX");
-  assert.match(f.messages.at(-1), /Show DMX setup complete/,
+  assert.match(f.messages.at(-1), /DMX output is ready: Art-Net and USB-DMX are live\./,
     "a fixture-less show preparation must complete after the USB binding succeeds");
 }
 for (const first of routeMethods) {
@@ -437,4 +440,4 @@ for (const first of routeMethods) {
   assert.equal(f.actions.length,1,"the shared lock is released after DMX preparation failure");
   assert.equal(f.events.filter(event=>event==="enable-output").length,1);
 }
-console.log("DMX single-Apply UI and retained diagnostics controller contract: PASS (canonical standalone acquire/recover/reuse, fresh authority, fail-closed preparation, same-action singleflight, cross-action busy rejection, loopback-before-S0 boundary)");
+console.log("DMX single-Apply UI and retained diagnostics controller contract: PASS (canonical standalone acquire/recover/reuse, fresh authority, fail-closed preparation, same-action singleflight, cross-action busy rejection, loopback-before-USB boundary)");

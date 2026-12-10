@@ -25,7 +25,7 @@ import {installUiLocalization} from '/src/uiLocalization.ts';
 import '/src/theme.css'; import '/src/styles.css'; import '/src/setupIo.css'; import '/src/components/SyncPanels.css';
 const [locale,setLocale]=createSignal('en');
 let mode='stopped'; let expiredReleased=false; const log=[];
-const expiryFence={process_incarnation:1,session_incarnation:2,project_epoch:3,project_revision:4,project_checkpoint_hash:'a'.repeat(64),project_publication_generation:5,output_epoch:6,output_generation:7,safety_blackout_epoch:8,safety_blackout_generation:9};
+const expiryFence={process_incarnation:1,session_incarnation:2,project_epoch:3,project_revision:4,project_checkpoint_hash:'a'.repeat(64),project_publication_generation:5,output_epoch:6,output_generation:7};
 let ownership={role:'Both',effective_role:'Both',desired_role:'Both',persisted_role:'Both',state:'Ready',generation:1,epoch:1,lighting_allowed:true,video_allowed:true,lighting_reason:'OwnedByMachineRole',video_reason:'OwnedByMachineRole',error:null};
 const invoke=async(command,args)=>{
  log.push({command,args});

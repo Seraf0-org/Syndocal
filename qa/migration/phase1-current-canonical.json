@@ -1240,8 +1240,7 @@
       "values": [],
       "dmx_previews": []
     },
-    "authored_blackout": false,
-    "safety_blackout_engaged": false
+    "authored_blackout": false
   },
   "fixture_groups": [
     {

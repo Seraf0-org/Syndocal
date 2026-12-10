@@ -13,7 +13,6 @@ fn managed_fail_stop_live_runtime() -> (
     EngineRuntime,
     Arc<EngineSharedTelemetry>,
     io::serial_dmx::OpenDmxTestSerialObservation,
-    SafetyBlackoutAuthority,
     OutputOwnershipTeardownLease,
     u64,
 ) {
@@ -26,7 +25,6 @@ fn managed_fail_stop_live_runtime_with_before_write(
     EngineRuntime,
     Arc<EngineSharedTelemetry>,
     io::serial_dmx::OpenDmxTestSerialObservation,
-    SafetyBlackoutAuthority,
     OutputOwnershipTeardownLease,
     u64,
 ) {
@@ -56,29 +54,17 @@ fn managed_fail_stop_live_runtime_with_before_write(
         worker_shutdown_completed: false,
         ..ShowSerialDmxRouteStatus::default()
     });
-    let (_, safety) = shared
-        .engage_safety_blackout()
-        .expect("test S0 engagement must succeed");
-    runtime.safety_blackout_engaged = true;
     let failure_lease = runtime
         .output_ownership_gate
         .begin_failure_fence("managed fail-stop test failure fence");
     let failure_epoch = runtime.output_ownership_gate.status().epoch;
-    (
-        runtime,
-        shared,
-        observation,
-        safety,
-        failure_lease,
-        failure_epoch,
-    )
+    (runtime, shared, observation, failure_lease, failure_epoch)
 }
 
 fn assert_public_indoubt_cleanup_is_all_deny(
     runtime: &mut EngineRuntime,
     shared: &Arc<EngineSharedTelemetry>,
     observation: &io::serial_dmx::OpenDmxTestSerialObservation,
-    safety: SafetyBlackoutAuthority,
     require_usb_zero: bool,
 ) {
     let status = shared
@@ -98,14 +84,10 @@ fn assert_public_indoubt_cleanup_is_all_deny(
     assert!(!runtime
         .dmx_input_frames
         .contains_key(&SHOW_ARTNET_LOOPBACK_UNIVERSE));
-    assert!(shared.safety_blackout_authority().engaged);
     assert!(shared
         .open_dmx_safety_write_gate
         .blackout_engaged()
-        .expect("S0 latch remains observable after cleanup"));
-    assert!(shared
-        .release_safety_blackout(safety.epoch, safety.generation)
-        .is_err());
+        .expect("cable zero latch remains observable after cleanup"));
 
     if require_usb_zero {
         assert!(status.status.zero_frame_physical_write_completed);
@@ -148,7 +130,7 @@ fn assert_public_indoubt_cleanup_is_all_deny(
 
 #[test]
 fn managed_fail_stop_sends_one_exact_artnet_zero_before_usb_zero_and_seals_terminal_receipt() {
-    let (mut runtime, shared, observation, safety, _failure_lease, failure_epoch) =
+    let (mut runtime, shared, observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime();
     let operation = ManagedShowDmxFailStopOperationInner::new();
     assert!(operation.admit());
@@ -170,8 +152,6 @@ fn managed_fail_stop_sends_one_exact_artnet_zero_before_usb_zero_and_seals_termi
 
     let receipt = runtime
         .apply_managed_show_dmx_fail_stop_with_test_artnet_transport(
-            safety.epoch,
-            safety.generation,
             failure_epoch,
             &operation,
             &mut send,
@@ -180,7 +160,6 @@ fn managed_fail_stop_sends_one_exact_artnet_zero_before_usb_zero_and_seals_termi
 
     assert_eq!(sends.load(Ordering::SeqCst), 1);
     assert!(receipt.artnet_zero_accepted());
-    assert_eq!(receipt.safety_authority(), safety);
     assert_eq!(receipt.failure_epoch(), failure_epoch);
     assert!(runtime.managed_show_dmx_terminal_absent());
     assert_eq!(runtime.output_ownership_role, MachineOutputRole::Standby);
@@ -212,7 +191,7 @@ fn managed_fail_stop_sends_one_exact_artnet_zero_before_usb_zero_and_seals_termi
 
 #[test]
 fn managed_fail_stop_sends_one_exact_zero_for_the_exact_disabled_and_absent_artnet_route() {
-    let (mut runtime, _shared, observation, safety, _failure_lease, failure_epoch) =
+    let (mut runtime, _shared, observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime();
     runtime.output.enabled = false;
     runtime.dmx_sender = None;
@@ -236,8 +215,6 @@ fn managed_fail_stop_sends_one_exact_zero_for_the_exact_disabled_and_absent_artn
 
     let receipt = runtime
         .apply_managed_show_dmx_fail_stop_with_test_artnet_transport(
-            safety.epoch,
-            safety.generation,
             failure_epoch,
             &operation,
             &mut send,
@@ -250,7 +227,7 @@ fn managed_fail_stop_sends_one_exact_zero_for_the_exact_disabled_and_absent_artn
 
 #[test]
 fn managed_fail_stop_marks_ambiguous_u0_indoubt_only_after_commit() {
-    let (mut runtime, shared, _observation, safety, _failure_lease, failure_epoch) =
+    let (mut runtime, shared, _observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime();
     runtime.dmx_input_frames.insert(
         SHOW_ARTNET_LOOPBACK_UNIVERSE,
@@ -269,8 +246,6 @@ fn managed_fail_stop_marks_ambiguous_u0_indoubt_only_after_commit() {
 
     let error = runtime
         .apply_managed_show_dmx_fail_stop_with_test_artnet_transport(
-            safety.epoch,
-            safety.generation,
             failure_epoch,
             &operation,
             &mut send,
@@ -293,7 +268,7 @@ fn managed_fail_stop_marks_ambiguous_u0_indoubt_only_after_commit() {
 
 #[test]
 fn managed_fail_stop_marks_wrong_primary_artnet_sender_variant_indoubt_after_commit_and_all_deny() {
-    let (mut runtime, shared, observation, safety, _failure_lease, failure_epoch) =
+    let (mut runtime, shared, observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime();
     assert!(show_artnet_loopback_route_is_exact_enabled(&runtime.output));
     runtime.dmx_sender = Some(DmxSender::Sacn(
@@ -310,8 +285,6 @@ fn managed_fail_stop_marks_wrong_primary_artnet_sender_variant_indoubt_after_com
 
     let error = runtime
         .apply_managed_show_dmx_fail_stop_with_test_artnet_transport(
-            safety.epoch,
-            safety.generation,
             failure_epoch,
             &operation,
             &mut send,
@@ -327,13 +300,13 @@ fn managed_fail_stop_marks_wrong_primary_artnet_sender_variant_indoubt_after_com
     runtime.best_effort_retire_managed_show_dmx_after_fail_stop_error(
         "wrong primary Art-Net sender variant cleanup",
     );
-    assert_public_indoubt_cleanup_is_all_deny(&mut runtime, &shared, &observation, safety, true);
+    assert_public_indoubt_cleanup_is_all_deny(&mut runtime, &shared, &observation, true);
 }
 
 #[test]
-fn managed_fail_stop_rejects_stale_safety_or_failure_fence_before_artnet_or_usb_commit() {
-    for stale_kind in ["safety", "failure"] {
-        let (mut runtime, _shared, _observation, safety, _failure_lease, failure_epoch) =
+fn managed_fail_stop_rejects_stale_failure_fence_before_artnet_or_usb_commit() {
+    {
+        let (mut runtime, _shared, _observation, _failure_lease, failure_epoch) =
             managed_fail_stop_live_runtime();
         let operation = ManagedShowDmxFailStopOperationInner::new();
         assert!(operation.admit());
@@ -342,16 +315,10 @@ fn managed_fail_stop_rejects_stale_safety_or_failure_fence_before_artnet_or_usb_
             sends.fetch_add(1, Ordering::SeqCst);
             Ok(530)
         };
-        let (expected_safety_epoch, expected_failure_epoch) = match stale_kind {
-            "safety" => (safety.epoch.saturating_sub(1), failure_epoch),
-            "failure" => (safety.epoch, failure_epoch.saturating_sub(1)),
-            _ => unreachable!(),
-        };
+        let expected_failure_epoch = failure_epoch.saturating_sub(1);
 
         let error = runtime
             .apply_managed_show_dmx_fail_stop_with_test_artnet_transport(
-                expected_safety_epoch,
-                safety.generation,
                 expected_failure_epoch,
                 &operation,
                 &mut send,
@@ -369,7 +336,7 @@ fn managed_fail_stop_rejects_stale_safety_or_failure_fence_before_artnet_or_usb_
 
 #[test]
 fn managed_fail_stop_missing_usb_sender_preflight_is_pure_until_postcommit_cleanup() {
-    let (mut runtime, shared, _observation, safety, _failure_lease, failure_epoch) =
+    let (mut runtime, shared, _observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime();
     runtime
         .show_serial_dmx_route
@@ -400,8 +367,6 @@ fn managed_fail_stop_missing_usb_sender_preflight_is_pure_until_postcommit_clean
 
     let error = runtime
         .apply_managed_show_dmx_fail_stop_with_test_artnet_transport(
-            safety.epoch,
-            safety.generation,
             failure_epoch,
             &operation,
             &mut send,
@@ -424,14 +389,11 @@ fn managed_fail_stop_missing_usb_sender_preflight_is_pure_until_postcommit_clean
         .expect("fault status remains queryable");
     assert!(!status.status.active);
     assert!(status.status.faulted);
-    assert!(shared
-        .release_safety_blackout(safety.epoch, safety.generation)
-        .is_err());
 }
 
 #[test]
 fn managed_fail_stop_missing_usb_route_preflight_is_pure_until_postcommit_cleanup() {
-    let (mut runtime, shared, _observation, safety, _failure_lease, failure_epoch) =
+    let (mut runtime, shared, _observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime();
     runtime.show_serial_dmx_route = None;
     shared.set_show_serial_dmx_route_status(ShowSerialDmxRouteStatus {
@@ -458,8 +420,6 @@ fn managed_fail_stop_missing_usb_route_preflight_is_pure_until_postcommit_cleanu
 
     let error = runtime
         .apply_managed_show_dmx_fail_stop_with_test_artnet_transport(
-            safety.epoch,
-            safety.generation,
             failure_epoch,
             &operation,
             &mut send,
@@ -484,14 +444,11 @@ fn managed_fail_stop_missing_usb_route_preflight_is_pure_until_postcommit_cleanu
         .expect("fault status remains queryable");
     assert!(!status.status.active);
     assert!(status.status.faulted);
-    assert!(shared
-        .release_safety_blackout(safety.epoch, safety.generation)
-        .is_err());
 }
 
 #[test]
 fn managed_fail_stop_short_artnet_write_is_indoubt_and_failure_cleanup_never_returns_success() {
-    let (mut runtime, shared, _observation, safety, _failure_lease, failure_epoch) =
+    let (mut runtime, shared, _observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime();
     let operation = ManagedShowDmxFailStopOperationInner::new();
     assert!(operation.admit());
@@ -499,8 +456,6 @@ fn managed_fail_stop_short_artnet_write_is_indoubt_and_failure_cleanup_never_ret
 
     let error = runtime
         .apply_managed_show_dmx_fail_stop_with_test_artnet_transport(
-            safety.epoch,
-            safety.generation,
             failure_epoch,
             &operation,
             &mut send,
@@ -510,11 +465,10 @@ fn managed_fail_stop_short_artnet_write_is_indoubt_and_failure_cleanup_never_ret
     assert!(operation.is_committing());
     runtime.best_effort_retire_managed_show_dmx_after_fail_stop_error("short write test cleanup");
     assert!(runtime.managed_show_dmx_terminal_absent());
-    assert!(shared.safety_blackout_authority().engaged);
     assert!(shared
         .open_dmx_safety_write_gate
         .blackout_engaged()
-        .expect("S0 latch remains observable"));
+        .expect("cable zero latch remains observable"));
 }
 
 #[test]
@@ -531,14 +485,13 @@ fn managed_fail_stop_operation_timeout_cancels_only_before_commit() {
 
 #[test]
 fn managed_fail_stop_public_priority_queue_honors_precommit_cancellation_without_mutation() {
-    let (mut runtime, shared, _observation, safety, _failure_lease, failure_epoch) =
+    let (mut runtime, shared, _observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime();
     let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
     let mut handle = allocator_test_handle(Arc::clone(&snapshot));
     handle.shared_telemetry = Arc::clone(&shared);
     let operation = handle
         .begin_retire_managed_show_dmx_after_safety_blackout(
-            safety,
             failure_epoch,
             Instant::now() + Duration::from_secs(1),
         )
@@ -555,7 +508,7 @@ fn managed_fail_stop_public_priority_queue_honors_precommit_cancellation_without
 
 #[test]
 fn managed_fail_stop_admit_then_cancel_race_is_pure_even_for_missing_usb_topology() {
-    let (mut runtime, shared, _observation, safety, _failure_lease, failure_epoch) =
+    let (mut runtime, shared, _observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime();
     runtime
         .show_serial_dmx_route
@@ -583,7 +536,6 @@ fn managed_fail_stop_admit_then_cancel_race_is_pure_even_for_missing_usb_topolog
     let status_before = shared
         .try_show_serial_dmx_route_status_snapshot()
         .expect("test status remains queryable");
-    let safety_before = shared.safety_blackout_authority();
     let packets = Arc::new(Mutex::new(Vec::new()));
     runtime.install_managed_show_dmx_fail_stop_test_transport(
         Arc::clone(&packets),
@@ -613,7 +565,6 @@ fn managed_fail_stop_admit_then_cancel_race_is_pure_even_for_missing_usb_topolog
     handle.shared_telemetry = Arc::clone(&shared);
     let operation = handle
         .begin_retire_managed_show_dmx_after_safety_blackout(
-            safety,
             failure_epoch,
             Instant::now() + Duration::from_secs(1),
         )
@@ -648,7 +599,6 @@ fn managed_fail_stop_admit_then_cancel_race_is_pure_even_for_missing_usb_topolog
             .expect("cancellation must preserve status"),
         status_before
     );
-    assert_eq!(shared.safety_blackout_authority(), safety_before);
     assert!(runtime.dmx_sender.is_some());
     assert!(runtime
         .show_serial_dmx_route
@@ -664,9 +614,9 @@ fn managed_fail_stop_admit_then_cancel_race_is_pure_even_for_missing_usb_topolog
 }
 
 #[test]
-fn managed_fail_stop_public_priority_queue_rejects_stale_safety_or_failure_epoch_without_send() {
-    for stale_kind in ["safety", "failure"] {
-        let (mut runtime, shared, _observation, safety, _failure_lease, failure_epoch) =
+fn managed_fail_stop_public_priority_queue_rejects_stale_failure_epoch_without_send() {
+    {
+        let (mut runtime, shared, _observation, _failure_lease, failure_epoch) =
             managed_fail_stop_live_runtime();
         let packets = Arc::new(Mutex::new(Vec::new()));
         runtime.install_managed_show_dmx_fail_stop_test_transport(
@@ -676,23 +626,9 @@ fn managed_fail_stop_public_priority_queue_rejects_stale_safety_or_failure_epoch
         let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
         let mut handle = allocator_test_handle(Arc::clone(&snapshot));
         handle.shared_telemetry = Arc::clone(&shared);
-        let expected_safety = if stale_kind == "safety" {
-            SafetyBlackoutAuthority {
-                engaged: true,
-                epoch: safety.epoch.saturating_sub(1),
-                generation: safety.generation,
-            }
-        } else {
-            safety
-        };
-        let expected_failure_epoch = if stale_kind == "failure" {
-            failure_epoch.saturating_sub(1)
-        } else {
-            failure_epoch
-        };
+        let expected_failure_epoch = failure_epoch.saturating_sub(1);
         let operation = handle
             .begin_retire_managed_show_dmx_after_safety_blackout(
-                expected_safety,
                 expected_failure_epoch,
                 Instant::now() + Duration::from_secs(1),
             )
@@ -720,7 +656,7 @@ fn managed_fail_stop_public_current_authority_unprovable_topologies_commit_all_d
         "missing USB sender",
         "missing USB route",
     ] {
-        let (mut runtime, shared, observation, safety, _failure_lease, failure_epoch) =
+        let (mut runtime, shared, observation, _failure_lease, failure_epoch) =
             managed_fail_stop_live_runtime();
         match topology {
             "U0 input/merge" => {
@@ -765,7 +701,6 @@ fn managed_fail_stop_public_current_authority_unprovable_topologies_commit_all_d
         handle.shared_telemetry = Arc::clone(&shared);
         let operation = handle
             .begin_retire_managed_show_dmx_after_safety_blackout(
-                safety,
                 failure_epoch,
                 Instant::now() + Duration::from_secs(1),
             )
@@ -784,7 +719,6 @@ fn managed_fail_stop_public_current_authority_unprovable_topologies_commit_all_d
             &mut runtime,
             &shared,
             &observation,
-            safety,
             !matches!(topology, "missing USB sender" | "missing USB route"),
         );
     }
@@ -792,7 +726,7 @@ fn managed_fail_stop_public_current_authority_unprovable_topologies_commit_all_d
 
 #[test]
 fn managed_fail_stop_public_socket_bind_failure_commits_all_deny_cleanup() {
-    let (mut runtime, shared, observation, safety, _failure_lease, failure_epoch) =
+    let (mut runtime, shared, observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime();
     runtime.install_managed_show_dmx_fail_stop_test_socket_bind_error(
         "injected deterministic local bind failure",
@@ -802,7 +736,6 @@ fn managed_fail_stop_public_socket_bind_failure_commits_all_deny_cleanup() {
     handle.shared_telemetry = Arc::clone(&shared);
     let operation = handle
         .begin_retire_managed_show_dmx_after_safety_blackout(
-            safety,
             failure_epoch,
             Instant::now() + Duration::from_secs(1),
         )
@@ -813,7 +746,7 @@ fn managed_fail_stop_public_socket_bind_failure_commits_all_deny_cleanup() {
         operation.wait(Duration::from_secs(1)),
         Err(ManagedShowDmxFailStopError::InDoubt(_))
     ));
-    assert_public_indoubt_cleanup_is_all_deny(&mut runtime, &shared, &observation, safety, true);
+    assert_public_indoubt_cleanup_is_all_deny(&mut runtime, &shared, &observation, true);
 }
 
 #[test]
@@ -821,7 +754,7 @@ fn managed_fail_stop_public_priority_queue_success_proves_artnet_usb_shutdown_or
 ) {
     let event_log = Arc::new(Mutex::new(Vec::new()));
     let write_event_log = Arc::clone(&event_log);
-    let (mut runtime, shared, observation, safety, _failure_lease, failure_epoch) =
+    let (mut runtime, shared, observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime_with_before_write(move || {
             let events = write_event_log
                 .lock()
@@ -843,7 +776,6 @@ fn managed_fail_stop_public_priority_queue_success_proves_artnet_usb_shutdown_or
 
     let operation = handle
         .begin_retire_managed_show_dmx_after_safety_blackout(
-            safety,
             failure_epoch,
             Instant::now() + Duration::from_secs(1),
         )
@@ -894,7 +826,6 @@ fn managed_fail_stop_public_priority_queue_success_proves_artnet_usb_shutdown_or
     let terminal_status = shared
         .try_show_serial_dmx_route_status_snapshot()
         .expect("completed terminal status remains queryable");
-    let terminal_safety = shared.safety_blackout_authority();
     let terminal_completion = runtime.managed_show_dmx_fail_stop_completion;
     let terminal_events = event_log
         .lock()
@@ -907,7 +838,6 @@ fn managed_fail_stop_public_priority_queue_success_proves_artnet_usb_shutdown_or
     // it must also leave S0/status/evidence completely untouched.
     let replay = handle
         .begin_retire_managed_show_dmx_after_safety_blackout(
-            safety,
             failure_epoch,
             Instant::now() + Duration::from_secs(1),
         )
@@ -930,7 +860,6 @@ fn managed_fail_stop_public_priority_queue_success_proves_artnet_usb_shutdown_or
         .expect("replay must preserve the terminal status snapshot");
     assert_eq!(after_replay_status, terminal_status);
     assert!(!after_replay_status.status.faulted);
-    assert_eq!(shared.safety_blackout_authority(), terminal_safety);
     assert_eq!(
         runtime.managed_show_dmx_fail_stop_completion,
         terminal_completion
@@ -948,7 +877,7 @@ fn managed_fail_stop_public_priority_queue_success_proves_artnet_usb_shutdown_or
 #[test]
 fn managed_fail_stop_completion_evidence_treats_aba_as_postcommit_indoubt_and_faults() {
     for changed_boundary in ["serial status", "DMX route generation"] {
-        let (mut runtime, shared, _observation, safety, _failure_lease, failure_epoch) =
+        let (mut runtime, shared, _observation, _failure_lease, failure_epoch) =
             managed_fail_stop_live_runtime();
         let packets = Arc::new(Mutex::new(Vec::new()));
         runtime.install_managed_show_dmx_fail_stop_test_transport(
@@ -960,7 +889,6 @@ fn managed_fail_stop_completion_evidence_treats_aba_as_postcommit_indoubt_and_fa
         handle.shared_telemetry = Arc::clone(&shared);
         let initial = handle
             .begin_retire_managed_show_dmx_after_safety_blackout(
-                safety,
                 failure_epoch,
                 Instant::now() + Duration::from_secs(1),
             )
@@ -986,7 +914,6 @@ fn managed_fail_stop_completion_evidence_treats_aba_as_postcommit_indoubt_and_fa
 
         let replay = handle
             .begin_retire_managed_show_dmx_after_safety_blackout(
-                safety,
                 failure_epoch,
                 Instant::now() + Duration::from_secs(1),
             )
@@ -1012,9 +939,6 @@ fn managed_fail_stop_completion_evidence_treats_aba_as_postcommit_indoubt_and_fa
             "{changed_boundary} must not launder ABA"
         );
         assert!(runtime.managed_show_dmx_fail_stop_completion.is_none());
-        assert!(shared
-            .release_safety_blackout(safety.epoch, safety.generation)
-            .is_err());
     }
 }
 
@@ -1028,7 +952,7 @@ fn managed_fail_stop_public_artnet_error_or_short_write_runs_usb_fault_cleanup_a
         ),
         ("short write", Ok(529)),
     ] {
-        let (mut runtime, shared, observation, safety, _failure_lease, failure_epoch) =
+        let (mut runtime, shared, observation, _failure_lease, failure_epoch) =
             managed_fail_stop_live_runtime();
         let packets = Arc::new(Mutex::new(Vec::new()));
         runtime.install_managed_show_dmx_fail_stop_test_transport_result(
@@ -1040,7 +964,6 @@ fn managed_fail_stop_public_artnet_error_or_short_write_runs_usb_fault_cleanup_a
         handle.shared_telemetry = Arc::clone(&shared);
         let operation = handle
             .begin_retire_managed_show_dmx_after_safety_blackout(
-                safety,
                 failure_epoch,
                 Instant::now() + Duration::from_secs(1),
             )
@@ -1099,10 +1022,6 @@ fn managed_fail_stop_public_artnet_error_or_short_write_runs_usb_fault_cleanup_a
         assert!(status.status.artnet_mirror_detail.contains("absent"));
         assert!(runtime.managed_show_dmx_fail_stop_completion.is_none());
         assert!(runtime.managed_show_dmx_terminal_absent());
-        assert!(shared.safety_blackout_authority().engaged);
-        assert!(shared
-            .release_safety_blackout(safety.epoch, safety.generation)
-            .is_err());
     }
 }
 
@@ -1128,7 +1047,7 @@ fn managed_fail_stop_public_postcommit_wait_is_indoubt_then_worker_completes_wit
                 .expect("test transport release condition remains available");
         }
     });
-    let (mut runtime, shared, _observation, safety, _failure_lease, failure_epoch) =
+    let (mut runtime, shared, _observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime();
     runtime
         .install_managed_show_dmx_fail_stop_test_transport_barrier(Arc::clone(&packets), barrier);
@@ -1137,7 +1056,6 @@ fn managed_fail_stop_public_postcommit_wait_is_indoubt_then_worker_completes_wit
     handle.shared_telemetry = Arc::clone(&shared);
     let operation = handle
         .begin_retire_managed_show_dmx_after_safety_blackout(
-            safety,
             failure_epoch,
             Instant::now() + Duration::from_secs(1),
         )
@@ -1185,8 +1103,8 @@ fn managed_fail_stop_public_postcommit_wait_is_indoubt_then_worker_completes_wit
 }
 
 #[test]
-fn managed_fail_stop_safety_queue_reaches_artnet_before_a_concurrently_enqueued_normal_marker() {
-    let (mut runtime, shared, _observation, safety, _failure_lease, failure_epoch) =
+fn managed_fail_stop_priority_queue_reaches_artnet_before_a_concurrently_enqueued_normal_marker() {
+    let (mut runtime, shared, _observation, _failure_lease, failure_epoch) =
         managed_fail_stop_live_runtime();
     let packets = Arc::new(Mutex::new(Vec::new()));
     let (marker_sender, marker_receiver) = mpsc::sync_channel(1);
@@ -1212,8 +1130,8 @@ fn managed_fail_stop_safety_queue_reaches_artnet_before_a_concurrently_enqueued_
     let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
     let mut handle = allocator_test_handle(Arc::clone(&snapshot));
     handle.shared_telemetry = Arc::clone(&shared);
-    // Queue a benign normal marker first, then the safety operation. The
-    // engine run loop drains exactly these two queues in safety-first order.
+    // Queue a benign normal marker first, then the fail-stop operation. The
+    // engine run loop drains exactly these two queues in priority-first order.
     handle
         .send(EngineCommand::RequestPersistenceSnapshot {
             projection: crate::PersistenceProjection::Authored,
@@ -1222,7 +1140,6 @@ fn managed_fail_stop_safety_queue_reaches_artnet_before_a_concurrently_enqueued_
         .expect("normal marker must enqueue");
     let operation = handle
         .begin_retire_managed_show_dmx_after_safety_blackout(
-            safety,
             failure_epoch,
             Instant::now() + Duration::from_secs(1),
         )
@@ -1231,7 +1148,7 @@ fn managed_fail_stop_safety_queue_reaches_artnet_before_a_concurrently_enqueued_
     runtime.consume_commands(&handle.safety_queue);
     assert!(operation
         .wait(Duration::from_secs(1))
-        .expect("safety command completes before normal drain")
+        .expect("priority command completes before normal drain")
         .artnet_zero_accepted());
     assert_eq!(
         packets
@@ -1245,7 +1162,7 @@ fn managed_fail_stop_safety_queue_reaches_artnet_before_a_concurrently_enqueued_
         .lock()
         .expect("normal marker receiver remains available")
         .recv_timeout(Duration::from_secs(1))
-        .expect("normal marker runs only after the safety drain");
+        .expect("normal marker runs only after the priority drain");
 }
 
 #[test]
@@ -1278,8 +1195,6 @@ fn managed_fail_stop_without_usb_handles_artnet_and_no_dmx_without_fabricated_us
             runtime.output.enabled = true;
             runtime.dmx_sender = Some(DmxSender::TestExactArtNetRoute);
         }
-        let (_, safety) = shared.engage_safety_blackout().unwrap();
-        runtime.safety_blackout_engaged = true;
         let _lease = runtime
             .output_ownership_gate
             .begin_failure_fence("no USB test");
@@ -1294,8 +1209,6 @@ fn managed_fail_stop_without_usb_handles_artnet_and_no_dmx_without_fabricated_us
         let receipt = runtime
             .apply_managed_show_dmx_fail_stop_with_transport(
                 ManagedDmxRetirementScope::ExactShow,
-                safety.epoch,
-                safety.generation,
                 epoch,
                 &operation,
                 &mut send,
@@ -1316,8 +1229,6 @@ fn managed_fail_stop_without_usb_handles_artnet_and_no_dmx_without_fabricated_us
         assert!(runtime
             .apply_managed_show_dmx_fail_stop_with_transport(
                 ManagedDmxRetirementScope::ExactShow,
-                safety.epoch,
-                safety.generation,
                 epoch,
                 &replay,
                 &mut |_| panic!("replay must not send")
@@ -1334,7 +1245,6 @@ fn managed_fail_stop_missing_usb_rejects_prior_worker_history_and_uncertain_stat
             staged_show_artnet_loopback_output(),
             shared.clone(),
         );
-        let (_, _) = shared.engage_safety_blackout().unwrap();
         let mut status = ShowSerialDmxRouteStatus::default();
         match variant {
             0 => status.active = true,
@@ -1369,8 +1279,12 @@ fn managed_fail_stop_no_usb_cleanup_does_not_invent_usb_fault() {
 
 #[test]
 fn configured_network_and_usb_retirement_zeros_every_universe_and_joins_usb() {
-    let (mut runtime, shared, observation, safety, _failure_lease, failure_epoch) = managed_fail_stop_live_runtime();
-    let receivers = [UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("127.0.0.1:0").unwrap()];
+    let (mut runtime, shared, observation, _failure_lease, failure_epoch) =
+        managed_fail_stop_live_runtime();
+    let receivers = [
+        UdpSocket::bind("127.0.0.1:0").unwrap(),
+        UdpSocket::bind("127.0.0.1:0").unwrap(),
+    ];
     for (index, receiver) in receivers.iter().enumerate() {
         let config = DmxOutputConfig { enabled: true, protocol: DmxOutputProtocol::ArtNet, target_ip: "127.0.0.1".into(), port: receiver.local_addr().unwrap().port(), universe: index as u16 + 1, serial_port: String::new(), serial_baud_rate: 57600 };
         let (output, error) = RuntimeDmxOutput::new_with_error_and_lighting_allowed(config, true, &shared.open_dmx_safety_write_gate);
@@ -1379,8 +1293,15 @@ fn configured_network_and_usb_retirement_zeros_every_universe_and_joins_usb() {
     assert!(runtime.has_exact_live_show_serial_dmx_artnet_mirror(), "additional universes must not invalidate primary U0");
     let packets = Arc::new(Mutex::new(Vec::new()));
     runtime.install_managed_show_dmx_fail_stop_test_transport_result(Arc::clone(&packets), Ok(530));
-    let operation = ManagedShowDmxFailStopOperation { inner: Arc::new(ManagedShowDmxFailStopOperationInner::new()) };
-    runtime.apply_command(EngineCommand::RetireManagedShowDmxAfterSafetyBlackout {scope: ManagedDmxRetirementScope::ConfiguredNetwork, expected_safety_epoch: safety.epoch, expected_safety_generation: safety.generation, expected_failure_epoch: failure_epoch, expires_at: Instant::now() + Duration::from_secs(1), operation: Arc::clone(&operation.inner)});
+    let operation = ManagedShowDmxFailStopOperation {
+        inner: Arc::new(ManagedShowDmxFailStopOperationInner::new()),
+    };
+    runtime.apply_command(EngineCommand::RetireManagedShowDmxAfterSafetyBlackout {
+        scope: ManagedDmxRetirementScope::ConfiguredNetwork,
+        expected_failure_epoch: failure_epoch,
+        expires_at: Instant::now() + Duration::from_secs(1),
+        operation: Arc::clone(&operation.inner),
+    });
     let receipt = operation.wait(Duration::from_secs(1)).unwrap();
     assert!(receipt.artnet_zero_accepted()); assert!(runtime.managed_show_dmx_terminal_absent());
     assert_eq!(packets.lock().unwrap().len(), 1);
@@ -1398,12 +1319,33 @@ fn configured_network_and_usb_retirement_zeros_every_universe_and_joins_usb() {
 
 #[test]
 fn configured_network_and_usb_retirement_failure_retires_all_senders_without_success() {
-    let (mut runtime, shared, _observation, safety, _failure_lease, failure_epoch) = managed_fail_stop_live_runtime();
-    runtime.additional_dmx_outputs.push(RuntimeDmxOutput { config: DmxOutputConfig {universe:1,port:16456,..runtime.output.clone()}, sender: Some(DmxSender::TestFailingArtNetSend), recovery: DmxRouteRecovery::default() });
-    runtime.install_managed_show_dmx_fail_stop_test_transport_result(Arc::new(Mutex::new(Vec::new())), Ok(530));
-    let operation = ManagedShowDmxFailStopOperation { inner: Arc::new(ManagedShowDmxFailStopOperationInner::new()) };
-    runtime.apply_command(EngineCommand::RetireManagedShowDmxAfterSafetyBlackout {scope: ManagedDmxRetirementScope::ConfiguredNetwork, expected_safety_epoch: safety.epoch, expected_safety_generation: safety.generation, expected_failure_epoch: failure_epoch, expires_at: Instant::now() + Duration::from_secs(1), operation: Arc::clone(&operation.inner)});
-    assert!(matches!(operation.wait(Duration::from_secs(1)), Err(ManagedShowDmxFailStopError::InDoubt(_))));
-    assert!(runtime.managed_show_dmx_terminal_absent()); assert!(shared.safety_blackout_authority().engaged);
+    let (mut runtime, shared, _observation, _failure_lease, failure_epoch) =
+        managed_fail_stop_live_runtime();
+    runtime.additional_dmx_outputs.push(RuntimeDmxOutput {
+        config: DmxOutputConfig {
+            universe: 1,
+            port: 16456,
+            ..runtime.output.clone()
+        },
+        sender: Some(DmxSender::TestFailingArtNetSend),
+        recovery: DmxRouteRecovery::default(),
+    });
+    runtime.install_managed_show_dmx_fail_stop_test_transport_result(
+        Arc::new(Mutex::new(Vec::new())),
+        Ok(530),
+    );
+    let operation = ManagedShowDmxFailStopOperation {
+        inner: Arc::new(ManagedShowDmxFailStopOperationInner::new()),
+    };
+    runtime.apply_command(EngineCommand::RetireManagedShowDmxAfterSafetyBlackout {
+        scope: ManagedDmxRetirementScope::ConfiguredNetwork,
+        expected_failure_epoch: failure_epoch,
+        expires_at: Instant::now() + Duration::from_secs(1),
+        operation: Arc::clone(&operation.inner),
+    });
+    assert!(matches!(
+        operation.wait(Duration::from_secs(1)),
+        Err(ManagedShowDmxFailStopError::InDoubt(_))
+    ));
     assert!(shared.show_serial_dmx_route_status().faulted);
 }

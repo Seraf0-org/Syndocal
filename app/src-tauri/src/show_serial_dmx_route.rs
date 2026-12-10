@@ -119,28 +119,7 @@ pub(super) fn select_machine_binding(
                         "USB-DMX route status is unavailable; binding mutation was rejected fail-closed: {error}"
                     )
                 })?;
-            let safety_authority_engaged = state
-                .engine
-                .try_safety_blackout_authority()
-                .map_err(|error| {
-                    format!(
-                        "USB-DMX S0 authority is unavailable; binding mutation was rejected fail-closed: {error}"
-                    )
-                })?
-                .engaged;
-            let open_dmx_safety_latched = state
-                .engine
-                .open_dmx_safety_blackout_latched()
-                .map_err(|error| {
-                    format!(
-                        "USB-DMX physical S0 latch is unavailable; binding mutation was rejected fail-closed: {error}"
-                    )
-                })?;
-            Ok(MachineBindingRouteAdmission {
-                snapshot,
-                safety_authority_engaged,
-                open_dmx_safety_latched,
-            })
+            Ok(MachineBindingRouteAdmission { snapshot })
         },
     )?;
     Ok(SerialDmxMachineBindingStatusWithRouteRevisionV1::from_status(binding, route.revision))
@@ -149,8 +128,6 @@ pub(super) fn select_machine_binding(
 #[derive(Debug, Clone)]
 pub(super) struct MachineBindingRouteAdmission {
     pub snapshot: engine::ShowSerialDmxRouteStatusSnapshot,
-    pub safety_authority_engaged: bool,
-    pub open_dmx_safety_latched: bool,
 }
 
 fn ensure_machine_binding_mutation_admissible(
@@ -159,7 +136,7 @@ fn ensure_machine_binding_mutation_admissible(
     let route = &admission.snapshot.status;
     if route.active || route.live_frame_queued {
         return Err(
-            "USB-DMX machine-local binding cannot change while an Open DMX worker is active; stop it under S0 and wait for its physical zero receipt"
+            "USB-DMX machine-local binding cannot change while an Open DMX worker is active; stop it and wait for its physical zero receipt"
                 .to_string(),
         );
     }
@@ -172,26 +149,16 @@ fn ensure_machine_binding_mutation_admissible(
     // Once a faulted worker has joined, a missing old-A zero receipt is not an
     // in-flight transition. Keeping it as an absolute reject would deadlock a
     // disconnect recovery before explicit B selection can perform its own
-    // initial physical S0 write. A non-faulted inconsistency remains closed.
+    // initial physical zero write. A non-faulted inconsistency remains closed.
     if route.zero_frame_queued && !route.zero_frame_physical_write_completed && !route.faulted {
         return Err(
-            "USB-DMX machine-local binding cannot change while the S0 physical zero transaction is incomplete"
+            "USB-DMX machine-local binding cannot change while the physical zero transaction is incomplete"
                 .to_string(),
         );
-    }
-    if !route.faulted {
-        return Ok(());
     }
     // Fault recovery changes only the host-local expectation. It emits no
     // bytes and does not clear the sticky fault: a fresh exact B re-arm must
-    // independently open/revalidate/zero-write before Release Blackout can
-    // succeed. The latch and stopped worker make this limited recovery safe.
-    if !admission.safety_authority_engaged || !admission.open_dmx_safety_latched {
-        return Err(
-            "USB-DMX fault recovery binding requires both logical and physical S0 latches to remain engaged"
-                .to_string(),
-        );
-    }
+    // independently open/revalidate/zero-write before it carries live frames.
     Ok(())
 }
 
@@ -481,12 +448,6 @@ pub(super) fn enable_with_output_control_fence(
                         .to_string(),
                 );
             }
-            let safety = state.engine.safety_blackout_authority();
-            if safety.epoch != expected_fence.safety_blackout_epoch
-                || safety.generation != expected_fence.safety_blackout_generation
-            {
-                return Err("Show serial DMX activation requires the exact currently-observed S0 safety blackout authority".to_string());
-            }
             validate_current_enabled_show_artnet_loopback_route(state)?;
             verify_current_show_serial_dmx_device(app)
         },
@@ -515,7 +476,7 @@ pub(super) fn enable_with_output_control_fence(
                 lease_request,
                 managed_authorization.as_ref(),
                 final_lease_now_ms,
-                "show serial DMX S0 worker activation",
+                "show serial DMX worker activation",
                 || {
                     {
                         let mut coordinator = coordinator.borrow_mut();
@@ -548,12 +509,6 @@ pub(super) fn enable_with_output_control_fence(
                                 .to_string(),
                         );
                     }
-                    let safety = state.engine.safety_blackout_authority();
-                    if safety.epoch != expected_fence.safety_blackout_epoch
-                        || safety.generation != expected_fence.safety_blackout_generation
-                    {
-                        return Err("Show serial DMX activation was superseded by an S0 safety blackout authority change".to_string());
-                    }
                     validate_current_enabled_show_artnet_loopback_route(state)?;
                     let current_device = verify_current_show_serial_dmx_device(app)?;
                     if current_device != device {
@@ -566,8 +521,6 @@ pub(super) fn enable_with_output_control_fence(
                         .engine
                         .enable_show_serial_dmx_safety_blackout_route(
                             current_device,
-                            expected_fence.safety_blackout_epoch,
-                            expected_fence.safety_blackout_generation,
                             Instant::now() + Duration::from_secs(2),
                         )
                         .map_err(|error| {
@@ -581,7 +534,7 @@ pub(super) fn enable_with_output_control_fence(
     )
 }
 
-/// Safely retire the exact runtime-only worker while the same S0 authority is
+/// Safely retire the exact runtime-only worker while the same output authority is
 /// still held. It never changes the authored Art-Net route or a project file.
 pub(super) fn stop_with_output_control_fence(
     state: &AppState,
@@ -617,13 +570,6 @@ pub(super) fn stop_with_output_control_fence(
             {
                 return Err("Output control fence changed before show serial DMX stop".to_string());
             }
-            let safety = state.engine.safety_blackout_authority();
-            if !safety.engaged
-                || safety.epoch != expected_fence.safety_blackout_epoch
-                || safety.generation != expected_fence.safety_blackout_generation
-            {
-                return Err("Show serial DMX stop requires the exact currently-engaged S0 safety blackout authority".to_string());
-            }
             Ok(())
         },
         |_transition_guard, ()| {
@@ -647,20 +593,11 @@ pub(super) fn stop_with_output_control_fence(
                 lease_request,
                 managed_authorization.as_ref(),
                 final_lease_now_ms,
-                "show serial DMX S0 worker stop",
+                "show serial DMX worker stop",
                 || {
-                    let safety = state.engine.safety_blackout_authority();
-                    if !safety.engaged
-                        || safety.epoch != expected_fence.safety_blackout_epoch
-                        || safety.generation != expected_fence.safety_blackout_generation
-                    {
-                        return Err("Show serial DMX stop was superseded by an S0 safety blackout authority change".to_string());
-                    }
                     state
                         .engine
                         .stop_show_serial_dmx_safety_blackout_route(
-                            expected_fence.safety_blackout_epoch,
-                            expected_fence.safety_blackout_generation,
                             Instant::now() + Duration::from_secs(2),
                         )
                         .map_err(|error| format!("Show serial DMX worker stop failed: {error}"))?;

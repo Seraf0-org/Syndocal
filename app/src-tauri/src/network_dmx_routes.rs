@@ -73,12 +73,6 @@ pub(super) fn set_with_output_control_fence(
         {
             return Err("Network DMX configuration requires active Both output authority".into());
         }
-        let safety = state.engine.safety_blackout_authority();
-        if safety.epoch != expected_fence.safety_blackout_epoch
-            || safety.generation != expected_fence.safety_blackout_generation
-        {
-            return Err("Safety authority changed before network DMX configuration".into());
-        }
         validate_current(state, routes, replace_primary)
     };
     with_revalidated_output_transition(
@@ -119,8 +113,6 @@ pub(super) fn set_with_output_control_fence(
                 state.engine.set_network_dmx_routes_published(
                     prior.clone(),
                     complete,
-                    expected_fence.safety_blackout_epoch,
-                    expected_fence.safety_blackout_generation,
                     Instant::now() + Duration::from_secs(2),
                 )?;
                 Ok(true)
@@ -149,7 +141,6 @@ pub(super) fn set_with_output_control_fence(
             let after = if applied {
                 let mut c = coordinator.borrow_mut();
                 let checkpoint = reconcile_project_checkpoint_for_coordinator(state, &mut *c)?;
-                let safety = state.engine.safety_blackout_authority();
                 control_plane_runtime::committed_output_control_fence(
                     expected_fence,
                     control_plane_runtime::CommittedOutputControlFenceValues {
@@ -159,8 +150,6 @@ pub(super) fn set_with_output_control_fence(
                         project_publication_generation: c.publication_generation,
                         output_epoch: expected_fence.output_epoch,
                         output_generation: expected_fence.output_generation,
-                        safety_blackout_epoch: safety.epoch,
-                        safety_blackout_generation: safety.generation,
                     },
                 )
             } else {

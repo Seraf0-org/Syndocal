@@ -4641,7 +4641,6 @@ export interface EngineSnapshot {
   submasters: SubmasterSummary[];
   blackout: boolean;
   authored_blackout: boolean;
-  safety_blackout_engaged: boolean;
   clock: {
     bpm: number;
     beat_phase: number;

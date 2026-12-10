@@ -15,7 +15,7 @@ const empty={bindings:[],cables:[],persistenceError:null};
 function fixture(patch={}){
  const calls=[];let current=true;let fail='';let staleAfter='';
  const op=name=>async()=>{calls.push(name);if(name===staleAfter)current=false;if(name===fail)throw Error('source '+name);};
- const ctx={network:[],usbStatus:empty,usbStatusStale:false,safetyBlackoutEngaged:true,legacyRouteActive:false,isCurrent:()=>current,
+ const ctx={network:[],usbStatus:empty,usbStatusStale:false,legacyRouteActive:false,isCurrent:()=>current,
  ensureAuthority:op('authority'),stopUsb:u=>op('stop '+u)(),bindUsb:u=>op('bind '+u)(),applyNetwork:op('network'),startUsb:u=>op('start '+u)(),clearUsb:u=>op('clear '+u)(),refresh:op('refresh'),...patch};
  return {ctx,calls,setFail:value=>fail=value,setStaleAfter:value=>staleAfter=value};
 }
@@ -25,13 +25,11 @@ f=fixture();await applyDmxUniverseTable({network:[],usb:[{universe:0,enabled:tru
 f=fixture({usbStatus:{...empty,bindings:[binding()],cables:[cable()]},network:[network]});await applyDmxUniverseTable({network:[network],usb:[{universe:0,enabled:false}]},f.ctx);assert.deepEqual(f.calls,['authority','stop 0','refresh']);
 f=fixture({usbStatus:{...empty,bindings:[binding()],cables:[cable()]}});await applyDmxUniverseTable({network:[],usb:[]},f.ctx);assert.deepEqual(f.calls,['authority','stop 0','clear 0','refresh']);
 f=fixture({usbStatus:{...empty,bindings:[binding()],cables:[cable()]}});await applyDmxUniverseTable({network:[network],usb:[{universe:0,enabled:true,port:port2}]},f.ctx);assert.deepEqual(f.calls,['authority','stop 0','clear 0','bind 0','network','start 0','refresh']);
+// USB changes stop the old worker directly; each cable restarts with a fresh zero frame, so no blackout hold is needed.
 for(const plan of [{network:[],usb:[]},{network:[],usb:[{universe:0,enabled:false}]},{network:[],usb:[{universe:0,enabled:true,port:port2}]}]){
- f=fixture({safetyBlackoutEngaged:false,usbStatus:{...empty,bindings:[binding()],cables:[cable()]}});await assert.rejects(applyDmxUniverseTable(plan,f.ctx),/blackout/);assert.deepEqual(f.calls,['refresh']);
+ f=fixture({usbStatus:{...empty,bindings:[binding()],cables:[cable()]}});await applyDmxUniverseTable(plan,f.ctx);assert.deepEqual(f.calls.slice(0,2),['authority','stop 0']);assert.equal(f.calls.at(-1),'refresh');
 }
-// With a hold provider the app holds DMX itself for USB changes and always releases it.
-{const hold=[];f=fixture({safetyBlackoutEngaged:false,holdOutputs:async()=>{hold.push('hold');return async()=>{hold.push('release');};}});await applyDmxUniverseTable(combined,f.ctx);assert.deepEqual(hold,['hold','release']);assert.deepEqual(f.calls,['authority','bind 0','network','start 0','refresh']);}
-{const hold=[];f=fixture({safetyBlackoutEngaged:false,usbStatus:{...empty,bindings:[binding()],cables:[cable()]},holdOutputs:async()=>{hold.push('hold');return async()=>{hold.push('release');};}});f.setFail('stop 0');await assert.rejects(applyDmxUniverseTable({network:[],usb:[]},f.ctx),DmxUniverseApplyError);assert.deepEqual(hold,['hold','release']);}
-{const hold=[];f=fixture({safetyBlackoutEngaged:false,holdOutputs:async()=>{hold.push('hold');return async()=>{hold.push('release');};}});await applyDmxUniverseTable({network:[network],usb:[]},f.ctx);assert.deepEqual(hold,[]);}
+assert.doesNotMatch(readFileSync(resolve(import.meta.dirname,'../src/applyDmxUniverseTable.ts'),'utf8'),/safetyBlackout|holdOutputs/);
 for(const patch of [{usbStatusStale:true},{usbStatus:null},{legacyRouteActive:true}]){f=fixture(patch);await assert.rejects(applyDmxUniverseTable(combined,f.ctx),/Refresh|previous USB/);assert.deepEqual(f.calls,['refresh']);}
 for(const failure of ['authority','bind 0','network','start 0']){
  f=fixture();f.setFail(failure);await assert.rejects(applyDmxUniverseTable(combined,f.ctx),err=>{assert(err instanceof DmxUniverseApplyError);assert.match(String(err.cause),new RegExp('source '+failure));assert.match(err.message,/Confirmed completed stages:/);assert(!err.completedStages.includes(failure));return true;});
@@ -39,11 +37,11 @@ for(const failure of ['authority','bind 0','network','start 0']){
 }
 for(const staleStage of ['authority','bind 0']){f=fixture();f.setStaleAfter(staleStage);await assert.rejects(applyDmxUniverseTable(combined,f.ctx),err=>{assert.match(err.message,/project changed/);assert(err.completedStages.includes(staleStage==='authority'?'output authority':'bind USB universe 0'));return true;});assert.deepEqual(f.calls,staleStage==='authority'?['authority']:['authority','bind 0']);}
 f=fixture();await applyDmxUniverseTable({network:[],usb:[]},f.ctx);assert.deepEqual(f.calls,[]);
-f=fixture({network:[network],usbStatus:{...empty,bindings:[binding()],cables:[cable()]},safetyBlackoutEngaged:false});await applyDmxUniverseTable({network:[{...network}],usb:[{universe:0,enabled:true,port}]},f.ctx);assert.deepEqual(f.calls,[]);
+f=fixture({network:[network],usbStatus:{...empty,bindings:[binding()],cables:[cable()]}});await applyDmxUniverseTable({network:[{...network}],usb:[{universe:0,enabled:true,port}]},f.ctx);assert.deepEqual(f.calls,[]);
 f=fixture();await assert.rejects(applyDmxUniverseTable({network:[],usb:[{universe:0,enabled:true,port},{universe:1,enabled:true,port}]},f.ctx),/own device/);assert.deepEqual(f.calls,['refresh']);
 f=fixture({usbStatus:{...empty,bindings:[binding()],cables:[cable({active:false,faulted:true,workerShutdownCompleted:false,liveFrameQueued:false})]}});await assert.rejects(applyDmxUniverseTable({network:[],usb:[{universe:0,enabled:true}]},f.ctx),/finish stopping/);assert.deepEqual(f.calls,['refresh']);
 f=fixture();f.ctx.refresh=async()=>{throw Error('refresh secondary');};f.setFail('network');await assert.rejects(applyDmxUniverseTable(combined,f.ctx),err=>String(err.cause).includes('source network'));
-console.log('DMX Apply orchestration: combined/empty-network USB0, stop/rebind/start/clear ordering, preflight blackout/stale/legacy/device fences, partial failures, project changes, no-op, one authority, preserved source errors passed.');
+console.log('DMX Apply orchestration: combined/empty-network USB0, stop/rebind/start/clear ordering, preflight stale/legacy/device fences, partial failures, project changes, no-op, one authority, preserved source errors passed.');
 
 f=fixture({usbStatus:{...empty,bindings:[binding()],cables:[cable()]}});
 await applyDmxUniverseTable({network:[],usb:[{universe:1,enabled:true,port}]},f.ctx);

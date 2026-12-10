@@ -742,7 +742,7 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
         workspaceTab={workspaceTab()}
         setupSubTab={setupSubTab()}
         controlMode={controlMode()}
-        blackout={snapshot().authored_blackout || snapshot().safety_blackout_engaged}
+        blackout={snapshot().authored_blackout}
         videoBlackout={snapshot().video.blackout}
         blackoutBlockedReason={blackoutBlockedReason()}
         lightingMaster={snapshot().lighting_master}
@@ -1182,7 +1182,6 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
             videoMaster={snapshot().video.master_opacity}
             blackout={snapshot().authored_blackout}
             videoBlackout={snapshot().video.blackout}
-            safetyBlackoutEngaged={snapshot().safety_blackout_engaged}
             enabledDmxOutputCount={enabledDmxOutputCount()}
             dmxOutputCount={snapshot().dmx_outputs.length}
             enabledVideoOutputCount={enabledVideoOutputCount()}
@@ -1272,10 +1271,6 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
             timelineDurationMs={activeTimeline().duration_ms}
             timelinePlaying={activeTimeline().playing}
             childTimelineLabel={timelineChildCue()?.label ?? null}
-            blackout={snapshot().authored_blackout || snapshot().safety_blackout_engaged}
-            videoBlackout={snapshot().video.blackout}
-            safetyBlackoutEngaged={snapshot().safety_blackout_engaged}
-            blackoutBlockedReason={blackoutBlockedReason()}
             cueIdentity={(cue) => cueIdentityCss(
               cue.id,
               cue.color,
@@ -1294,9 +1289,6 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
             onPlay={() => void playTimeline()}
             onPause={() => void pauseTimeline()}
             onSeek={(positionMs) => void seekTimeline(positionMs)}
-            onSetBlackout={(enabled) => void setBlackout(enabled)}
-            onSetVideoBlackout={(enabled) => void requestPerformVideoBlackout(enabled)}
-            onSetAllBlackout={(enabled) => void setAllBlackout(enabled)}
             onOpenTimelineEditor={paneWindow ? undefined : () => selectControlMode("live")}
           />
         </Show>
@@ -2207,8 +2199,8 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
           <OperatorLockOverlay
             mode={mode() as OperatorLockMode}
             restrictedPane={mode() === "Partial"}
-            blackout={snapshot().safety_blackout_engaged}
-            onSetAllBlackout={() => void targetBlackout.engageSafetyBlackout()}
+            blackout={snapshot().authored_blackout && snapshot().video.blackout}
+            onSetAllBlackout={() => void targetBlackout.setAllBlackout(true)}
             onUnlock={unlockOperator}
           />
         )}

@@ -41,7 +41,7 @@ export function OperatorLockOverlay(props: OperatorLockOverlayProps) {
               disabled={props.blackout}
               onClick={() => props.onSetAllBlackout(true)}
             >
-              {props.blackout ? "安全ブラックアウト中" : "緊急ブラックアウト（全出力）"}
+              {props.blackout ? "ブラックアウト中" : "ブラックアウト（全出力）"}
             </button>
             <button type="button" class="safe" disabled>
               BLACKOUT RELEASE LOCKED

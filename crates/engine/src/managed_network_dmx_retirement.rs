@@ -30,90 +30,33 @@ impl EngineRuntime {
     pub(super) fn apply_managed_dmx_retirement_for_scope(
         &mut self,
         scope: ManagedDmxRetirementScope,
-        safety_epoch: u64,
-        safety_generation: u64,
         failure_epoch: u64,
         operation: &ManagedShowDmxFailStopOperationInner,
     ) -> Result<ManagedShowDmxFailStopReceipt, ManagedShowDmxFailStopError> {
         if scope == ManagedDmxRetirementScope::ExactShow {
-            return self.apply_managed_show_dmx_fail_stop(
-                safety_epoch,
-                safety_generation,
-                failure_epoch,
-                operation,
-            );
+            return self.apply_managed_show_dmx_fail_stop(failure_epoch, operation);
         }
         if !self.configured_dmx_legacy_usb_absence_verified() {
             return self.apply_managed_show_dmx_fail_stop_for_scope(
                 scope,
-                safety_epoch,
-                safety_generation,
                 failure_epoch,
                 operation,
             );
         }
-        self.apply_managed_network_dmx_retirement(
-            safety_epoch,
-            safety_generation,
-            failure_epoch,
-            operation,
-        )
+        self.apply_managed_network_dmx_retirement(failure_epoch, operation)
     }
 
     fn apply_managed_network_dmx_retirement(
         &mut self,
-        safety_epoch: u64,
-        safety_generation: u64,
         failure_epoch: u64,
         operation: &ManagedShowDmxFailStopOperationInner,
     ) -> Result<ManagedShowDmxFailStopReceipt, ManagedShowDmxFailStopError> {
-        // The engine is the sole route owner. Hold the S0 enqueue gate through
-        // exact admission and zero sends so a queued release cannot overtake
-        // this one consumed physical boundary. No persistent sender is created.
+        // The engine is the sole route owner. No persistent sender is created.
         let telemetry = Arc::clone(&self.shared_telemetry);
-        let _safety_gate = telemetry.safety_blackout_enqueue_gate.lock().map_err(|_| {
-            if operation.begin_commit() {
-                ManagedShowDmxFailStopError::in_doubt(
-                    "Managed network retirement safety gate was poisoned",
-                )
-            } else {
-                ManagedShowDmxFailStopError::cancelled(
-                    "Managed network retirement cancelled before commit",
-                )
-            }
-        })?;
-        if telemetry
-            .has_pending_safety_blackout_enqueue()
-            .map_err(|error| {
-                if operation.begin_commit() {
-                    ManagedShowDmxFailStopError::in_doubt(error)
-                } else {
-                    ManagedShowDmxFailStopError::cancelled(
-                        "Managed network retirement cancelled before commit",
-                    )
-                }
-            })?
-        {
-            return Err(ManagedShowDmxFailStopError::rejected(
-                "Managed network retirement was superseded by queued S0 authority",
-            ));
-        }
-        match self.managed_show_dmx_fail_stop_authority_preflight(
-            safety_epoch,
-            safety_generation,
-            failure_epoch,
-        ) {
+        match self.managed_show_dmx_fail_stop_authority_preflight(failure_epoch) {
             ManagedShowDmxFailStopAuthorityCheck::Exact => {}
             ManagedShowDmxFailStopAuthorityCheck::RejectedBeforeCommit(error) => {
                 return Err(ManagedShowDmxFailStopError::rejected(error));
-            }
-            ManagedShowDmxFailStopAuthorityCheck::InDoubtAfterCommit(error) => {
-                if !operation.begin_commit() {
-                    return Err(ManagedShowDmxFailStopError::cancelled(
-                        "Managed network retirement cancelled before commit",
-                    ));
-                }
-                return Err(ManagedShowDmxFailStopError::in_doubt(error));
             }
         }
         if !operation.begin_commit() {
@@ -149,26 +92,20 @@ impl EngineRuntime {
             route.recovery = DmxRouteRecovery::default();
         }
         self.output_ownership_role = MachineOutputRole::Standby;
-        // Independent USB-DMX cables stop with their own physical zero
-        // receipt; that stop takes the S0 enqueue gate itself.
-        drop(_safety_gate);
-        errors.extend(self.stop_all_independent_usb_dmx_routes(safety_epoch, safety_generation));
+        // Independent USB-DMX cables stop with their own physical zero receipt.
+        errors.extend(self.stop_all_independent_usb_dmx_routes());
         if !errors.is_empty() {
             return Err(ManagedShowDmxFailStopError::in_doubt(errors.join("; ")));
         }
         if !self.managed_show_dmx_terminal_absent()
             || !self.configured_dmx_legacy_usb_absence_verified()
             || !matches!(
-                self.managed_show_dmx_fail_stop_authority_preflight(
-                    safety_epoch,
-                    safety_generation,
-                    failure_epoch
-                ),
+                self.managed_show_dmx_fail_stop_authority_preflight(failure_epoch),
                 ManagedShowDmxFailStopAuthorityCheck::Exact
             )
         {
             return Err(ManagedShowDmxFailStopError::in_doubt(
-                "Managed network retirement lost its terminal sender-absent or exact S0/failure proof",
+                "Managed network retirement lost its terminal sender-absent or exact failure proof",
             ));
         }
         let serial = telemetry
@@ -178,11 +115,6 @@ impl EngineRuntime {
         // its network API consumes this result without exposing the exact-show
         // local datagram/USB receipt. Never project a show zero-send claim.
         Ok(ManagedShowDmxFailStopReceipt {
-            safety: SafetyBlackoutAuthority {
-                engaged: true,
-                epoch: safety_epoch,
-                generation: safety_generation,
-            },
             failure_epoch,
             artnet_zero_accepted: false,
             serial_status_revision: serial.revision,
@@ -198,7 +130,7 @@ pub(super) fn retire_network_sender(
     let retained = match sender.take() {
         Some(retained) => Ok(retained),
         None if !config.enabled => return,
-        // The earlier all-deny/S0 publication can already have dropped a
+        // The earlier all-deny publication can already have dropped a
         // sender. Its current authored endpoint still needs one zero datagram.
         // This transport is never installed, armed, retried or given a live
         // frame; it is dropped within this consumed stop operation.
@@ -246,7 +178,7 @@ pub(super) fn retire_network_sender(
         )),
     }
     // Drop the network transport, including on an ambiguous send. The failure
-    // fence and S0 remain engaged; no persistent sender/reconnect is installed.
+    // fence remains engaged; no persistent sender/reconnect is installed.
 }
 
 #[cfg(test)]

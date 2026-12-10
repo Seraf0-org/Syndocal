@@ -23,11 +23,6 @@ export interface ControlTimelinePlaybackPanelProps {
   timelinePlaying: boolean;
   /** Set while the transport is acting on a Scene's child timeline. */
   childTimelineLabel: string | null;
-  blackout: boolean;
-  videoBlackout: boolean;
-  safetyBlackoutEngaged: boolean;
-  /** Why this machine cannot change output state (for example Standby), else null. */
-  blackoutBlockedReason: string | null;
   cueIdentity: (cue: CueSummary) => string;
   onGo: () => void;
   onBack: () => void;
@@ -37,9 +32,6 @@ export interface ControlTimelinePlaybackPanelProps {
   onPlay: () => void;
   onPause: () => void;
   onSeek: (positionMs: number) => void;
-  onSetBlackout: (enabled: boolean) => void;
-  onSetVideoBlackout: (enabled: boolean) => void;
-  onSetAllBlackout: (enabled: boolean) => void;
   /** Absent in a pane window, which cannot navigate the main window's Edit workspace. */
   onOpenTimelineEditor?: () => void;
 }
@@ -245,21 +237,6 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
             </div>
           </section>
 
-          <section class="controlPlaybackCard" aria-label="Blackout" data-playback-safety>
-            <header class="controlPlaybackCardHeader">
-              <strong>Blackout</strong>
-              <span
-                class="controlPlaybackBadge"
-                classList={{ engaged: props.blackout || props.videoBlackout || props.safetyBlackoutEngaged }}
-                data-playback-safety-state={props.safetyBlackoutEngaged ? "safety" : props.blackout || props.videoBlackout ? "blackout" : "live"}
-              >
-                {props.blackout || props.videoBlackout || props.safetyBlackoutEngaged ? "Blackout" : "Outputs live"}
-              </span>
-            </header>
-            <Show when={props.blackoutBlockedReason}>
-              {(reason) => <p class="controlPlaybackNote" role="status" data-playback-blackout-blocked>{reason()}</p>}
-            </Show>
-          </section>
           </div>
           <details class="controlPlaybackKeyDisclosure">
             <summary>Keyboard shortcuts</summary>

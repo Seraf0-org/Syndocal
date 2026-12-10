@@ -34,7 +34,7 @@ export function usbTableRows(status: UsbDmxUniversesStatus | null): DmxUniverseT
 export function universeTableSignature(network: DmxOutputConfig[], status: UsbDmxUniversesStatus | null) {
   return JSON.stringify({ network: networkTableRows(network), usb: usbTableRows(status), bindings: status?.bindings.map(({ universe, identity, state }) => ({ universe, identity, state })), known: status !== null, persistenceError: status?.persistenceError });
 }
-export function validateUniverseTablePlan(plan: DmxUniverseTablePlan, status: UsbDmxUniversesStatus | null, stale: boolean, blackout: boolean) {
+export function validateUniverseTablePlan(plan: DmxUniverseTablePlan, status: UsbDmxUniversesStatus | null, stale: boolean) {
   networkDmxRoutePayload(plan.network);
   if (plan.usb.length > 4)
     throw new Error("At most 4 USB-DMX devices are supported.");
@@ -66,8 +66,6 @@ export function validateUniverseTablePlan(plan: DmxUniverseTablePlan, status: Us
       continue;
     const next = plan.usb.find(row => row.universe === cable.universe);
     const stopping = !next || (cable.active && !next.enabled) || Boolean(next.port);
-    if (stopping && (cable.active || cable.faulted || cable.liveFrameQueued) && !blackout)
-      throw new Error("Engage safety blackout before disabling, removing or changing an active USB-DMX device.");
     if (stopping && !cable.workerShutdownCompleted && !cable.active)
       throw new Error("Wait for USB-DMX shutdown to complete, then refresh status.");
   }
@@ -76,7 +74,7 @@ export function validateUniverseTablePlan(plan: DmxUniverseTablePlan, status: Us
 export type DmxConnectionTone = "ok" | "idle" | "warning" | "error";
 /**
  * One summary for the Setup DMX card from the same truth the universe table
- * shows: network routes, USB bindings and cables, and the safety blackout.
+ * shows: network routes, USB bindings and cables, and the lighting blackout.
  * Precedence puts what the operator must act on first: a faulted cable, then a
  * configured device that is not plugged in, then the blackout, then live output.
  */
@@ -84,7 +82,7 @@ export function dmxConnectionState(
   routes: DmxOutputConfig[],
   status: UsbDmxUniversesStatus | null,
   stale: boolean,
-  safetyBlackoutEngaged: boolean,
+  lightingBlackout: boolean,
 ): { state: string; tone: DmxConnectionTone } {
   if (stale)
     return { state: "Status unavailable", tone: "warning" };
@@ -94,7 +92,7 @@ export function dmxConnectionState(
     return { state: "Not connected", tone: "warning" };
   const network = networkTableRows(routes);
   const sending = network.some(row => row.enabled) || (status?.cables.some(cable => cable.active) ?? false);
-  if (safetyBlackoutEngaged)
+  if (lightingBlackout)
     return { state: "Blackout", tone: "warning" };
   if (sending)
     return { state: "Output on", tone: "ok" };

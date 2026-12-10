@@ -137,12 +137,6 @@ impl OutputLeaseKeepaliveFailStopPorts for Ports {
     ) -> Result<(), OutputLeaseKeepalivePortError> {
         self.call("cancel")
     }
-    fn request_safety_blackout(
-        &mut self,
-        _: &OutputLeaseKeepaliveFailStopPlan,
-    ) -> Result<(), OutputLeaseKeepalivePortError> {
-        self.call("s0")
-    }
     fn advance_failure_fence(
         &mut self,
         _: &OutputLeaseKeepaliveFailStopPlan,
@@ -205,13 +199,6 @@ impl OutputLeaseKeepaliveFailStopPorts for RuntimeCancelPorts<'_> {
         self.call("cancel")
     }
 
-    fn request_safety_blackout(
-        &mut self,
-        _: &OutputLeaseKeepaliveFailStopPlan,
-    ) -> Result<(), OutputLeaseKeepalivePortError> {
-        self.call("s0")
-    }
-
     fn advance_failure_fence(
         &mut self,
         _: &OutputLeaseKeepaliveFailStopPlan,
@@ -261,10 +248,7 @@ fn execute_cleanup_and_release(
 ) {
     let mut ports = Ports::default();
     runtime.execute_fail_stop(&mut ports, plan).unwrap();
-    assert_eq!(
-        ports.calls,
-        ["cancel", "s0", "fence", "dmx", "spout", "persist"]
-    );
+    assert_eq!(ports.calls, ["cancel", "fence", "dmx", "spout", "persist"]);
     let permit = match runtime
         .begin_cleanup_only_after_unadmitted_durable_enable(cleanup_only_evidence(registry, 1))
         .into_outcome()
@@ -379,10 +363,7 @@ fn runtime_cleanup_only_committed_enable_never_arms_or_spawns_and_retries_exactl
 
     let mut ports = Ports::default();
     runtime.execute_fail_stop(&mut ports, plan).unwrap();
-    assert_eq!(
-        ports.calls,
-        ["cancel", "s0", "fence", "dmx", "spout", "persist"]
-    );
+    assert_eq!(ports.calls, ["cancel", "fence", "dmx", "spout", "persist"]);
     assert_eq!(
         runtime.snapshot_state().unwrap(),
         OutputLeaseKeepaliveState::Faulted
@@ -464,7 +445,7 @@ fn runtime_cleanup_only_supersedes_old_worker_and_late_old_callback_is_noop() {
     runtime.execute_fail_stop(&mut ports, plan).unwrap();
     assert_eq!(
         ports.calls,
-        ["cancel", "s0", "fence", "dmx", "spout", "persist"],
+        ["cancel", "fence", "dmx", "spout", "persist"],
         "the plan's CancelRenewal port must precede all physical safety steps"
     );
     assert!(control.is_cancelled());
@@ -618,10 +599,7 @@ fn runtime_same_flow_rearbitrates_deferred_b_to_current_c_after_a_canonical_fail
         runtime.execute_fail_stop(&mut ports, plan_a).unwrap(),
         OutputLeaseKeepaliveFailStopCompletion::Completed
     );
-    assert_eq!(
-        ports.calls,
-        ["cancel", "s0", "fence", "dmx", "spout", "persist"]
-    );
+    assert_eq!(ports.calls, ["cancel", "fence", "dmx", "spout", "persist"]);
 
     let evidence_b = enabled_evidence_at(&mut registry, 2, 60_000);
     assert!(matches!(
@@ -731,10 +709,7 @@ fn runtime_worker_self_fail_stop_hands_off_old_slot_to_successor_without_manual_
                     .unwrap(),
                 OutputLeaseKeepaliveFailStopCompletion::Completed
             );
-            assert_eq!(
-                ports.calls,
-                ["cancel", "s0", "fence", "dmx", "spout", "persist"]
-            );
+            assert_eq!(ports.calls, ["cancel", "fence", "dmx", "spout", "persist"]);
             let mut registry = registry_for_worker.lock().unwrap();
             assert!(matches!(
                 runtime_for_worker
@@ -1164,10 +1139,7 @@ fn runtime_unexpected_worker_termination_fences_once_and_allows_rearm_after_rele
         .is_none());
     let mut ports = Ports::default();
     runtime.execute_fail_stop(&mut ports, plan).unwrap();
-    assert_eq!(
-        ports.calls,
-        ["cancel", "s0", "fence", "dmx", "spout", "persist"]
-    );
+    assert_eq!(ports.calls, ["cancel", "fence", "dmx", "spout", "persist"]);
     // Worker termination is an automatic boundary, not a manual lifecycle
     // request.  The matching automatic permit is issued only after all
     // physical fail-stop ports complete, then performs the exact registry
@@ -1373,7 +1345,7 @@ fn runtime_reaps_completed_worker_before_a_rearmed_run_spawns() {
 
 #[test]
 fn runtime_each_physical_port_failure_still_attempts_all_six_ports() {
-    for fail in ["cancel", "s0", "fence", "dmx", "spout", "persist"] {
+    for fail in ["cancel", "fence", "dmx", "spout", "persist"] {
         let runtime = OutputLeaseKeepaliveRuntime::default();
         let mut registry = OutputLeaseRegistry::fresh_process(PROCESS).unwrap();
         let run = arm(&runtime, &mut registry);
@@ -1386,10 +1358,7 @@ fn runtime_each_physical_port_failure_still_attempts_all_six_ports() {
             fail: Some(fail),
         };
         runtime.execute_fail_stop(&mut ports, plan).unwrap();
-        assert_eq!(
-            ports.calls,
-            ["cancel", "s0", "fence", "dmx", "spout", "persist"]
-        );
+        assert_eq!(ports.calls, ["cancel", "fence", "dmx", "spout", "persist"]);
         assert_eq!(
             runtime.snapshot_state().unwrap(),
             OutputLeaseKeepaliveState::Faulted

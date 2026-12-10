@@ -1622,7 +1622,6 @@ impl OutputLeaseKeepaliveRenewalFailureReceipt {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OutputLeaseKeepaliveFailStopStep {
     CancelRenewal,
-    RequestSafetyBlackout,
     AdvanceFailureFence,
     RetireDmxUsbArtNet,
     RetireSpoutNative,
@@ -1630,9 +1629,8 @@ pub(crate) enum OutputLeaseKeepaliveFailStopStep {
     RequireExplicitEnable,
 }
 
-const OUTPUT_LEASE_KEEPALIVE_FAIL_STOP_ORDER: [OutputLeaseKeepaliveFailStopStep; 7] = [
+const OUTPUT_LEASE_KEEPALIVE_FAIL_STOP_ORDER: [OutputLeaseKeepaliveFailStopStep; 6] = [
     OutputLeaseKeepaliveFailStopStep::CancelRenewal,
-    OutputLeaseKeepaliveFailStopStep::RequestSafetyBlackout,
     OutputLeaseKeepaliveFailStopStep::AdvanceFailureFence,
     OutputLeaseKeepaliveFailStopStep::RetireDmxUsbArtNet,
     OutputLeaseKeepaliveFailStopStep::RetireSpoutNative,
@@ -1748,10 +1746,6 @@ impl OutputLeaseKeepaliveFailStopReport {
 /// retirement or durable Standby Failed recording.
 pub(crate) trait OutputLeaseKeepaliveFailStopPorts {
     fn cancel_renewal(
-        &mut self,
-        plan: &OutputLeaseKeepaliveFailStopPlan,
-    ) -> Result<(), OutputLeaseKeepalivePortError>;
-    fn request_safety_blackout(
         &mut self,
         plan: &OutputLeaseKeepaliveFailStopPlan,
     ) -> Result<(), OutputLeaseKeepalivePortError>;
@@ -3358,9 +3352,6 @@ pub(crate) fn execute_fail_stop_plan<P: OutputLeaseKeepaliveFailStopPorts>(
         report.attempted_steps.push(step);
         let result = match step {
             OutputLeaseKeepaliveFailStopStep::CancelRenewal => ports.cancel_renewal(&plan),
-            OutputLeaseKeepaliveFailStopStep::RequestSafetyBlackout => {
-                ports.request_safety_blackout(&plan)
-            }
             OutputLeaseKeepaliveFailStopStep::AdvanceFailureFence => {
                 ports.advance_failure_fence(&plan)
             }

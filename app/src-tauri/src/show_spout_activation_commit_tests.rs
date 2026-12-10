@@ -66,14 +66,11 @@ fn show_spout_disabled_activation_commits_exact_project_successor_and_preserves_
         coordinator.revision, before_revision,
         "preflight cannot publish project changes"
     );
-    let safety = state.engine.safety_blackout_authority();
     state
         .engine
         .enable_show_spout_outputs_published(
             activation.expected.background.clone(),
             activation.expected.foreground.clone(),
-            safety.epoch,
-            safety.generation,
             Instant::now() + Duration::from_secs(2),
         )
         .unwrap();
@@ -137,14 +134,11 @@ fn show_spout_disabled_activation_compensation_restores_authored_checkpoint() {
         activation.project_change,
     )
     .unwrap();
-    let safety = state.engine.safety_blackout_authority();
     state
         .engine
         .enable_show_spout_outputs_published(
             activation.expected.background.clone(),
             activation.expected.foreground.clone(),
-            safety.epoch,
-            safety.generation,
             Instant::now() + Duration::from_secs(2),
         )
         .unwrap();

@@ -13,7 +13,6 @@ export interface DmxOutputConfigPanelProps {
   serialPorts: SerialPortSummary[];
   usbDmxUniverses: UsbDmxUniversesStatus | null;
   usbDmxUniversesStale: boolean;
-  safetyBlackoutEngaged: boolean;
   onRefreshUsbDmxUniverses: () => void | Promise<void>;
   onRescanSerialPorts: () => void | Promise<void>;
   onApplyUniverseTable: (plan: DmxUniverseTablePlan) => Promise<void>;
@@ -101,7 +100,7 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
   const plan = (): DmxUniverseTablePlan => ({ network: network().map(row => ({ ...row })), usb: usb().map(row => ({ ...row })) });
   const validation = () => {
     try {
-      validateUniverseTablePlan(plan(), props.usbDmxUniverses, props.usbDmxUniversesStale, props.safetyBlackoutEngaged);
+      validateUniverseTablePlan(plan(), props.usbDmxUniverses, props.usbDmxUniversesStale);
       return "";
     }
     catch (failure) {
@@ -113,7 +112,7 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
       return;
     const captured = props.projectEpoch;
     try {
-      validateUniverseTablePlan(plan(), props.usbDmxUniverses, props.usbDmxUniversesStale, props.safetyBlackoutEngaged);
+      validateUniverseTablePlan(plan(), props.usbDmxUniverses, props.usbDmxUniversesStale);
       setBusy(true);
       setError("");
       await props.onApplyUniverseTable(plan());
@@ -156,9 +155,6 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
         <span>USB-DMX · Art-Net · sACN
         </span>
       </div>
-      <Show when={props.safetyBlackoutEngaged}>
-        <span class="ioConnectionState error" data-dmx-safety-state>Blackout</span>
-      </Show>
     </header>
     <div
       class="dmxUniverseTableViewport">
@@ -504,7 +500,7 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
           role="alert">A previous USB-DMX output is still running. Stop it, then refresh status before applying.
         </p>
         <button
-          disabled={busy() || !props.safetyBlackoutEngaged}
+          disabled={busy()}
           onClick={() => void props.onStopLegacyUsbDmx()}>Stop USB-DMX
         </button>
       </div>

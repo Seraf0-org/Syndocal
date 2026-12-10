@@ -10,21 +10,18 @@ import { nativeControllerRestartProbe } from './native-controller-restart.mjs';
 import { nativeControllerExpiryProbe } from './native-controller-expiry.mjs';
 import { nativeControllerInFlightProbe } from './native-controller-inflight.mjs';
 import { nativeControllerBurstProbe } from './native-controller-burst.mjs';
-import { nativeControllerSafetyPressureProbe } from './native-controller-safety-pressure.mjs';
 import { nativeControllerEventPressureProbe } from './native-controller-event-pressure.mjs';
 import { nativeProjectReplacementPreflight } from './native-project-replacement-preflight.mjs';
 
 // Software loopback only: an owned ephemeral receiver, one isolated QA route,
 // and real authenticated MCP operations. Retirement/transfer must preserve DMX.
-export async function nativeControllerOutput(backend, options, checks, { restartLifecycle, leaseExpiry = false, inFlightCrash = false, burstRequests = false, safetyPressure, eventPressure = false, projectReplacementPreflight = false } = {}) {
-  assert.ok(!projectReplacementPreflight || !(restartLifecycle || leaseExpiry || inFlightCrash || burstRequests || safetyPressure || eventPressure),
+export async function nativeControllerOutput(backend, options, checks, { restartLifecycle, leaseExpiry = false, inFlightCrash = false, burstRequests = false, eventPressure = false, projectReplacementPreflight = false } = {}) {
+  assert.ok(!projectReplacementPreflight || !(restartLifecycle || leaseExpiry || inFlightCrash || burstRequests || eventPressure),
     'Project replacement preflight requires its own managed-output lane');
   assert.ok(!(restartLifecycle && leaseExpiry), 'Live restart and expiry require separate lanes');
   assert.ok(!inFlightCrash || restartLifecycle, 'In-flight crash requires the owned restart lifecycle');
   assert.ok(!burstRequests || !(restartLifecycle || leaseExpiry || inFlightCrash), 'Burst requires its own live request lane');
-  assert.ok(!safetyPressure || (['saturation', 'kill_switch'].includes(safetyPressure)
-    && !(restartLifecycle || leaseExpiry || inFlightCrash || burstRequests)), 'Safety pressure requires its own live lane');
-  assert.ok(!eventPressure || !(restartLifecycle || leaseExpiry || inFlightCrash || burstRequests || safetyPressure),
+  assert.ok(!eventPressure || !(restartLifecycle || leaseExpiry || inFlightCrash || burstRequests),
     'Event pressure requires its own live observation lane');
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'syndocal-controller-output-'));
   const receiver = dgram.createSocket('udp4');
@@ -45,7 +42,6 @@ export async function nativeControllerOutput(backend, options, checks, { restart
   let phase;
   const packetTimes = [];
   const zero = Buffer.alloc(512);
-  const imageTimes = [];
   const full = Buffer.alloc(512);
   // Independently authored fixture: Dimmer 65535, Pan/Tilt 32768, all else 0.
   // EightBit writes the high byte; a 0.5 master rounds 65535*0.5 to 32768.
@@ -65,7 +61,6 @@ export async function nativeControllerOutput(backend, options, checks, { restart
       latest = Buffer.from(packet.subarray(18));
       packetCount++;
       if (burstRequests && packetTimes.length < 10000) packetTimes.push(performance.now());
-      if (safetyPressure && imageTimes.length < 10000) imageTimes.push({ at: performance.now(), zero: latest.equals(zero) });
       if (phase) {
         assert.ok(latest.equals(phase.expected), `${phase.name}: unexpected 512-channel image`);
         phase.frames++;
@@ -123,7 +118,7 @@ export async function nativeControllerOutput(backend, options, checks, { restart
     const project = await checkpoint();
     return { ownership: await ownership(), output: project.snapshot.output,
       routes: project.snapshot.dmx_outputs, master: project.snapshot.lighting_master,
-      blackout: project.snapshot.blackout, safety: project.snapshot.safety_blackout_engaged,
+      blackout: project.snapshot.blackout,
       attributes: project.snapshot.fixtures[0].attribute_values };
   };
   const grant = (capability, operationId) => backend.invoke('agent_authority_grant_v1', {
@@ -232,7 +227,6 @@ export async function nativeControllerOutput(backend, options, checks, { restart
     assert.deepEqual(loaded.routes, [route]);
     assert.equal(loaded.master, 1);
     assert.equal(loaded.blackout, false);
-    assert.equal(loaded.safety, false);
     assert.equal(loaded.ownership.lighting_allowed, false);
     assert.equal(loaded.ownership.video_allowed, false);
     assert.equal(packetCount, 0);
@@ -303,15 +297,6 @@ export async function nativeControllerOutput(backend, options, checks, { restart
         principal: () => ({ principalId: options.principalId, principalIncarnation: options.principalIncarnation }),
         grant, send, state, checkpoint, stable, full, pause, checks,
         nextOutputRequestId: () => numericRequestId++, call: (name, args) => mcp.call(name, args) });
-      await finish();
-      return;
-    }
-    if (safetyPressure) {
-      await nativeControllerSafetyPressureProbe({ backend: () => backend,
-        principal: () => ({ principalId: options.principalId, principalIncarnation: options.principalIncarnation }),
-        grant, state, stable, awaitImage, full, zero, active, directory, checks,
-        imageTimes: () => imageTimes, nextOutputRequestId: () => numericRequestId++,
-        call: (name, args) => mcp.call(name, args) }, safetyPressure);
       await finish();
       return;
     }

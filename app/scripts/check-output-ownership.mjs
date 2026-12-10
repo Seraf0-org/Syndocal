@@ -1202,8 +1202,6 @@ const nativePhysicalSinkMarkers = [
   "EngineCommand::Blackout(",
   "EngineCommand::ClearDmxInput(",
   "EngineCommand::FadeVideoOutputOpacity {",
-  "EngineCommand::SafetyBlackoutEngagePublished {",
-  "EngineCommand::SafetyBlackoutReleasePublished {",
   "EngineCommand::SetAllBlackout(",
   "EngineCommand::SetDmxInputFrame {",
   "EngineCommand::SetDmxOutputs(",
@@ -1222,7 +1220,6 @@ const nativePhysicalSinkMarkers = [
   "admit_output_activation(",
   "apply_output_ownership_role(",
   "begin_output_ownership_transition(",
-  "control_plane_runtime::engage_safety_blackout(",
   "engine.acquire_lighting_output(",
   "fence_output_ownership(",
   "ndi_transport",
@@ -1250,10 +1247,8 @@ const canonicalR4TauriOutputRoutes = [
   "enable_output_control_v2",
   "force_transfer_output_lease_v2",
   "recover_output_lease_v2",
-  "release_blackout_output_control_v2",
   "relinquish_output_lease_v2",
   "renew_output_lease_v2",
-  "safety_blackout_engage_v1",
   "set_output_ownership_role",
   "start_standby_sync",
   "stop_standby_sync",
@@ -1263,7 +1258,7 @@ const canonicalR4TauriOutputRoutes = [
 assert.deepEqual(
   canonicalR4TauriOutputRoutes,
   [...canonicalR4TauriOutputRoutes].sort(),
-  "canonical R4/S0 output-route inventory must remain bytewise sorted",
+  "canonical R4 output-route inventory must remain bytewise sorted",
 );
 
 assert.doesNotMatch(outputRuntime, /MessageDialog|MessageButtons::YesNo|output_confirmation_gate|confirm_native_dangerous_output_action|confirm_editor_display_window_open/,
@@ -1371,17 +1366,9 @@ const assertNativeSinkInventory = (source, {
     );
   }
 
-  const s0 = segments.find(({ name }) => name === "safety_blackout_engage_v1");
-  assert(s0, "dedicated safety_blackout_engage_v1 must remain a Tauri command");
-  assert.match(
-    s0.source,
-    /control_plane_runtime::engage_safety_blackout\(/,
-    "dedicated S0 must use the target-less safety runtime",
-  );
-  assert.doesNotMatch(
-    s0.source,
-    /reject_legacy_output_control_route/,
-    "dedicated S0 must not be misclassified as a legacy route",
+  assert(
+    !segments.some(({ name }) => name === "safety_blackout_engage_v1" || name === "release_blackout_output_control_v2"),
+    "the separate safety blackout latch and its release stay removed",
   );
 
   return detected;
@@ -1418,7 +1405,7 @@ const diagnosticMutationBodies = [
     "state.ndi_transport.lock().unwrap().start_route(route, engine, activation)?;",
     "state.spout_transport.lock().unwrap().stop_route(route, engine)?;",
     "state.spout_transport.lock().unwrap().harvest_failed_workers(&state.engine)?;",
-    "control_plane_runtime::engage_safety_blackout(&state);",
+    "state.engine.send(EngineCommand::SetAllBlackout(true))?;",
   ].map((statement) => diagnosticStatusCommand.source.replace(
     "    external_video_transport_status_for(",
     `    ${statement}\n    external_video_transport_status_for(`,
@@ -1526,10 +1513,10 @@ assertOrdered(
   "command_engine.send(command)",
   "Web Remote callback must classify before the engine queue",
 );
-assert.match(
+assert.doesNotMatch(
   appBackend,
-  /fn safety_blackout_engage_v1\([\s\S]*?control_plane_runtime::engage_safety_blackout/,
-  "dedicated target-less S0 path must remain separate from legacy callback routing",
+  /fn safety_blackout_engage_v1\(|engage_safety_blackout/,
+  "no separate safety blackout path exists beside the operator blackout",
 );
 assert.match(appBackend, /output_ownership_target_is_not_durable_until_preparation_succeeds/);
 assert.match(appBackend, /standby_sync_running_publication_requires_completed_all_deny_status/);

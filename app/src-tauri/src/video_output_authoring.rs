@@ -1125,8 +1125,6 @@ fn apply_with_native(
                 project_publication_generation: coordinator.publication_generation,
                 output_epoch: request.expected_fence.output_epoch,
                 output_generation: request.expected_fence.output_generation,
-                safety_blackout_epoch: request.expected_fence.safety_blackout_epoch,
-                safety_blackout_generation: request.expected_fence.safety_blackout_generation,
             },
         );
         Ok((fence, receipt))

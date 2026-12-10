@@ -181,10 +181,9 @@ use protocol::{
         AuthoredRequestV1, DisplayOutputSpecV2, OutputControlAuthorityBundleV1,
         OutputControlCommandRequestV2, OutputControlFenceV1, OutputControlResponseV2,
         ProjectMutationFenceV1, RuntimeCommandAuthorityBundleV1, RuntimeCommandErrorV1,
-        RuntimeCommandRequestV1, RuntimeCommandResponseV1, SafetyBlackoutEngageRequestV1,
-        SafetyBlackoutEngageResponseV1, SetEffectEnabledPayload, SetEffectEnabledResponseV1,
-        TimelineFollowAbortAuthorityBundleV1, TimelineFollowAbortRuntimeRequestV1,
-        TimelineFollowAbortRuntimeResponseV1, OUTPUT_BLACKOUT_RELEASE_OPERATION_ID,
+        RuntimeCommandRequestV1, RuntimeCommandResponseV1, SetEffectEnabledPayload,
+        SetEffectEnabledResponseV1, TimelineFollowAbortAuthorityBundleV1,
+        TimelineFollowAbortRuntimeRequestV1, TimelineFollowAbortRuntimeResponseV1,
         OUTPUT_DISPLAY_ADD_OPERATION_ID, OUTPUT_DISPLAY_WINDOW_SET_OPEN_OPERATION_ID,
         OUTPUT_DSF2026_ARTNET_ACCEPTANCE_PROBE_OPERATION_ID,
         OUTPUT_DSF2026_ARTNET_ACCEPTANCE_PROBE_RECONCILE_OPERATION_ID, OUTPUT_ENABLE_OPERATION_ID,
@@ -714,7 +713,6 @@ fn is_managed_exact_both_output_control_replay_action(
     matches!(
         action,
         protocol::control_plane_command::OutputControlActionV2::SetBlackout { .. }
-        | protocol::control_plane_command::OutputControlActionV2::ReleaseBlackout { .. }
         | protocol::control_plane_command::OutputControlActionV2::EnableShowSpoutOutputs { .. }
         | protocol::control_plane_command::OutputControlActionV2::SetDisplayWindowOpen { .. }
     )
@@ -724,7 +722,6 @@ fn is_managed_exact_both_output_control_replay_operation(operation_id: &str) -> 
     matches!(
         operation_id,
         protocol::control_plane_command::OUTPUT_BLACKOUT_SET_OPERATION_ID
-            | OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
             | OUTPUT_SHOW_SPOUT_OUTPUTS_ENABLE_OPERATION_ID
             | OUTPUT_DISPLAY_WINDOW_SET_OPEN_OPERATION_ID
     )
@@ -1001,7 +998,7 @@ struct PersistedOutputLeaseReceiptState {
     #[serde(default)]
     dsf2026_artnet_acceptance_probe_terminals: Vec<PersistedDsf2026OutputControlTerminal>,
     /// Restart-safe public responses are deliberately retained only for
-    /// ReleaseBlackout, EnableShowSpoutOutputs, and SetDisplayWindowOpen.
+    /// SetBlackout, EnableShowSpoutOutputs, and SetDisplayWindowOpen.
     /// AddDisplay remains outside this bridge because its native work is a
     /// long two-phase transaction.
     #[serde(default)]
@@ -25757,7 +25754,6 @@ const PREFLIGHT_ONLY_NONPROJECT_OR_INNER_RUNTIME_ROUTES: &[&str] = &[
     "rearm_show_clock",
     "recover_output_lease_v2",
     "refresh_video_layer_metadata",
-    "release_blackout_output_control_v2",
     "release_video_layer_transition_bus_authoritative",
     "relink_media_asset",
     "relinquish_output_lease_v2",
@@ -26330,9 +26326,7 @@ fn reserve_project_callback_epoch(callback_epoch: &AtomicU64) -> Result<u64, Str
 /// MIDI, OSC, DMX input, and the legacy Web Remote are advisory input
 /// adapters; they do not carry the local OutputControl R4 lease, owner fence,
 /// or local confirmation authority.  Their output authority transitions must
-/// therefore stop before the engine queue.  The safer-direction blackout
-/// engage is deliberately a separate `safety_blackout_engage_v1` control-plane
-/// path, not an exception here.  Keeping this policy at the shared callback
+/// therefore stop before the engine queue.  Keeping this policy at the shared callback
 /// boundary prevents a new adapter call site from accidentally reintroducing a
 /// confirmation bypass.
 ///
@@ -26361,8 +26355,6 @@ fn external_output_command_requires_local_r4(command: &EngineCommand) -> Option<
         | EngineCommand::Blackout(..)
         | EngineCommand::SetAllBlackout(..)
         | EngineCommand::SetOutputBlackoutPublished { .. }
-        | EngineCommand::SafetyBlackoutEngagePublished { .. }
-        | EngineCommand::SafetyBlackoutReleasePublished { .. }
         | EngineCommand::SetLightingMaster(..)
         | EngineCommand::SetGroupSubmaster { .. }
         | EngineCommand::SetVideoMasterOpacity(..)
@@ -26741,8 +26733,6 @@ mod legacy_output_control_route_tests {
                 serial_port: String::new(),
                 serial_baud_rate: 57_600,
             },
-            expected_safety_epoch: 1,
-            expected_safety_generation: 1,
             expires_at: Instant::now() + Duration::from_secs(1),
             ack,
         };
@@ -26753,7 +26743,7 @@ mod legacy_output_control_route_tests {
     }
 
     #[test]
-    fn legacy_blackout_bools_are_all_rejected_and_s0_is_separate() {
+    fn legacy_blackout_bools_are_all_rejected() {
         let legacy_blackouts = [
             EngineCommand::Blackout(true),
             EngineCommand::Blackout(false),
@@ -26775,7 +26765,7 @@ mod legacy_output_control_route_tests {
             .all(|command| { external_output_command_requires_local_r4(command).is_some() }));
 
         let error = reject_legacy_output_control_route::<()>("safety blackout test")
-            .expect_err("only the dedicated S0 command may mutate blackout state");
+            .expect_err("legacy routes may not mutate blackout state");
         assert!(error.contains("OutputControl R4"));
     }
 
@@ -32248,8 +32238,7 @@ fn dispatch_external_control_event(
         // DMX mappings are not bound to an R4 lease/owner or local
         // confirmation. Dropping the complete mapping event is safer than
         // allowing a fixture/video/timeline mapping to become an untracked
-        // physical mutation.  The S0 blackout engage is handled only by its
-        // dedicated safety command, not by DMX mapping.
+        // physical mutation.
         eprintln!("Ignoring DMX mapping event; use the authenticated local OutputControl R4 path");
         return;
     }
@@ -51444,21 +51433,6 @@ async fn set_blackout_output_control_v2(
 }
 
 #[tauri::command]
-async fn release_blackout_output_control_v2(
-    app: tauri::AppHandle,
-    window: WebviewWindow,
-    request: OutputControlCommandRequestV2,
-) -> OutputControlResponseV2 {
-    execute_output_control_off_event_loop(
-        app,
-        window,
-        OUTPUT_BLACKOUT_RELEASE_OPERATION_ID,
-        request,
-    )
-    .await
-}
-
-#[tauri::command]
 async fn arm_output_control_v2(
     app: tauri::AppHandle,
     window: WebviewWindow,
@@ -51594,7 +51568,7 @@ async fn enable_show_art_net_loopback_route_v1(
 
 /// R4-only host-local Open DMX activation. Its request contains no device,
 /// endpoint, channel, or frame data; native code revalidates the confirmed
-/// machine binding and queues only S0 before keeping the worker alive.
+/// machine binding and writes one zero frame before keeping the worker alive.
 #[tauri::command]
 async fn enable_show_serial_dmx_safety_blackout_route_v1(
     app: tauri::AppHandle,
@@ -51631,7 +51605,7 @@ async fn enable_usb_dmx_universe_route_v1(
     .await
 }
 
-/// Lease-bound stop of one universe's USB-DMX cable under the engaged S0.
+/// Lease-bound stop of one universe's USB-DMX cable.
 #[tauri::command]
 async fn stop_usb_dmx_universe_route_v1(
     app: tauri::AppHandle,
@@ -51909,18 +51883,6 @@ async fn force_transfer_output_lease_v2(
         request,
     )
     .await
-}
-
-/// Engage the safer-direction, runtime-only DMX safety latch. There is no
-/// target boolean and therefore no release/toggle interpretation on this
-/// Full-Lock-capable emergency path.
-#[tauri::command]
-fn safety_blackout_engage_v1(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    request: SafetyBlackoutEngageRequestV1,
-) -> SafetyBlackoutEngageResponseV1 {
-    control_plane_runtime::engage_safety_blackout(&window, &state, request)
 }
 
 #[tauri::command]
@@ -52853,7 +52815,7 @@ async fn new_project(
             ),
             expected_publication_generation,
             || {
-                let mut loaded = load_project_from_file(
+                load_project_from_file(
                     &state,
                     ProjectFile {
                         version: PROJECT_FILE_VERSION,
@@ -52865,9 +52827,7 @@ async fn new_project(
                     },
                     "New project".to_string(),
                     None,
-                )?;
-                new_project_output_reset::clear_empty_project_blackout(&state, &mut loaded)?;
-                Ok(loaded)
+                )
             },
         )
     })
@@ -59161,7 +59121,6 @@ fn output_lease_resources_for_control_action(
             }
         },
         protocol::control_plane_command::OutputControlActionV2::SetBlackout { .. }
-        | protocol::control_plane_command::OutputControlActionV2::ReleaseBlackout { .. }
         | protocol::control_plane_command::OutputControlActionV2::SetNetworkDmxRoutes { .. }
         | protocol::control_plane_command::OutputControlActionV2::EnableShowArtNetLoopbackRoute {
             ..
@@ -59329,7 +59288,6 @@ pub(crate) fn build_output_lease_authorization_request(
         | OutputControlActionV2::TakeVideoClip { lease, .. }
         | OutputControlActionV2::LaunchVideoClip { lease, .. }
         | OutputControlActionV2::SetBlackout { lease, .. }
-        | OutputControlActionV2::ReleaseBlackout { lease }
         | OutputControlActionV2::SendDsf2026ArtNetAcceptanceProbe { lease }
         | OutputControlActionV2::AcknowledgeDsf2026ArtNetAcceptanceProbeInDoubt { lease }
         | OutputControlActionV2::TakeOverStandby { lease, .. }
@@ -62652,6 +62610,38 @@ fn migrate_output_lease_receipt_state_to_current(
     }
 }
 
+/// Operation of the removed emergency blackout release. Journals written before
+/// its removal may still hold its restart-safe public terminals.
+const RETIRED_OUTPUT_BLACKOUT_RELEASE_OPERATION_ID: &str = "syndocal.output.blackout.release.v2";
+
+/// Drop public terminals and pending barriers of retired output-control
+/// operations. No request can name a retired operation again, so its replay
+/// record protects nothing, and keeping it would make the journal unloadable.
+fn drop_retired_output_control_terminals(raw_state: &mut serde_json::Value) {
+    fn names_retired_operation(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::Object(map) => map.iter().any(|(key, value)| {
+                (key == "operation_id"
+                    && value.as_str() == Some(RETIRED_OUTPUT_BLACKOUT_RELEASE_OPERATION_ID))
+                    || names_retired_operation(value)
+            }),
+            serde_json::Value::Array(items) => items.iter().any(names_retired_operation),
+            _ => false,
+        }
+    }
+    for list in [
+        "managed_exact_both_output_control_terminals",
+        "managed_exact_both_output_control_pending_terminals",
+    ] {
+        if let Some(entries) = raw_state
+            .get_mut(list)
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            entries.retain(|entry| !names_retired_operation(entry));
+        }
+    }
+}
+
 fn load_output_lease_receipt_state_from_path(
     path: &Path,
 ) -> Result<PersistedOutputLeaseReceiptState, String> {
@@ -62711,6 +62701,8 @@ fn load_output_lease_receipt_state_from_path(
             path.display()
         )
     })?;
+    let mut raw_state = raw_state;
+    drop_retired_output_control_terminals(&mut raw_state);
     let mut state: PersistedOutputLeaseReceiptState = serde_json::from_value(raw_state.clone())
         .map_err(|error| {
             format!(
@@ -67874,23 +67866,12 @@ fn replace_prepared_project_snapshot(
     scope: ProjectSnapshotReplacementScope,
     abort_before_publication: Option<&AtomicBool>,
 ) -> Result<ProjectLoadResult, String> {
-    // The replacement boundary retires the outgoing outputs under a temporary
-    // blackout. Once the new project is published (and the boundary's guards
-    // are dropped) the stage must not stay dark with nothing to explain it, so
-    // clear only a latch this replacement itself raised.
-    let safety_before = state.engine.safety_blackout_authority();
-    let mut loaded = replace_prepared_project_snapshot_retiring_outputs(
+    replace_prepared_project_snapshot_retiring_outputs(
         state,
         prepared,
         scope,
         abort_before_publication,
-    )?;
-    new_project_output_reset::clear_project_replacement_blackout(
-        state,
-        safety_before,
-        &mut loaded,
-    )?;
-    Ok(loaded)
+    )
 }
 
 fn replace_prepared_project_snapshot_retiring_outputs(
@@ -68174,11 +68155,10 @@ fn replace_prepared_project_snapshot_with_expected_output_fence(
 
                 lock_and_validate_standby_takeover_status(standby_status, selector, force)
             },
-            |state: &AppState,
+            |_state: &AppState,
              coordinator: &ProjectCoordinator,
              _transition_guard: &std::sync::MutexGuard<'_, ()>| {
                 standby_stop.store(true, Ordering::Relaxed);
-                let safety = state.engine.safety_blackout_authority();
                 control_plane_runtime::committed_output_control_fence(
                     expected_output_fence,
                     control_plane_runtime::CommittedOutputControlFenceValues {
@@ -68188,8 +68168,6 @@ fn replace_prepared_project_snapshot_with_expected_output_fence(
                         project_publication_generation: coordinator.publication_generation,
                         output_epoch: output_epoch_after,
                         output_generation: output_generation_after,
-                        safety_blackout_epoch: safety.epoch,
-                        safety_blackout_generation: safety.generation,
                     },
                 )
             },
@@ -77170,7 +77148,6 @@ where
                     };
                     debug_assert_eq!(actual_hash, expected_candidate_checkpoint_hash);
                     apply_internal_media_asset_transaction_after_preflight(&mut coordinator, plan);
-                    let safety = state.engine.safety_blackout_authority();
                     let fence_after = control_plane_runtime::committed_output_control_fence(
                         expected_fence,
                         control_plane_runtime::CommittedOutputControlFenceValues {
@@ -77183,8 +77160,6 @@ where
                             // ownership projection captured in the request.
                             output_epoch: expected_fence.output_epoch,
                             output_generation: expected_fence.output_generation,
-                            safety_blackout_epoch: safety.epoch,
-                            safety_blackout_generation: safety.generation,
                         },
                     );
                     // Keep the project fence armed until the durable output
@@ -77972,7 +77947,6 @@ where
             );
             let receipt = prepared_lease.receipt.clone();
             *lease_registry = prepared_lease.candidate.clone();
-            let safety = state.engine.safety_blackout_authority();
             let fence_after = control_plane_runtime::committed_output_control_fence(
                 expected_fence,
                 control_plane_runtime::CommittedOutputControlFenceValues {
@@ -77982,8 +77956,6 @@ where
                     project_publication_generation: coordinator.publication_generation,
                     output_epoch: output_epoch_after,
                     output_generation: output_generation_after,
-                    safety_blackout_epoch: safety.epoch,
-                    safety_blackout_generation: safety.generation,
                 },
             );
             Ok((fence_after, receipt))
@@ -78137,7 +78109,6 @@ fn apply_output_ownership_role_with_output_control_fence(
             let fence_after = if !applied {
                 expected_fence.clone()
             } else {
-                let safety = state.engine.safety_blackout_authority();
                 control_plane_runtime::committed_output_control_fence(
                     expected_fence,
                     control_plane_runtime::CommittedOutputControlFenceValues {
@@ -78147,8 +78118,6 @@ fn apply_output_ownership_role_with_output_control_fence(
                         project_publication_generation,
                         output_epoch: output_epoch_after,
                         output_generation: output_generation_after,
-                        safety_blackout_epoch: safety.epoch,
-                        safety_blackout_generation: safety.generation,
                     },
                 )
             };
@@ -78872,7 +78841,6 @@ where
         }
     }
     let checkpoint = reconcile_project_checkpoint_for_coordinator(state, &mut coordinator)?;
-    let safety = state.engine.safety_blackout_authority();
     let fence_after = control_plane_runtime::committed_output_control_fence(
         expected_fence,
         control_plane_runtime::CommittedOutputControlFenceValues {
@@ -78882,8 +78850,6 @@ where
             project_publication_generation: coordinator.publication_generation,
             output_epoch: expected_fence.output_epoch,
             output_generation: expected_fence.output_generation,
-            safety_blackout_epoch: safety.epoch,
-            safety_blackout_generation: safety.generation,
         },
     );
     Ok((true, fence_after))
@@ -79030,8 +78996,6 @@ fn committed_show_artnet_loopback_route_fence(
     project_revision: u64,
     project_checkpoint_hash: &str,
     project_publication_generation: u64,
-    safety_blackout_epoch: u64,
-    safety_blackout_generation: u64,
 ) -> OutputControlFenceV1 {
     control_plane_runtime::committed_output_control_fence(
         expected_fence,
@@ -79042,8 +79006,6 @@ fn committed_show_artnet_loopback_route_fence(
             project_publication_generation,
             output_epoch: expected_fence.output_epoch,
             output_generation: expected_fence.output_generation,
-            safety_blackout_epoch,
-            safety_blackout_generation,
         },
     )
 }
@@ -79102,16 +79064,6 @@ fn enable_show_artnet_loopback_route_with_output_control_fence(
             {
                 return Err(
                     "Show Art-Net loopback activation requires the active local Both output authority"
-                        .to_string(),
-                );
-            }
-            let safety = state.engine.safety_blackout_authority();
-            if safety.engaged
-                || safety.epoch != expected_fence.safety_blackout_epoch
-                || safety.generation != expected_fence.safety_blackout_generation
-            {
-                return Err(
-                    "Show Art-Net loopback activation requires the exact currently-clear safety blackout authority"
                         .to_string(),
                 );
             }
@@ -79182,16 +79134,6 @@ fn enable_show_artnet_loopback_route_with_output_control_fence(
                                     .to_string(),
                             );
                         }
-                        let safety = state.engine.safety_blackout_authority();
-                        if safety.engaged
-                            || safety.epoch != expected_fence.safety_blackout_epoch
-                            || safety.generation != expected_fence.safety_blackout_generation
-                        {
-                            return Err(
-                                "Show Art-Net loopback activation was superseded by an emergency blackout authority change"
-                                    .to_string(),
-                            );
-                        }
                         let current = validate_current_staged_show_artnet_loopback_route(state)?;
                         if current != route {
                             return Err(
@@ -79203,8 +79145,6 @@ fn enable_show_artnet_loopback_route_with_output_control_fence(
                             .engine
                             .enable_show_artnet_loopback_route_published(
                                 current,
-                                expected_fence.safety_blackout_epoch,
-                                expected_fence.safety_blackout_generation,
                                 Instant::now() + Duration::from_secs(2),
                             )
                             .map_err(|error| {
@@ -79255,16 +79195,6 @@ fn enable_show_artnet_loopback_route_with_output_control_fence(
                                 .to_string(),
                         );
                         }
-                        let safety = state.engine.safety_blackout_authority();
-                        if safety.engaged
-                            || safety.epoch != expected_fence.safety_blackout_epoch
-                            || safety.generation != expected_fence.safety_blackout_generation
-                        {
-                            return Err(
-                            "Show Art-Net loopback activation was superseded by an emergency blackout authority change"
-                                .to_string(),
-                        );
-                        }
                         let current = validate_current_staged_show_artnet_loopback_route(state)?;
                         if current != route {
                             return Err(
@@ -79276,8 +79206,6 @@ fn enable_show_artnet_loopback_route_with_output_control_fence(
                             .engine
                             .enable_show_artnet_loopback_route_published(
                                 current,
-                                expected_fence.safety_blackout_epoch,
-                                expected_fence.safety_blackout_generation,
                                 Instant::now() + Duration::from_secs(2),
                             )
                             .map_err(|error| {
@@ -79305,15 +79233,12 @@ fn enable_show_artnet_loopback_route_with_output_control_fence(
                         "Show Art-Net loopback route was published but its committed project checkpoint could not be reconciled: {error}"
                     )
                 })?;
-                let safety = state.engine.safety_blackout_authority();
                 committed_show_artnet_loopback_route_fence(
                     expected_fence,
                     coordinator.epoch,
                     checkpoint.revision,
                     &checkpoint.hash,
                     coordinator.publication_generation,
-                    safety.epoch,
-                    safety.generation,
                 )
             } else {
                 expected_fence.clone()
@@ -79537,13 +79462,10 @@ fn show_spout_r4_retry_ack_releases_both_transport_mutexes_before_engine_wait() 
             .expect("test must enqueue the exact V2 composition target");
     }
     let expected = show_spout_outputs::build_show_spout_outputs(61, 62, 3, 2).unwrap();
-    let safety = engine.safety_blackout_authority();
     engine
         .enable_show_spout_outputs_published(
             expected.background.clone(),
             expected.foreground.clone(),
-            safety.epoch,
-            safety.generation,
             Instant::now() + Duration::from_secs(1),
         )
         .unwrap();
@@ -79730,16 +79652,6 @@ fn enable_show_spout_outputs_with_output_control_fence(
                             .to_string(),
                     );
                 }
-                let safety = state.engine.safety_blackout_authority();
-                if safety.engaged
-                    || safety.epoch != expected_fence.safety_blackout_epoch
-                    || safety.generation != expected_fence.safety_blackout_generation
-                {
-                    return Err(
-                        "Show Spout activation requires the exact currently-clear safety blackout authority"
-                            .to_string(),
-                    );
-                }
                 derive_current_show_spout_outputs(state)
             },
             |_transition_guard, activation| {
@@ -79800,15 +79712,6 @@ fn enable_show_spout_outputs_with_output_control_fence(
                                 "Show Spout activation lost its local Both video authority",
                             ));
                         }
-                        let safety = state.engine.safety_blackout_authority();
-                        if safety.engaged
-                            || safety.epoch != expected_fence.safety_blackout_epoch
-                            || safety.generation != expected_fence.safety_blackout_generation
-                        {
-                            return Err(OutputLeaseCandidateCommitFailure::safe(
-                                "Show Spout activation was superseded by an emergency blackout authority change",
-                            ));
-                        }
                         let current =
                             confirm_current_show_spout_outputs(state, &activation.expected)?;
 
@@ -79836,8 +79739,6 @@ fn enable_show_spout_outputs_with_output_control_fence(
                         let expected_project_callback_epoch =
                             state.project_callback_epoch.load(Ordering::Acquire);
                         let project_callback_epoch = Arc::clone(&state.project_callback_epoch);
-                        let expected_safety_epoch = expected_fence.safety_blackout_epoch;
-                        let expected_safety_generation = expected_fence.safety_blackout_generation;
                         let published = Arc::new(AtomicBool::new(false));
                         let published_for_worker = Arc::clone(&published);
                         let validator = move || {
@@ -79852,14 +79753,6 @@ fn enable_show_spout_outputs_with_output_control_fence(
                                 expected_project_callback_epoch,
                                 project_callback_epoch.load(Ordering::Acquire),
                             )?;
-                            let safety = engine.safety_blackout_authority();
-                            if !published_for_worker.load(Ordering::Acquire)
-                                && (safety.engaged
-                                    || safety.epoch != expected_safety_epoch
-                                    || safety.generation != expected_safety_generation)
-                            {
-                                return Err("safety blackout authority changed".to_string());
-                            }
                             if published_for_worker.load(Ordering::Acquire)
                                 && !matches!(
                                     show_spout_outputs::decide_show_spout_ensure(
@@ -79936,8 +79829,6 @@ fn enable_show_spout_outputs_with_output_control_fence(
                                     .enable_show_spout_outputs_published(
                                         activation.expected.background.clone(),
                                         activation.expected.foreground.clone(),
-                                        expected_fence.safety_blackout_epoch,
-                                        expected_fence.safety_blackout_generation,
                                         Instant::now() + Duration::from_secs(2),
                                     )
                                 {
@@ -80064,8 +79955,6 @@ fn enable_show_spout_outputs_with_output_control_fence(
                             project_publication_generation: coordinator.publication_generation,
                             output_epoch: expected_fence.output_epoch,
                             output_generation: expected_fence.output_generation,
-                            safety_blackout_epoch: expected_fence.safety_blackout_epoch,
-                            safety_blackout_generation: expected_fence.safety_blackout_generation,
                         },
                     )
                 } else {
@@ -80075,180 +79964,6 @@ fn enable_show_spout_outputs_with_output_control_fence(
             },
         )
     }
-}
-/// Release only the safety blackout latch that was named by the authenticated
-/// R4 fence. Project admission remains held while the engine consumes that
-/// fence, so a project swap cannot turn an authorization for one project into a
-/// release on the next project.
-fn release_safety_blackout_with_output_control_fence(
-    state: &AppState,
-    expected_fence: &OutputControlFenceV1,
-    lease_request: &OutputLeaseRequest,
-    _lease_now_ms: u64,
-    managed_terminal_identity: Option<ManagedExactBothOutputControlTerminalIdentity<'_>>,
-) -> Result<
-    (
-        bool,
-        OutputControlFenceV1,
-        output_lease::OutputLeaseRequestReceipt,
-    ),
-    String,
-> {
-    let _lifecycle_guard = state.standby_sync_lifecycle.lock().map_err(|_| {
-        let error = "Standby synchronization lifecycle lock was poisoned".to_string();
-        state
-            .engine
-            .mark_output_ownership_transition_failure(error.clone());
-        error
-    })?;
-    let _external_admission = lock_project_external_command_admission(state)?;
-    let mut coordinator = lock_project_coordinator(state)?;
-    with_revalidated_output_transition(
-        || lock_output_ownership_transition(state),
-        || {
-            if reconcile_project_checkpoint_for_coordinator(state, &mut coordinator).is_err()
-                || !control_plane_runtime::exact_output_control_fence_matches(
-                    state,
-                    &coordinator,
-                    expected_fence,
-                )
-                || ensure_no_pending_project_transaction(&coordinator).is_err()
-            {
-                return Err("Output control fence changed before blackout release".to_string());
-            }
-            let safety = state.engine.safety_blackout_authority();
-            let safety_after = if safety.engaged {
-                protocol::control_plane_command::next_timeline_transport_authority(
-                    safety.epoch,
-                    safety.generation,
-                )
-                .ok_or_else(|| "Safety blackout authority is exhausted".to_string())?
-            } else {
-                (safety.epoch, safety.generation)
-            };
-            Ok((
-                safety_after,
-                (
-                    coordinator.epoch,
-                    coordinator.revision,
-                    coordinator.checkpoint_hash.clone(),
-                    coordinator.publication_generation,
-                ),
-            ))
-        },
-        |_transition_guard,
-         (
-            (safety_epoch_after, safety_generation_after),
-            (
-                project_epoch,
-                project_revision,
-                project_checkpoint_hash,
-                project_publication_generation,
-            ),
-        )| {
-            if let Some(receipt) = state
-                .output_lease_durable_receipts
-                .lock()
-                .map_err(|_| {
-                    "Output lease durable receipt journal lock was poisoned before blackout release"
-                        .to_string()
-                })?
-                .lookup(lease_request)
-                .map_err(|error| {
-                    format!("Output lease blackout release durable lookup failed: {error:?}")
-                })?
-            {
-                // A reply-loss retry is already terminal under the canonical
-                // public request shape; it must never re-enter S0 release.
-                return Ok((false, expected_fence.clone(), receipt));
-            }
-            // The native confirmation and its public owner/fence
-            // revalidation have already completed.  If that exact lease is
-            // now manager-owned, replace only this route's stale
-            // caller-generation request with the private managed action.  A
-            // faulted manager still identifies the lease, then fails closed
-            // when the guard below requires the exact Armed run; it can never
-            // fall back to the ordinary path.
-            let managed_request = managed_exact_both_request_after_confirmation(
-                state,
-                lease_request,
-                Some(&output_lease_project_identity(expected_fence.project_epoch)),
-            )?;
-            let candidate_request = managed_request.as_ref().unwrap_or(lease_request);
-            // Keep this guard before the registry mutex and through the
-            // bounded S0 release callback. Renewal takes the same serial lane
-            // before its registry CAS, so it cannot advance an exact managed
-            // lease between authorization and publication.
-            let managed_authorization = candidate_request
-                .action
-                .as_ref()
-                .and_then(OutputLeaseRequestAction::managed_exact_both_lease_id)
-                .map(|lease_id| {
-                    state
-                        .output_lease_keepalive
-                        .begin_managed_exact_both_ordinary_authorization(&lease_id.encode())
-                })
-                .transpose()?;
-            let mut lease_registry = state.output_lease_registry.lock().map_err(|_| {
-                "Output lease registry lock was poisoned before blackout release".to_string()
-            })?;
-            let final_lease_now_ms = state.output_lease_now_ms()?;
-            let submit_release = || {
-                state
-                    .engine
-                    .safety_blackout_release_published(
-                        expected_fence.safety_blackout_epoch,
-                        expected_fence.safety_blackout_generation,
-                        Instant::now() + Duration::from_secs(2),
-                    )
-                    .map(|disposition| {
-                        matches!(
-                            disposition,
-                            engine::SafetyBlackoutReleaseDisposition::Applied
-                        )
-                    })
-                    .map_err(|error| error.to_string())
-            };
-            let (applied, lease_receipt) = match managed_authorization.as_ref() {
-                Some(authorization) => submit_managed_exact_both_public_candidate_with_commit(
-                    state,
-                    &mut lease_registry,
-                    lease_request,
-                    candidate_request,
-                    authorization,
-                    final_lease_now_ms,
-                    "blackout release",
-                    managed_terminal_identity,
-                    submit_release,
-                ),
-                None => submit_output_lease_candidate_with_commit(
-                    state,
-                    &mut lease_registry,
-                    lease_request,
-                    final_lease_now_ms,
-                    "blackout release",
-                    submit_release,
-                ),
-            }?;
-            Ok((
-                applied,
-                control_plane_runtime::committed_output_control_fence(
-                    expected_fence,
-                    control_plane_runtime::CommittedOutputControlFenceValues {
-                        project_epoch,
-                        project_revision,
-                        project_checkpoint_hash: &project_checkpoint_hash,
-                        project_publication_generation,
-                        output_epoch: expected_fence.output_epoch,
-                        output_generation: expected_fence.output_generation,
-                        safety_blackout_epoch: safety_epoch_after,
-                        safety_blackout_generation: safety_generation_after,
-                    },
-                ),
-                lease_receipt,
-            ))
-        },
-    )
 }
 
 fn fail_output_ownership_transition(
@@ -83801,7 +83516,6 @@ struct NativeVideoOutputValidationIdentity {
     authority_source: NativeDisplayAuthoritySource,
     ownership: OutputOwnershipStatus,
     project_blackout: bool,
-    blackout_authority: engine::SafetyBlackoutAuthority,
     output: VideoOutputSummary,
     presentation_config_token: u64,
     timeline_id: TimelineId,
@@ -84865,7 +84579,6 @@ struct NativeDisplayPresentationAuthority {
     // engine-issued configuration token below is the semantic presentation
     // authority and advances for every output/video configuration mutation.
     project_blackout: bool,
-    blackout_authority: engine::SafetyBlackoutAuthority,
     output: VideoOutputSummary,
     presentation_config_token: u64,
 }
@@ -84925,7 +84638,6 @@ fn native_video_output_validation_identity_from_fields(
         authority_source: authority.source.clone(),
         ownership: authority.ownership.clone(),
         project_blackout: authority.project_blackout,
-        blackout_authority: authority.blackout_authority,
         output: authority.output.clone(),
         presentation_config_token: authority.presentation_config_token,
         timeline_id,
@@ -84983,7 +84695,6 @@ fn validate_native_display_window_label(
 fn capture_native_display_presentation_authority(
     sample: &engine::VideoPresentationSample,
     ownership: OutputOwnershipStatus,
-    blackout_authority: engine::SafetyBlackoutAuthority,
     output_id: VideoOutputId,
     window_label: &str,
 ) -> Result<NativeDisplayPresentationAuthority, String> {
@@ -85006,7 +84717,6 @@ fn capture_native_display_presentation_authority(
         source: NativeDisplayAuthoritySource::Published,
         ownership,
         project_blackout: snapshot.video.blackout,
-        blackout_authority,
         output,
         presentation_config_token: sample.config_token,
     })
@@ -85015,7 +84725,6 @@ fn capture_native_display_presentation_authority(
 fn capture_unpublished_native_display_presentation_authority(
     unpublished: &EngineSnapshot,
     ownership: &OutputOwnershipStatus,
-    blackout_authority: engine::SafetyBlackoutAuthority,
     presentation_config_token: u64,
     output_id: VideoOutputId,
     window_label: &str,
@@ -85033,7 +84742,6 @@ fn capture_unpublished_native_display_presentation_authority(
         source: NativeDisplayAuthoritySource::UnpublishedCandidate,
         ownership: ownership.clone(),
         project_blackout: unpublished.video.blackout,
-        blackout_authority,
         output,
         presentation_config_token,
     })
@@ -85057,16 +84765,11 @@ fn revalidate_native_display_presentation_authority(
             "Native Display output {output_id} is no longer owned for video presentation"
         ));
     }
-    if engine.safety_blackout_authority() != authority.blackout_authority {
-        return Err(format!(
-            "Native Display output {output_id} safety blackout authority changed before present"
-        ));
-    }
     let sample = engine.video_presentation_sample();
     let current = &sample.snapshot;
     if current.video.blackout != authority.project_blackout {
         return Err(format!(
-            "Native Display output {output_id} project safety blackout changed before present"
+            "Native Display output {output_id} video blackout changed before present"
         ));
     }
     match authority.source {
@@ -85672,7 +85375,6 @@ fn prepare_native_video_output(
         let authority = capture_unpublished_native_display_presentation_authority(
             snapshot,
             &engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             engine.video_presentation_config_token(),
             output_id,
             window_label,
@@ -85696,7 +85398,6 @@ fn prepare_native_video_output(
         let authority = capture_native_display_presentation_authority(
             &sample,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             window_label,
         )?;
@@ -85719,7 +85420,6 @@ fn prepare_native_video_output(
     let authority = capture_native_display_presentation_authority(
         &sample,
         engine.output_ownership_status(),
-        engine.safety_blackout_authority(),
         output_id,
         window_label,
     )?;
@@ -85764,11 +85464,8 @@ fn exact_display_first_frame_fence_matches(
     expected: &OutputControlFenceV1,
 ) -> bool {
     let output = engine.output_ownership_status();
-    let safety = engine.safety_blackout_authority();
     output.epoch.checked_add(1) == Some(expected.output_epoch)
         && output.generation.checked_add(1) == Some(expected.output_generation)
-        && safety.epoch == expected.safety_blackout_epoch
-        && safety.generation == expected.safety_blackout_generation
 }
 
 struct NativeVideoLiveOutputRequest {
@@ -95508,8 +95205,6 @@ pub(crate) mod tests {
                 project_publication_generation: 1,
                 output_epoch: 1,
                 output_generation: 1,
-                safety_blackout_epoch: 1,
-                safety_blackout_generation: 1,
             },
             action,
         };
@@ -96206,7 +95901,6 @@ pub(crate) mod tests {
         fn current_takeover_fence(state: &AppState) -> OutputControlFenceV1 {
             let coordinator = state.project_coordinator.lock().unwrap();
             let output = state.engine.output_ownership_status();
-            let safety = state.engine.safety_blackout_authority();
             OutputControlFenceV1 {
                 process_incarnation: 1,
                 session_incarnation: 1,
@@ -96216,8 +95910,6 @@ pub(crate) mod tests {
                 project_publication_generation: coordinator.publication_generation,
                 output_epoch: output.epoch.checked_add(1).unwrap(),
                 output_generation: output.generation.checked_add(1).unwrap(),
-                safety_blackout_epoch: safety.epoch,
-                safety_blackout_generation: safety.generation,
             }
         }
 
@@ -98601,90 +98293,6 @@ pub(crate) mod tests {
         assert_eq!(stale_ops.cleaned.load(Ordering::Acquire), 1);
         assert_eq!(stale_ops.publication_state(), (0, 0, 0, 0));
         assert!(stale_state.engine.snapshot().video.outputs.is_empty());
-
-        let reserved_harness = MediaAssetA6CommandHarness::new();
-        let reserved_state = Arc::clone(&reserved_harness.state);
-        let reserved_authority =
-            prepare_fake_display_add_authority(&reserved_state, "fake-display-reserved-owner");
-        let reserved_monitor = native_output_qa_monitors()
-            .into_iter()
-            .find(|monitor| monitor.name == "DISPLAY5")
-            .expect("fake reserved DISPLAY5");
-        let (reserved_request, reserved_spec, reserved_lease, reserved_now) =
-            build_fake_display_add_request(
-                &reserved_state,
-                &reserved_authority,
-                &reserved_monitor,
-                2,
-            );
-        let reserved_ops = FakeDisplayOutputNativeOperations::new(
-            Arc::clone(&reserved_state),
-            native_output_qa_monitors(),
-        )
-        .with_scenario(FakeDisplayNativeScenario::AdvanceSafetyBeforeFirstFrame);
-        let reserved_result = add_display_output_with_output_control_fence_core(
-            &reserved_state,
-            display_output_control_request!(
-                &reserved_spec,
-                &reserved_request.expected_fence,
-                &reserved_lease,
-                reserved_now,
-                &reserved_authority.owner_principal,
-                "main",
-                reserved_authority.owner_incarnation
-            ),
-            reserved_ops.clone(),
-        );
-        assert!(reserved_result.is_err());
-        assert_eq!(reserved_ops.prepared.load(Ordering::Acquire), 1);
-        assert_eq!(reserved_ops.visible.load(Ordering::Acquire), 0);
-        assert_eq!(reserved_ops.presented.load(Ordering::Acquire), 0);
-        assert_eq!(reserved_ops.published.load(Ordering::Acquire), 0);
-        assert_eq!(reserved_ops.cleaned.load(Ordering::Acquire), 1);
-        assert_eq!(reserved_ops.publication_state(), (0, 0, 0, 0));
-        assert!(!reserved_state
-            .project_transaction_active
-            .load(Ordering::Acquire));
-        assert!(reserved_state.engine.snapshot().video.outputs.is_empty());
-
-        let final_harness = MediaAssetA6CommandHarness::new();
-        let final_state = Arc::clone(&final_harness.state);
-        let final_authority =
-            prepare_fake_display_add_authority(&final_state, "fake-display-final-owner");
-        let final_monitor = native_output_qa_monitors()
-            .into_iter()
-            .find(|monitor| monitor.name == "DISPLAY5")
-            .expect("fake final-boundary DISPLAY5");
-        let (final_request, final_spec, final_lease, final_now) =
-            build_fake_display_add_request(&final_state, &final_authority, &final_monitor, 2);
-        let final_ops = FakeDisplayOutputNativeOperations::new(
-            Arc::clone(&final_state),
-            native_output_qa_monitors(),
-        )
-        .with_scenario(FakeDisplayNativeScenario::AdvanceSafetyBeforeFinalPublication);
-        let final_result = add_display_output_with_output_control_fence_core(
-            &final_state,
-            display_output_control_request!(
-                &final_spec,
-                &final_request.expected_fence,
-                &final_lease,
-                final_now,
-                &final_authority.owner_principal,
-                "main",
-                final_authority.owner_incarnation
-            ),
-            final_ops.clone(),
-        );
-        assert!(final_result.is_err());
-        assert_eq!(final_ops.visible.load(Ordering::Acquire), 1);
-        assert_eq!(final_ops.presented.load(Ordering::Acquire), 1);
-        assert_eq!(final_ops.published.load(Ordering::Acquire), 0);
-        assert_eq!(final_ops.cleaned.load(Ordering::Acquire), 1);
-        assert_eq!(final_ops.publication_state(), (0, 0, 1, 0));
-        assert!(!final_state
-            .project_transaction_active
-            .load(Ordering::Acquire));
-        assert!(final_state.engine.snapshot().video.outputs.is_empty());
     }
 
     #[test]
@@ -100085,7 +99693,7 @@ pub(crate) mod tests {
         }
         // The extension and Audio setters and three video authoring routes own
         // their lifecycle authority inside the handler.
-        assert_eq!(runtime_routes.len(), 183);
+        assert_eq!(runtime_routes.len(), 182);
         // Generator routes own renderer-ticketed publication admission. The
         // runtime-only dispatch policy must not classify those project edits.
         const GENERATOR_PROJECT_ROUTES: [&str; 2] =
@@ -100384,8 +99992,6 @@ pub(crate) mod tests {
         StallNative,
         RotateBeforeAdmission,
         TopologyChangeBeforeAdmission,
-        AdvanceSafetyBeforeFirstFrame,
-        AdvanceSafetyBeforeFinalPublication,
     }
 
     #[derive(Debug)]
@@ -100523,14 +100129,7 @@ pub(crate) mod tests {
             monitor_index: u32,
             monitor_identity: &str,
         ) -> Result<VideoDisplayMonitor, String> {
-            let query = self.monitor_queries.fetch_add(1, Ordering::AcqRel) + 1;
-            if self.scenario == FakeDisplayNativeScenario::AdvanceSafetyBeforeFinalPublication
-                && query == 5
-            {
-                self.state
-                    .engine
-                    .safety_blackout_engage_published(Instant::now() + Duration::from_secs(2))?;
-            }
+            let _query = self.monitor_queries.fetch_add(1, Ordering::AcqRel) + 1;
             authoritative_video_display_monitor_from_descriptors(
                 &self
                     .monitors
@@ -100584,10 +100183,6 @@ pub(crate) mod tests {
                     )
                     .map_err(OutputLeaseCandidateCommitFailure::safe)?;
                     self.state
-                        .engine
-                        .safety_blackout_engage_published(Instant::now() + Duration::from_secs(2))
-                        .map_err(OutputLeaseCandidateCommitFailure::safe)?;
-                    self.state
                         .project_coordinator
                         .lock()
                         .map_err(|_| {
@@ -100617,10 +100212,7 @@ pub(crate) mod tests {
                         })?;
                     target.position_x = target.position_x.saturating_add(1);
                 }
-                FakeDisplayNativeScenario::Normal
-                | FakeDisplayNativeScenario::StallNative
-                | FakeDisplayNativeScenario::AdvanceSafetyBeforeFirstFrame
-                | FakeDisplayNativeScenario::AdvanceSafetyBeforeFinalPublication => {}
+                FakeDisplayNativeScenario::Normal | FakeDisplayNativeScenario::StallNative => {}
             }
             Ok(FakeDisplayHiddenCandidate {
                 output_id: output.id,
@@ -100645,39 +100237,6 @@ pub(crate) mod tests {
             phase_cancelled: Arc<AtomicBool>,
         ) -> Result<Self::NativeCandidate, (Self::HiddenCandidate, OutputLeaseCandidateCommitFailure)>
         {
-            if self.scenario == FakeDisplayNativeScenario::AdvanceSafetyBeforeFirstFrame {
-                assert!(lock_project_external_command_admission(&self.state).is_err());
-                assert!(register_project_transaction_owner_for_window_label(
-                    &self.state,
-                    "main",
-                    "forbidden-post-admission-owner".to_string(),
-                )
-                .is_err());
-                let safety = self.state.engine.safety_blackout_authority();
-                let safety_result = if safety.engaged {
-                    self.state
-                        .engine
-                        .safety_blackout_release_published(
-                            safety.epoch,
-                            safety.generation,
-                            Instant::now() + Duration::from_secs(2),
-                        )
-                        .map(|_| ())
-                } else {
-                    self.state
-                        .engine
-                        .safety_blackout_engage_published(Instant::now() + Duration::from_secs(2))
-                        .map(|_| ())
-                };
-                safety_result.map_err(|error| {
-                    (
-                        FakeDisplayHiddenCandidate {
-                            output_id: hidden.output_id,
-                        },
-                        OutputLeaseCandidateCommitFailure::safe(error),
-                    )
-                })?;
-            }
             if !exact_display_first_frame_fence_matches(&self.state.engine, expected_fence) {
                 return Err((
                     hidden,
@@ -101701,8 +101260,6 @@ pub(crate) mod tests {
             project_publication_generation: 5,
             output_epoch: 6,
             output_generation: 7,
-            safety_blackout_epoch: 8,
-            safety_blackout_generation: 9,
         };
         let lease = protocol::control_plane_command::OutputLeaseAuthorityV1 {
             lease_id: "lease-0000000000000001".to_string(),
@@ -101980,7 +101537,6 @@ pub(crate) mod tests {
         capture_native_display_presentation_authority(
             &sample,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             &video_output_window_label(output_id, false),
         )
@@ -102130,11 +101686,6 @@ pub(crate) mod tests {
                 ownership_generation,
                 ownership_epoch,
             ),
-            engine::SafetyBlackoutAuthority {
-                engaged: false,
-                epoch: 0,
-                generation: 0,
-            },
             output.id,
             &video_output_window_label(output.id, false),
         )
@@ -102222,61 +101773,6 @@ pub(crate) mod tests {
         let (fresh_presents, fresh_present) = counted_present_slot();
         present_native_display_frame_if_authorized(&engine, &refreshed, None, fresh_present)
             .expect("freshly captured authority must admit exactly one present");
-        assert_eq!(fresh_presents.load(Ordering::Acquire), 1);
-    }
-
-    #[test]
-    fn native_display_safety_blackout_engage_release_cycle_rejects_stale_authority() {
-        let output_id = 87_402;
-        let engine = native_display_test_engine();
-        install_injected_display_output_extent(&engine, output_id, 4, 2);
-        let authority = injected_display_authority(&engine, output_id);
-        assert!(
-            revalidate_native_display_presentation_authority(&engine, &authority).is_ok(),
-            "stable pre-blackout authority must revalidate"
-        );
-
-        engine
-            .safety_blackout_engage_published(Instant::now() + Duration::from_secs(10))
-            .expect("safety blackout engage must succeed");
-        wait_until_native_display_test_condition(
-            || engine.safety_blackout_authority().engaged,
-            "safety blackout engage did not publish",
-        );
-        let (engaged_presents, engaged_present) = counted_present_slot();
-        assert_present_revoked(
-            present_native_display_frame_if_authorized(&engine, &authority, None, engaged_present),
-            "blackout engagement must revoke the prepared frame",
-            "safety blackout authority changed before present",
-        );
-        assert_eq!(engaged_presents.load(Ordering::Acquire), 0);
-
-        let engaged = engine.safety_blackout_authority();
-        engine
-            .safety_blackout_release_published(
-                engaged.epoch,
-                engaged.generation,
-                Instant::now() + Duration::from_secs(10),
-            )
-            .expect("safety blackout release must succeed");
-        wait_until_native_display_test_condition(
-            || !engine.safety_blackout_authority().engaged,
-            "safety blackout release did not publish",
-        );
-        // The release itself moved the blackout authority generation, so the
-        // original capture stays revoked even though blackout is now off.
-        let (released_presents, released_present) = counted_present_slot();
-        assert_present_revoked(
-            present_native_display_frame_if_authorized(&engine, &authority, None, released_present),
-            "blackout release must keep the stale capture revoked",
-            "safety blackout authority changed before present",
-        );
-        assert_eq!(released_presents.load(Ordering::Acquire), 0);
-
-        let refreshed = injected_display_authority(&engine, output_id);
-        let (fresh_presents, fresh_present) = counted_present_slot();
-        present_native_display_frame_if_authorized(&engine, &refreshed, None, fresh_present)
-            .expect("post-release recapture must admit exactly one present");
         assert_eq!(fresh_presents.load(Ordering::Acquire), 1);
     }
 
@@ -102546,7 +102042,6 @@ pub(crate) mod tests {
             let authority = capture_native_display_presentation_authority(
                 &sample,
                 engine.output_ownership_status(),
-                engine.safety_blackout_authority(),
                 output_id,
                 &video_output_window_label(output_id, false),
             )
@@ -102638,7 +102133,6 @@ pub(crate) mod tests {
         let authority = capture_native_display_presentation_authority(
             &sample,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             &video_output_window_label(output_id, false),
         )
@@ -102693,7 +102187,6 @@ pub(crate) mod tests {
         let authority = capture_native_display_presentation_authority(
             &sample,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             &video_output_window_label(output_id, false),
         )
@@ -102793,7 +102286,6 @@ pub(crate) mod tests {
         let refreshed = capture_native_display_presentation_authority(
             &sample,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             &video_output_window_label(output_id, false),
         )
@@ -102853,7 +102345,6 @@ pub(crate) mod tests {
             let authority = capture_native_display_presentation_authority(
                 &sample,
                 engine.output_ownership_status(),
-                engine.safety_blackout_authority(),
                 output_id,
                 &video_output_window_label(output_id, false),
             )
@@ -102955,7 +102446,6 @@ pub(crate) mod tests {
         let authority = capture_unpublished_native_display_presentation_authority(
             &unpublished,
             &ownership,
-            engine.safety_blackout_authority(),
             engine.video_presentation_config_token(),
             output_id,
             &video_output_window_label(output_id, false),
@@ -103493,7 +102983,6 @@ pub(crate) mod tests {
                 .unwrap();
             old_epoch.lease_id.expect("old-epoch lease id")
         };
-        let physical_before = harness.state.engine.safety_blackout_authority();
         let (candidate, orphan_receipt) = {
             let registry = harness.state.output_lease_registry.lock().unwrap();
             preflight_output_lease_project_orphan_with_receipt(&harness.state, &registry, 0)
@@ -103526,11 +103015,6 @@ pub(crate) mod tests {
         let committed = harness.state.output_lease_registry_snapshot().unwrap();
         assert_eq!(committed.active_count, 1);
         assert_eq!(committed.orphan_count, 1);
-        assert_eq!(
-            harness.state.engine.safety_blackout_authority(),
-            physical_before,
-            "project ACK registry commit has no physical output side effect"
-        );
         let committed_view = harness
             .state
             .output_lease_registry
@@ -103596,7 +103080,6 @@ pub(crate) mod tests {
     fn destroyed_window_retirement_success_is_one_production_authority_boundary() {
         let harness = MediaAssetA6CommandHarness::new();
         let query = ControlPlaneQueryState::new().expect("query state initializes");
-        let physical_before = harness.state.engine.safety_blackout_authority();
 
         handle_destroyed_window_authority_retirement(&harness.state, &query, "media-asset-a6")
             .expect("Destroyed retirement succeeds through production helper");
@@ -103620,11 +103103,6 @@ pub(crate) mod tests {
         assert!(query
             .issue_output_control_fence_for_window("media-asset-a6", &harness.state)
             .is_err());
-        assert_eq!(
-            harness.state.engine.safety_blackout_authority(),
-            physical_before,
-            "authority retirement performs no physical output operation"
-        );
     }
 
     #[test]
@@ -103715,7 +103193,6 @@ pub(crate) mod tests {
         let query = ControlPlaneQueryState::new().expect("query state initializes");
         let window_label = "media-asset-a6";
         let output_ownership_before = state.engine.output_ownership_status();
-        let safety_authority_before = state.engine.safety_blackout_authority();
         let persistence_before = project_snapshot_for_save(
             state
                 .engine
@@ -103741,24 +103218,6 @@ pub(crate) mod tests {
             Err(protocol::control_plane_command::RuntimeCommandErrorCodeV1::Forbidden),
             "the shared production capture boundary rejects a retained owner before any runtime state reservation"
         );
-        let safety = control_plane_runtime::engage_safety_blackout_for_test_window(
-            &state,
-            window_label,
-            SafetyBlackoutEngageRequestV1 {
-                operation_id: protocol::control_plane_command::SAFETY_BLACKOUT_ENGAGE_OPERATION_ID
-                    .to_string(),
-                request_id: 98_901,
-            },
-            Instant::now(),
-        );
-        let SafetyBlackoutEngageResponseV1::Rejected(safety_rejection) = safety else {
-            panic!("permanently blocked safety ingress must reject before audit");
-        };
-        assert_eq!(
-            safety_rejection.error.code,
-            protocol::control_plane_command::RuntimeCommandErrorCodeV1::Forbidden
-        );
-
         let (epoch, revision, checkpoint_hash) = {
             let coordinator = state
                 .project_coordinator
@@ -103832,11 +103291,6 @@ pub(crate) mod tests {
             state.engine.output_ownership_status(),
             output_ownership_before,
             "runtime capture rejection does not change engine output ownership"
-        );
-        assert_eq!(
-            state.engine.safety_blackout_authority(),
-            safety_authority_before,
-            "runtime capture rejection does not change engine safety authority"
         );
         assert_eq!(
             project_snapshot_for_save(
@@ -103974,7 +103428,6 @@ pub(crate) mod tests {
     fn destroyed_window_query_failure_blocks_after_app_retirement() {
         let harness = MediaAssetA6CommandHarness::new();
         let query = ControlPlaneQueryState::new().expect("query state initializes");
-        let physical_before = harness.state.engine.safety_blackout_authority();
         let query_for_poison = &query;
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             query_for_poison.poison_for_test();
@@ -104002,10 +103455,6 @@ pub(crate) mod tests {
             .get("media-asset-a6")
             .is_none());
         assert!(harness.state.output_lease_registry_snapshot().is_ok());
-        assert_eq!(
-            harness.state.engine.safety_blackout_authority(),
-            physical_before
-        );
         assert!(register_project_transaction_owner_for_window_label(
             &harness.state,
             "media-asset-a6",
@@ -112740,8 +112189,6 @@ pub(crate) mod tests {
                 project_publication_generation: 1,
                 output_epoch: 1,
                 output_generation: 1,
-                safety_blackout_epoch: 1,
-                safety_blackout_generation: 1,
             },
         );
 
@@ -121935,11 +121382,6 @@ f 1 2 3
             authority_source: NativeDisplayAuthoritySource::Published,
             ownership: OutputOwnershipStatus::for_role(MachineOutputRole::Both),
             project_blackout: false,
-            blackout_authority: engine::SafetyBlackoutAuthority {
-                engaged: false,
-                epoch: 0,
-                generation: 0,
-            },
             output,
             presentation_config_token,
             timeline_id: TimelineId(1),
@@ -137856,7 +137298,6 @@ fn main() {
             query_output_control_authority_v1,
             allocate_output_control_request_id_v1,
             query_dsf2026_artnet_acceptance_probe_status_v1,
-            release_blackout_output_control_v2,
             set_blackout_output_control_v2,
             arm_output_control_v2,
             enable_show_art_net_loopback_route_v1,
@@ -137884,7 +137325,6 @@ fn main() {
             query_video_authoring_lease_authority_v1,
             relinquish_output_lease_v2,
             force_transfer_output_lease_v2,
-            safety_blackout_engage_v1,
             set_effect_video_target_position,
             move_effect,
             duplicate_effect,

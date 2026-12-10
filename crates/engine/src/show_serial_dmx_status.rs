@@ -52,13 +52,11 @@ impl Default for ShowSerialDmxRouteStatus {
 /// Decide whether it is safe to construct a replacement Open DMX worker from
 /// the last authoritative worker state.  This deliberately distinguishes a
 /// completed fault from a bounded-shutdown timeout: a faulted worker that has
-/// actually stopped may be recovered only under both S0 latches, while a
+/// actually stopped may be recovered by a fresh initial zero write, while a
 /// detached worker remains an in-process hard fence even after its route slot
 /// was removed.
 pub(super) fn require_show_serial_dmx_enable_admission(
     status: &ShowSerialDmxRouteStatus,
-    safety_authority_engaged: bool,
-    physical_s0_latched: bool,
 ) -> Result<(), String> {
     if status.active || status.live_frame_queued {
         return Err(
@@ -71,20 +69,14 @@ pub(super) fn require_show_serial_dmx_enable_admission(
                 .to_string(),
         );
     }
-    // A non-faulted incomplete S0 transaction is internally inconsistent with
-    // a completed worker. Never reinterpret it as a benign stopped state.
+    // A non-faulted incomplete zero transaction is internally inconsistent
+    // with a completed worker. Never reinterpret it as a benign stopped state.
     // A faulted joined worker is different: it may have lost its final receipt
-    // during disconnect, and a fresh initial S0 transaction is the only path
+    // during disconnect, and a fresh initial zero transaction is the only path
     // that can clear the sticky fault.
     if status.zero_frame_queued && !status.zero_frame_physical_write_completed && !status.faulted {
         return Err(
-            "the previous Open DMX worker reports an incomplete S0 transaction without a fault"
-                .to_string(),
-        );
-    }
-    if status.faulted && (!safety_authority_engaged || !physical_s0_latched) {
-        return Err(
-            "faulted Open DMX recovery requires both logical and physical S0 latches to remain engaged"
+            "the previous Open DMX worker reports an incomplete zero transaction without a fault"
                 .to_string(),
         );
     }

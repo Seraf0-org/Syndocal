@@ -66,7 +66,6 @@ pub enum AgentCapability {
     Authored,
     Output,
     File,
-    SafetyBlackoutEngage,
 }
 
 impl AgentCapability {
@@ -83,7 +82,6 @@ impl AgentCapability {
                 | (Self::Authored, OperationRisk::R3)
                 | (Self::Output, OperationRisk::R4)
                 | (Self::File, OperationRisk::R5)
-                | (Self::SafetyBlackoutEngage, OperationRisk::S0)
         )
     }
 }
@@ -642,7 +640,7 @@ mod tests {
             principal: principal.clone(),
             principal_incarnation: 7,
             adapter: AdapterKind::ExternalMcp,
-            operation_id: "syndocal.output.blackout.release.v2".to_string(),
+            operation_id: "syndocal.output.blackout.set.v2".to_string(),
             capability,
             risk,
             owner_incarnation: 19,

@@ -1761,13 +1761,10 @@ mod tests {
         });
         let expected = crate::show_spout_outputs::build_show_spout_outputs(11, 12, 3, 2).unwrap();
         seed_show_spout_v2_compositions(&engine);
-        let safety = engine.safety_blackout_authority();
         engine
             .enable_show_spout_outputs_published(
                 expected.background.clone(),
                 expected.foreground.clone(),
-                safety.epoch,
-                safety.generation,
                 Instant::now() + Duration::from_secs(1),
             )
             .expect("test engine must publish the exact active show pair");
@@ -1858,13 +1855,10 @@ mod tests {
             .unwrap();
 
         seed_show_spout_v2_compositions(&engine);
-        let safety = engine.safety_blackout_authority();
         engine
             .enable_show_spout_outputs_published(
                 expected.background.clone(),
                 expected.foreground.clone(),
-                safety.epoch,
-                safety.generation,
                 Instant::now() + Duration::from_secs(1),
             )
             .unwrap();
@@ -1895,13 +1889,10 @@ mod tests {
         });
         let expected = crate::show_spout_outputs::build_show_spout_outputs(21, 22, 3, 2).unwrap();
         seed_show_spout_v2_compositions(&engine);
-        let safety = engine.safety_blackout_authority();
         engine
             .enable_show_spout_outputs_published(
                 expected.background.clone(),
                 expected.foreground.clone(),
-                safety.epoch,
-                safety.generation,
                 Instant::now() + Duration::from_secs(1),
             )
             .unwrap();
@@ -2276,13 +2267,10 @@ mod tests {
         });
         let expected = crate::show_spout_outputs::build_show_spout_outputs(81, 82, 3, 2).unwrap();
         seed_show_spout_v2_compositions(&engine);
-        let safety = engine.safety_blackout_authority();
         engine
             .enable_show_spout_outputs_published(
                 expected.background.clone(),
                 expected.foreground.clone(),
-                safety.epoch,
-                safety.generation,
                 Instant::now() + Duration::from_secs(1),
             )
             .unwrap();

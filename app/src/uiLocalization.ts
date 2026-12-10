@@ -25,8 +25,6 @@ export const djLinkMachineBlockReasonText = (reason: string): string => ({
 }[reason] ?? "DJ Link is blocked until its machine authority can be verified.");
 
 const japaneseText: Record<string, string> = {
-  "Safety blackout engaged": "安全ブラックアウト中",
-  "Safety blackout clear": "安全ブラックアウト解除",
   "New universe": "新しいユニバース",
   "New transport": "新しい出力方式",
   "USB universe": "USBユニバース",
@@ -50,7 +48,6 @@ const japaneseText: Record<string, string> = {
   "Select a device for the new USB-DMX universe.": "新しいUSB-DMXユニバースのデバイスを選択してください。",
   "Select an identifiable USB-DMX device.": "識別情報を確認できるUSB-DMXデバイスを選択してください。",
   "Each USB-DMX universe needs its own device.": "USB-DMXユニバースごとに異なるデバイスを選択してください。",
-  "Engage safety blackout before disabling, removing or changing an active USB-DMX device.": "動作中のUSB-DMXを無効化・削除・変更する前に、安全ブラックアウトをかけてください。",
   "Wait for USB-DMX shutdown to complete, then refresh status.": "USB-DMXの停止処理が完了してから、状態を更新してください。",
   "DMX could not be held for the USB-DMX change; nothing was started or stopped.": "USB-DMXの変更中にDMXを保持できなかったため、開始・停止は行いませんでした。",
   "A previous USB-DMX output is still running. Stop it, then refresh status before applying.": "以前のUSB-DMX出力がまだ動作しています。停止して状態を更新してから適用してください。",
@@ -1007,16 +1004,10 @@ const japaneseText: Record<string, string> = {
   "Select a device": "デバイスを選択",
   "No free USB-DMX device": "空いているUSB-DMXデバイスがありません",
   "Cable missing": "ケーブルが見つかりません",
-  "Armed · S0": "準備完了 · S0中",
   "Shutdown pending": "停止処理中",
   Sending: "送信中",
-  "Fault · S0 latched": "障害 · S0保持中",
-  "Opens the cable and writes one zero frame first; the safety blackout state is unchanged.":
-    "ケーブルを開き、最初に全チャンネル0のフレームを1回送ります。安全ブラックアウトの状態は変わりません。",
   "Writes one zero frame, then stops the cable. A faulted cable is taken out of service.":
     "全チャンネル0のフレームを1回送ってからケーブルを停止します。障害中のケーブルは使用停止にします。",
-  "Stopping a cable requires the safety blackout (S0).":
-    "ケーブルを停止するには、安全ブラックアウト（S0）をオンにしてください。",
   "Apply network routes": "ネットワーク出力を適用",
   "Reload routes": "出力設定を再読込",
   "Prepare U0 output before applying network universes.": "先に上の設定でU0出力を準備してください。",
@@ -1283,8 +1274,6 @@ const japaneseText: Record<string, string> = {
   "Show DMX quick setup": "公演DMXクイック設定",
   "Individual DMX diagnostics": "個別DMX診断",
   "Last timeline sync": "最終Timeline同期",
-  "Arm output role Both, confirm the selected device, enable the exact Art-Net route, engage S0, then arm Open DMX.":
-    "出力ロールBothをアームし、選択デバイスを確認し、正確なArt-Net経路を有効にしてS0を作動させてから、Open DMXをアームしてください。",
   "Output device": "出力デバイス",
   "Click gain": "クリック音量",
   "Guide gain": "ガイド音量",
@@ -1848,7 +1837,6 @@ const japaneseText: Record<string, string> = {
   "Remaining": "残り",
   "Return to start": "先頭に戻る",
   "Blackout and safety": "ブラックアウトと安全",
-  "Safety blackout": "安全ブラックアウト",
   "Outputs live": "出力は有効",
   "Blackout actions": "ブラックアウト操作",
   "Clear DMX Blackout": "DMXブラックアウトを解除",
@@ -2332,8 +2320,6 @@ const japaneseText: Record<string, string> = {
   "Timeline snap state": "タイムラインスナップ状態",
   "The portable project route is fixed at Enttec Open DMX / U0 / 250000. Select the exact USB-DMX device for this PC; missing, stale, renumbered, or ambiguous hardware is never substituted.":
     "持ち運べるプロジェクトのルートは Enttec Open DMX / U0 / 250000 に固定されています。このPCで使用するUSB-DMX機器を正確に選択してください。未接続、古い情報、COM番号変更、曖昧な機器を代用しません。",
-  "Confirming enables only this staged logical route after native lease, safety-blackout, and exact opened-handle checks. Selecting a USB interface writes only machine-local settings and never changes the project.":
-    "確定すると、ネイティブ占有、安全ブラックアウト、開いたハンドルの厳密確認後に、この準備済み論理ルートだけを有効化します。USBインターフェースの選択はこのPCの設定だけへ保存され、プロジェクトは変更しません。",
   "Remove the keyframe nearest to the current playhead": "現在位置に最も近いキーフレームを削除",
   "Reset Pose": "姿勢をリセット",
   "Reset Stage": "ステージをリセット",
@@ -2412,8 +2398,6 @@ const japaneseText: Record<string, string> = {
   "Art-Net only": "Art-Netのみ",
   "Art-Net only · USB stopped": "Art-Netのみ · USB停止中",
   "Send failed": "送信失敗",
-  "S0 engaged": "S0中",
-  "S0 clear": "S0解除",
   "LTC input": "LTC入力",
   "Stop LTC input before connecting MIDI Clock / MTC; two timecode sources would fight":
     "MIDI Clock / MTCを接続する前にLTC入力を停止してください。2つのタイムコードが競合します",
@@ -4350,7 +4334,6 @@ const japaneseText: Record<string, string> = {
   "Logical U0 · ≈32.5fps": "論理U0 · 約32.5fps",
   "127.0.0.1:6454 · wire U0 · 512ch · 40–44fps": "127.0.0.1:6454 · ワイヤU0 · 512ch · 40–44fps",
   "Start USB-DMX": "USB-DMXを開始",
-  "USB-DMX started after its initial zero frame; the existing safety blackout state is unchanged.": "USB-DMXを開始しました。安全ブラックアウトの状態は変更していません。",
   "Art-Net route mismatch · expected 127.0.0.1:6454 / wire U0.":
     "Art-Net経路不一致 · 127.0.0.1:6454 / ワイヤU0が必要です。",
   Blackout: "ブラックアウト",
@@ -4367,6 +4350,16 @@ const japaneseText: Record<string, string> = {
   "Send fixed probe": "固定プローブを送信",
   "Show DMX": "公演DMX",
   "Stop USB-DMX": "USB-DMXを停止",
+  "DMX output is ready: Art-Net and USB-DMX are live.": "DMX出力の準備ができました。Art-NetとUSB-DMXが出力中です。",
+  "Open DMX worker did not confirm a live U0 frame after its initial zero": "Open DMXワーカーが初回のゼロ送信後にU0のライブフレームを確認できませんでした",
+  "Open DMX worker is active with a zero frame queued. Queue acceptance is not fixture or wire-delivery verification.": "Open DMXワーカー稼働中（ゼロフレームをキュー済み）。キュー受付は灯体や配線への送達確認ではありません。",
+  "Open DMX worker started after its initial physical zero transaction; the completed U0 mirror follows. This is not fixture or wire-delivery verification.": "Open DMXワーカーが初回の物理ゼロ送信後に開始しました。続いてU0のミラー出力を送ります。これは灯体や配線への送達確認ではありません。",
+  "Open DMX worker stopped after a zero BREAK/MAB/write_all/flush transaction completed. This is not fixture or wire-delivery verification.": "Open DMXワーカーはゼロ送信の完了後に停止しました。これは灯体や配線への送達確認ではありません。",
+  "Open DMX zero-write reservation requires the cable's zero latch": "Open DMXのゼロ書き込み予約には、このケーブルのゼロ保持が必要です",
+  "Show serial DMX bounded sender-open worker disconnected without a cleanup result; the cable stays stopped": "USB-DMXの送信オープン処理が後始末の結果なしに切断されました。ケーブルは停止したままです",
+  "USB-DMX machine-local binding cannot change while an Open DMX worker is active; stop it and wait for its physical zero receipt": "Open DMXワーカーの稼働中はUSB-DMXの割り当てを変更できません。停止して物理ゼロ送信の完了を待ってください",
+  "USB-DMX machine-local binding cannot change while the physical zero transaction is incomplete": "物理ゼロ送信が完了するまでUSB-DMXの割り当ては変更できません",
+  "USB-DMX started after its initial zero frame.": "USB-DMXを開始しました（最初に全チャンネル0のフレームを送信済み）。",
   "Match the selected reference fixture's Yaw, Pitch, and Roll.": "選択中の基準灯体のYaw・Pitch・Rollを揃えます。",
   "Target X": "指定点 X",
   "Target Y": "指定点 Y",
@@ -4374,21 +4367,13 @@ const japaneseText: Record<string, string> = {
   "Aim installation axis (+Z) at target": "設置基準軸（+Z）を指定点へ向ける",
   "Roll is 0; DMX values are unchanged. Profile optics and Pan/Tilt may affect each beam's point.":
     "Rollは0、DMX値は変更しません。プロファイルの光軸やPan・Tiltが加わるため、各ビームの照射点とは異なる場合があります。",
-  "Safety blackout is engaged. It is independent of normal DMX/video blackout.":
-    "安全ブラックアウト中。通常のDMX・映像ブラックアウトとは独立しています。",
-  "Release safety blackout": "安全ブラックアウトを解除",
-  "Safety blackout engaged · Release safety": "安全ブラックアウト中 · 安全解除",
   "Same-PC production show route": "同一PCの本番公演ルート",
   "Machine-local USB-DMX device": "このPCのUSB-DMXデバイス",
   "Select the exact current PnP device": "現在のPnPデバイスを正確に選択",
   "Confirm this machine-local Open DMX binding": "このPCのOpen DMXバインディングを確定",
-  "Arm Open DMX worker under S0": "S0安全ブラックアウト下でOpen DMXワーカーをアーム",
   "Stop Open DMX worker": "Open DMXワーカーを停止",
   "Logical routes": "論理ルート",
   "Enttec Open DMX · machine local": "Enttec Open DMX · このPC",
-  "Logical U0 · 250000 baud · S0-first live mirror": "論理U0 · 250000 baud · S0先行ライブミラー（キュー状態）",
-  "Logical U0 · 250000 baud · ≈32.5fps exact-rig USB cadence · S0-first latest-frame mirror":
-    "論理U0 · 250000 baud · 実機既定≈32.5fps USB周期 · S0先行最新フレームミラー",
   "COM": "COMポート",
   "Manufacturer / product": "メーカー／製品",
   "USB VID / PID": "USB VID／PID",
@@ -4401,17 +4386,11 @@ const japaneseText: Record<string, string> = {
     "同一PC限定: 完成済みDMXユニバース1をArtDmxワイヤーユニバース0として変更せず送信します。DMX ch1はpayload[0]に対応し、未使用のch500は0に固定します。",
   "The show route must remain Art-Net / 127.0.0.1:6454 / wire U0 with no serial interface. It is intentionally not configurable from this control.":
     "公演ルートはArt-Net / 127.0.0.1:6454 / ワイヤーU0（シリアルインターフェースなし）を維持します。この操作からは意図的に設定変更できません。",
-  "Confirmation retains the native lease, safety-blackout, exact binding, sender-open, acknowledgement, and rollback fences. It opens only while S0 is engaged and queues zero first; after the separately confirmed Release Blackout, the same worker mirrors the completed U0 frame alongside Art-Net. Re-engaging S0 preempts later live bytes with zero. USB serial DMX is not a fallback route.":
-    "確定後もネイティブリース、安全ブラックアウト、正確なバインディング、送信元オープン、確認応答、ロールバックの各フェンスを保持します。S0が有効な間だけ開き、最初にゼロをキューします。別途確定したブラックアウト解除後、同じワーカーが完成済みU0フレームをArt-Netと並行してキュー済みミラーします。S0を再度有効にすると、その後のライブバイトをゼロで先取りします。キュー済みであり、灯体や物理配線への到達は未確認です。USBシリアルDMXは代替ルートではありません。",
-  "Confirmation retains the native lease, safety-blackout, exact binding, sender-open, acknowledgement, and rollback fences. Binding cannot change while a worker or physical S0 transaction remains in flight. A faulted, joined worker may only accept an explicit replacement while S0 stays latched; selecting it sends nothing and does not clear the fault. It opens only while S0 is engaged and queues zero first; after the separately confirmed Release Blackout, the same worker mirrors the latest completed U0 frame alongside Art-Net. Re-engaging S0 preempts later live bytes with zero. The ≈32.5fps USB cadence is the current FT232R/COM3 rig default, not an Open DMX universal limit; USB does not promise physical delivery on every 44Hz engine tick. USB serial DMX is not a fallback route.":
-    "確定後もネイティブリース、安全ブラックアウト、正確なバインディング、送信元オープン、確認応答、ロールバックの各フェンスを保持します。ワーカーまたは物理S0トランザクションが進行中はバインディングを変更できません。異常で停止済みのワーカーは、S0ラッチを維持した明示的な置換だけを受け付けます。選択は送信せず異常も解除しません。S0が有効な間だけ開き、最初にゼロをキューします。別途確定したブラックアウト解除後、同じワーカーが最新の完成済みU0フレームをArt-Netと並行してミラーします。S0を再度有効にすると、その後のライブバイトをゼロで先取りします。≈32.5fps USB周期は現行FT232R/COM3実機の既定であり、Open DMX共通の上限ではありません。USBは44Hz engine tickごとの物理送達を保証しません。USBシリアルDMXは代替ルートではありません。",
   "USB-DMX machine-local selection is loading; no worker can start.": "USB-DMXのこのPC用選択を読み込み中です。ワーカーは開始できません。",
   "USB-DMX worker status is loading; no worker can start.": "USB-DMXワーカー状態を読み込み中です。ワーカーは開始できません。",
   "A generic FTDI VID/PID is not auto-selected and does not imply a protocol. This explicit operator selection is Open DMX only. Worker status distinguishes queue acceptance from the bounded physical zero transaction; neither is fixture or wire delivery. No one-shot USB probe is implemented in this tranche.":
     "汎用FTDI VID/PIDは自動選択されず、プロトコルを示すものでもありません。この明示的なオペレーター選択はOpen DMX専用です。ワーカー状態ではキュー受理と限定的な物理ゼロトランザクションを区別します。いずれも灯体や物理配線への送達を示しません。このトランシェではワンショットUSBプローブを実装していません。",
-  "Worker status unavailable — S0 required": "ワーカー状態を取得できません — S0が必要",
-  "Faulted — S0 latched": "異常 — S0ラッチ中",
-  "S0 armed": "S0アーム済み",
+  "USB-DMX status unavailable": "USB-DMX の状態を取得できません",
   "Live U0 mirror queued": "ライブU0ミラー（キュー済み）",
   "Worker active": "ワーカー稼働中（キュー状態）",
   "Confirmed, stopped": "バインディング確定・停止中",
@@ -4422,16 +4401,10 @@ const japaneseText: Record<string, string> = {
     "USB-DMX確認には現在のWindows PnPインスタンスが必要です。バインディングは書き込まれませんでした。",
   "USB-DMX machine-local identity confirmed. Project files were not changed.":
     "USB-DMXのこのPC用識別情報を確定しました。プロジェクトファイルは変更していません。",
-  "Engage S0 safety blackout first; the USB-DMX worker is intentionally zero-first and will not start while S0 is clear.":
-    "最初にS0安全ブラックアウトを有効にしてください。USB-DMXワーカーはゼロ先行のため、S0が解除された状態では開始しません。",
   "USB-DMX worker is unavailable until exactly one confirmed machine-local identity is present.":
     "USB-DMXワーカーは、このPC用の正確に1件の確定済み識別情報があるまで利用できません。",
-  "USB-DMX Open DMX worker activated with S0 queued. This is not a fixture or physical-wire acceptance result.":
-    "USB-DMX Open DMXワーカーをS0キュー済みで有効化しました。これは灯体または物理配線の受入結果ではありません。",
   "USB-DMX Open DMX worker stopped. No project route was changed.":
     "USB-DMX Open DMXワーカーを停止しました。プロジェクトルートは変更していません。",
-  "Confirmation retains the native lease, safety-blackout, exact route, sender-open, acknowledgement, and rollback fences. USB serial DMX is not a show-route fallback.":
-    "確定後もネイティブリース、安全ブラックアウト、正確なルート、送信元オープン、確認応答、ロールバックの各フェンスを保持します。USBシリアルDMXは公演ルートの代替ではありません。",
   "Production show route": "本番公演ルート",
   "Enable staged FTDI COM3 show route": "設定済みFTDI COM3公演ルートを有効化",
   "Authored route": "公演設定済みルート",
@@ -4995,24 +4968,8 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
     (operation) => `シリアルDMXの${operation === "activation" ? "有効化" : "停止"}前に出力リースレジストリのロックが壊れました。`,
   ],
   [
-    /^Show serial DMX activation requires the exact currently-engaged S0 safety blackout authority$/,
-    () => "シリアルDMXの有効化には、現在有効なS0安全ブラックアウト権限が必要です。",
-  ],
-  [
     /^Show serial DMX activation lost its local Both output authority$/,
     () => "シリアルDMXの有効化中に、このPCのBoth出力権限を失いました。",
-  ],
-  [
-    /^Show serial DMX activation was superseded by an S0 safety blackout authority change$/,
-    () => "シリアルDMXの有効化はS0安全ブラックアウト権限の変更によって置き換えられました。",
-  ],
-  [
-    /^Show serial DMX stop requires the exact currently-engaged S0 safety blackout authority$/,
-    () => "シリアルDMXの停止には、現在有効なS0安全ブラックアウト権限が必要です。",
-  ],
-  [
-    /^Show serial DMX stop was superseded by an S0 safety blackout authority change$/,
-    () => "シリアルDMXの停止はS0安全ブラックアウト権限の変更によって置き換えられました。",
   ],
   [
     /^Show serial DMX worker activation failed: (.+)$/,
@@ -5031,10 +4988,6 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
     () => "USB-DMXワーカー状態のロックを利用できません。出力はフェイルクローズのままです。",
   ],
   [
-    /^Open DMX worker is active with the latest S0 zero frame queued\. Queue acceptance is not fixture or wire-delivery verification\.$/,
-    () => "Open DMXワーカーは稼働中で、最新のS0ゼロフレームをキュー済みです。キュー受理は灯体や物理配線への送達確認ではありません。",
-  ],
-  [
     /^Open DMX worker is active; the completed U0 mirror frame is queued at show cadence\. Queue acceptance is not fixture or wire-delivery verification\.$/,
     () => "Open DMXワーカーは稼働中で、完成済みU0ミラーフレームを公演周期でキュー済みです。キュー受理は灯体や物理配線への送達確認ではありません。",
   ],
@@ -5051,28 +5004,8 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
     () => "シリアルDMXワーカーには、このPC用の正確なUSB/PnP識別情報が1件必要です。",
   ],
   [
-    /^Show serial DMX worker requires the exact currently-engaged S0 safety blackout authority$/,
-    () => "シリアルDMXワーカーには、現在有効なS0安全ブラックアウト権限が必要です。",
-  ],
-  [
     /^Show serial DMX worker requires the active local Both lighting authority$/,
     () => "シリアルDMXワーカーには、このPCのBoth照明出力権限が有効である必要があります。",
-  ],
-  [
-    /^Show serial DMX worker did not complete its initial physical S0 zero write: (.+)$/,
-    (detail) => `シリアルDMXワーカーは初回の物理S0ゼロ書き込みを完了できませんでした: ${detail}。これは灯体や物理配線への送達確認ではありません。`,
-  ],
-  [
-    /^Open DMX worker started after its initial physical zero transaction\. The existing safety blackout state is preserved; clear S0 admits the completed U0 mirror\. This is not fixture or wire-delivery verification\.$/,
-    () => "USB-DMXを開始しました。初回ゼロ送信を確認し、既存の安全ブラックアウト状態を保持しています。灯体への送達確認ではありません。",
-  ],
-  [
-    /^Open DMX worker stopped after an S0 zero BREAK\/MAB\/write_all\/flush transaction completed\. This is not fixture or wire-delivery verification\.$/,
-    () => "Open DMXワーカーはS0ゼロのBREAK/MAB/write_all/flushトランザクション完了後に停止しました。これは灯体や物理配線への送達確認ではありません。",
-  ],
-  [
-    /^Open DMX worker stop faulted without a confirmed physical S0 zero completion; S0 remains engaged\. zero receipt: (.+); bounded shutdown: (.+)$/,
-    (zeroReceipt, shutdown) => `Open DMXワーカーの停止で異常が発生し、物理S0ゼロ完了を確認できませんでした。S0は有効のままです。ゼロ受領: ${zeroReceipt}、限定停止: ${shutdown}。`,
   ],
   [
     /^Show serial DMX bounded stop fault: (.+)$/,
@@ -5083,20 +5016,104 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
     (detail) => `シリアルDMXの限定停止は安全に失敗しました: ${detail}`,
   ],
   [
+    /^Managed show DMX fail-stop is InDoubt: (.+)\. All runtime DMX senders were retired without a success receipt\.$/,
+    (cause) => `DMX出力の停止結果が不明です: ${cause}。すべてのDMX送信を停止しましたが、完了の確認は得られていません。`,
+  ],
+  [
+    /^Open DMX worker for Universe (\d+) is active with a zero frame queued\. Queue acceptance is not fixture or wire-delivery verification\.$/,
+    (u) => `ユニバース${u}のOpen DMXワーカー稼働中（ゼロフレームをキュー済み）。キュー受付は灯体や配線への送達確認ではありません。`,
+  ],
+  [
+    /^Open DMX worker for Universe (\d+) started after its initial physical zero transaction\. This is not fixture or wire-delivery verification\.$/,
+    (u) => `ユニバース${u}のOpen DMXワーカーが初回の物理ゼロ送信後に開始しました。これは灯体や配線への送達確認ではありません。`,
+  ],
+  [
+    /^Open DMX worker for Universe (\d+) stopped after a zero BREAK\/MAB\/write_all\/flush transaction completed\. This is not fixture or wire-delivery verification\.$/,
+    (u) => `ユニバース${u}のOpen DMXワーカーはゼロ送信の完了後に停止しました。これは灯体や配線への送達確認ではありません。`,
+  ],
+  [
+    /^Open DMX worker stop could not acquire the physical gate within the bounded interval: (.+?)\. No physical zero transaction was queued or confirmed; a fixture may retain its last look\. .*bounded shutdown fault=(.+)$/,
+    (error, shutdown) => `Open DMXワーカーの停止で送信ゲートを時間内に取得できませんでした: ${error}。ゼロ送信は行われていないため、灯体が直前の状態を保つ可能性があります。終了処理の異常: ${shutdown}`,
+  ],
+  [
+    /^Open DMX worker stop faulted without a confirmed physical zero completion; a fixture may retain its last look\. .*zero receipt: (.+); bounded shutdown: (.+)$/,
+    (zero, shutdown) => `Open DMXワーカーの停止中に異常が発生し、ゼロ送信の完了を確認できませんでした。灯体が直前の状態を保つ可能性があります。ゼロ送信: ${zero}、終了処理: ${shutdown}`,
+  ],
+  [
+    /^Show serial DMX sender open exceeded (\d+)ms and its cleanup reaper could not start: (.+); the cable stays stopped$/,
+    (ms, error) => `USB-DMXの送信オープンが${ms}msを超え、後始末を開始できませんでした: ${error}。ケーブルは停止したままです`,
+  ],
+  [
+    /^Show serial DMX sender open exceeded (\d+)ms; reaping the late result$/,
+    (ms) => `USB-DMXの送信オープンが${ms}msを超えました。遅れて届いた結果を後始末しています`,
+  ],
+  [
+    /^Show serial DMX sender open exceeded (\d+)ms; the cable stays stopped while the late physical result is reaped; restart Syndocal before retrying$/,
+    (ms) => `USB-DMXの送信オープンが${ms}msを超えました。後始末が終わるまでケーブルは停止したままです。再試行の前にSyndocalを再起動してください`,
+  ],
+  [
+    /^Show serial DMX worker could not reserve the physical zero write within the bounded interval: (.+?)\. No physical zero transaction was queued or confirmed; a fixture may retain its last look\. .*bounded shutdown fault=(.+)$/,
+    (error, shutdown) => `USB-DMXワーカーがゼロ書き込みを時間内に予約できませんでした: ${error}。ゼロ送信は行われていないため、灯体が直前の状態を保つ可能性があります。終了処理の異常: ${shutdown}`,
+  ],
+  [
+    /^Show serial DMX worker (.+?): (.+)\. Initial zero queue acceptance=(\w+); physical zero completion=false; bounded shutdown fault=(.+?)\. The cable stays zero-only; a fixture may retain its last look, and USB electrical safety is unverified\.$/,
+    (stage, error, _queued, shutdown) => `USB-DMXワーカー（${stage}）: ${error}。ゼロ送信は完了していません。ケーブルはゼロ出力のみを保ち、灯体が直前の状態を保つ可能性があります。終了処理の異常: ${shutdown}`,
+  ],
+  [
+    /^USB-DMX worker for Universe (\d+) (.+?): (.+)\. Initial zero queue acceptance=(\w+); physical zero completion=false; bounded shutdown fault=(.+?)\. The cable stays zero-only; a fixture may retain its last look, and USB electrical safety is unverified\.$/,
+    (u, stage, error, _queued, shutdown) => `ユニバース${u}のUSB-DMXワーカー（${stage}）: ${error}。ゼロ送信は完了していません。ケーブルはゼロ出力のみを保ち、灯体が直前の状態を保つ可能性があります。終了処理の異常: ${shutdown}`,
+  ],
+  [
+    /^USB-DMX Universe (\d+) fault is zeroing this cable: (.+)\. Physical zero delivery is not yet confirmed\.$/,
+    (u, cause) => `ユニバース${u}のUSB-DMXで異常が発生したため、このケーブルをゼロにしています: ${cause}。ゼロ送信の完了はまだ確認されていません。`,
+  ],
+  [
+    /^USB-DMX worker fault is zeroing this cable: (.+)\. Physical zero delivery is not yet confirmed\.$/,
+    (cause) => `USB-DMXで異常が発生したため、このケーブルをゼロにしています: ${cause}。ゼロ送信の完了はまだ確認されていません。`,
+  ],
+  [
+    /^USB-DMX Universe (\d+) faulted: (.+?)\. zero queued=.*physical zero completion=(\w+);.*$/,
+    (u, cause, done) => `ユニバース${u}のUSB-DMXが異常になりました: ${cause}。${done === "true" ? "ゼロ送信は完了しています。" : "ゼロ送信を確認できていないため、灯体が直前の状態を保つ可能性があります。"}再開するまでケーブルはゼロ出力のみです。`,
+  ],
+  [
+    /^USB-DMX Universe (\d+) stop could not acquire its physical gate within the bounded interval: (.+?)\. No physical zero transaction was confirmed; a fixture may retain its last look\. bounded shutdown fault=(.+)$/,
+    (u, error, shutdown) => `ユニバース${u}のUSB-DMX停止で送信ゲートを時間内に取得できませんでした: ${error}。灯体が直前の状態を保つ可能性があります。終了処理の異常: ${shutdown}`,
+  ],
+  [
+    /^USB-DMX Universe (\d+) stop faulted without a confirmed physical zero completion; a fixture may retain its last look\. zero receipt: (.+); bounded shutdown: (.+)$/,
+    (u, zero, shutdown) => `ユニバース${u}のUSB-DMX停止中に異常が発生し、ゼロ送信の完了を確認できませんでした。灯体が直前の状態を保つ可能性があります。ゼロ送信: ${zero}、終了処理: ${shutdown}`,
+  ],
+  [
+    /^USB-DMX Universe (\d+) was taken out of service after a fault\. Its last physical zero is (.+); a fixture on that cable may retain its last look\.$/,
+    (u, state) => `ユニバース${u}のUSB-DMXは異常のため停止しました。最後のゼロ送信: ${state}。このケーブルの灯体は直前の状態を保つ可能性があります。`,
+  ],
+  [
+    /^USB-DMX fault could not reserve bounded zero write: (.+)$/,
+    (error) => `USB-DMXの異常時にゼロ書き込みを予約できませんでした: ${error}`,
+  ],
+  [
+    /^Universe (\d+)'s USB-DMX cable has an incomplete zero transaction$/,
+    (u) => `ユニバース${u}のUSB-DMXケーブルでゼロ送信が完了していません`,
+  ],
+  [
+    /^Universe (\d+)'s USB-DMX cable is running; stop it before changing its binding$/,
+    (u) => `ユニバース${u}のUSB-DMXケーブルが動作中です。割り当てを変更する前に停止してください`,
+  ],
+  [
+    /^USB-DMX worker faulted: (.+?)\. zero queued=.*physical zero completion=(\w+);.*$/,
+    (cause, done) => `USB-DMXワーカーが異常になりました: ${cause}。${done === "true" ? "ゼロ送信は完了しています。" : "ゼロ送信を確認できていないため、灯体が直前の状態を保つ可能性があります。"}再開するまでケーブルはゼロ出力のみです。`,
+  ],
+  [
+    /^USB-DMX Universe (\d+) activation was rejected: (.+)$/,
+    (u, error) => `ユニバース${u}のUSB-DMXを開始できませんでした: ${error}`,
+  ],
+  [
+    /^Show serial DMX worker activation was rejected: (.+)$/,
+    (error) => `USB-DMXワーカーを開始できませんでした: ${error}`,
+  ],
+  [
     /^USB-DMX worker faulted: (.+)$/,
     (detail) => `USB-DMXワーカーが異常になりました: ${detail}`,
-  ],
-  [
-    /^S0 is engaged$/,
-    () => "S0は有効です。",
-  ],
-  [
-    /^S0 was not confirmed$/,
-    () => "S0は確認されていません。",
-  ],
-  [
-    /^S0 authority lock failed; the local output latch remains fail-closed$/,
-    () => "S0権限ロックに失敗しました。ローカル出力ラッチはフェイルクローズのままです。",
   ],
   [
     /^active (\d+), not synced(?:, capture faults (\d+))?(?:, Blocked — (.+))?$/,

@@ -111,7 +111,6 @@ const fullLockEmergencyCommands = new Set([
   "acknowledge_project_publication_receipt_v1",
   "get_snapshot",
   "get_snapshot_delta",
-  "safety_blackout_engage_v1",
   "set_blackout",
   "set_all_blackout",
   "set_video_blackout",

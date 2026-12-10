@@ -285,7 +285,7 @@ export function SetupIoWorkspaceView(props: { model: SetupIoWorkspaceViewModel; 
           <SetupIoConnectionDeck
             activeId={activeIoConnection()}
             onActiveId={setActiveIoConnection}
-            dmxState={dmxConnectionState(snapshot().dmx_outputs.length > 0 ? snapshot().dmx_outputs : [snapshot().output], usbDmxUniverses(), usbDmxUniversesStale(), snapshot().safety_blackout_engaged)}
+            dmxState={dmxConnectionState(snapshot().dmx_outputs.length > 0 ? snapshot().dmx_outputs : [snapshot().output], usbDmxUniverses(), usbDmxUniversesStale(), snapshot().blackout)}
             audioOutputSummary={audioOutputController.summary()}
             audioOutputState={audioOutputController.view().state}
             audioOutputStateTone={audioOutputController.stateTone()}
@@ -304,7 +304,6 @@ export function SetupIoWorkspaceView(props: { model: SetupIoWorkspaceViewModel; 
           <DmxOutputConfigPanel
             output={output()}
             serialPorts={serialPorts()}
-            safetyBlackoutEngaged={snapshot().safety_blackout_engaged}
             routes={snapshot().dmx_outputs.length > 0 ? snapshot().dmx_outputs : [snapshot().output]}
             routeTelemetry={snapshot().telemetry.last_dmx_route_results}
             projectEpoch={projectMappingsAuthority().project_epoch}

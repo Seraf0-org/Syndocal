@@ -517,8 +517,6 @@ const runtimeFence = {
   project_publication_generation: 0,
   output_epoch: 1,
   output_generation: 1,
-  safety_blackout_epoch: 1,
-  safety_blackout_generation: 1,
 };
 const runtimeAuthorityResponse = {
   operation_id: "syndocal.query.output.control.authority.v1",

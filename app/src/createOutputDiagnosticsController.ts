@@ -162,9 +162,6 @@ interface OutputDiagnosticsControllerOptions {
   isProjectAuthorityIdentityCurrent: (captured: ProjectAuthorityToken) => boolean;
   serialPorts: Accessor<SerialPortSummary[]>;
   setSerialPorts: Setter<SerialPortSummary[]>;
-  safetyBlackout: Accessor<boolean>;
-  /** Hold DMX dark while a USB-DMX cable starts or stops; see applyDmxUniverseTable. */
-  holdOutputsForUsbChange?: () => Promise<(() => Promise<void>) | null>;
 }
 
 export function createOutputDiagnosticsController(options: OutputDiagnosticsControllerOptions) {
@@ -396,7 +393,7 @@ export function createOutputDiagnosticsController(options: OutputDiagnosticsCont
       status = showSerialDmxSafetyBlackoutRouteStatus();
     }
     if (!status?.active || !status.liveFrameQueued || status.faulted) {
-      throw new Error("Open DMX worker did not confirm a live U0 frame after S0 release");
+      throw new Error("Open DMX worker did not confirm a live U0 frame after its initial zero");
     }
   };
 
@@ -468,7 +465,7 @@ export function createOutputDiagnosticsController(options: OutputDiagnosticsCont
       if (!options.isProjectAuthorityIdentityCurrent(authority)) return;
       await enableShowSerialDmxSafetyBlackoutRouteInternal();
       if (!options.isProjectAuthorityIdentityCurrent(authority)) return;
-      options.setMessage("USB-DMX started after its initial zero frame; the existing safety blackout state is unchanged.");
+      options.setMessage("USB-DMX started after its initial zero frame.");
     } catch (error) {
       if (!options.isProjectAuthorityIdentityCurrent(authority)) return;
       options.setMessage(String(error));
@@ -512,9 +509,6 @@ export function createOutputDiagnosticsController(options: OutputDiagnosticsCont
         if (showSerialDmxSafetyBlackoutRouteStatus()?.active) {
           throw new Error("the Open DMX worker is already active; no duplicate arm was attempted");
         }
-        if (!output().enabled && options.safetyBlackout()) {
-          throw new Error("the validated Art-Net loopback enable requires clear S0; S0 was not cleared");
-        }
 
         await runStage("1/4 output role Both", async () => {
           await ensureBothOutputLease();
@@ -528,9 +522,6 @@ export function createOutputDiagnosticsController(options: OutputDiagnosticsCont
         });
         await runStage("3/4 Art-Net loopback", async () => {
           if (!output().enabled) {
-            if (options.safetyBlackout()) {
-              throw new Error("the validated Art-Net loopback enable requires clear S0; S0 was not cleared");
-            }
             // Refresh again after stage 1/2.  Both lease generation and the
             // output-control fence may have changed while the binding action
             // completed; stage 3 must never reuse either earlier observation.
@@ -549,20 +540,14 @@ export function createOutputDiagnosticsController(options: OutputDiagnosticsCont
             return;
           }
           await enableShowSerialDmxSafetyBlackoutRouteInternal(confirmedBinding);
-          if (!options.safetyBlackout()) {
-            await waitForShowSerialDmxLive();
-          }
+          await waitForShowSerialDmxLive();
         });
         if (!options.isProjectAuthorityIdentityCurrent(authority)) return;
         setShowDmxPreparationStage("Complete");
         options.setMessage(
           !confirmedBinding
             ? "DMX output is ready. No USB-DMX device was selected."
-            : !options.safetyBlackout()
-            ? "Show DMX setup complete: output role Both, machine binding, Art-Net loopback, and USB-DMX are live. S0 remains clear."
-            : options.safetyBlackout()
-              ? "Show DMX setup complete: output role Both, machine binding, Art-Net loopback, and Open DMX arm succeeded with the already-engaged S0."
-              : "Show DMX setup complete: output role Both, machine binding, and Art-Net loopback are ready. S0 remains clear and USB-DMX is unarmed.",
+            : "DMX output is ready: Art-Net and USB-DMX are live.",
         );
       } catch (error) {
         if (!options.isProjectAuthorityIdentityCurrent(authority)) {
@@ -584,13 +569,8 @@ export function createOutputDiagnosticsController(options: OutputDiagnosticsCont
   const stopShowSerialDmxSafetyBlackoutRoute = async () => {
     const authority = options.captureProjectAuthorityIdentity();
     serialDmxStatusPoller.invalidate();
-    let releaseHold: (() => Promise<void>) | null = null;
     try {
       if (!options.isProjectAuthorityIdentityCurrent(authority)) return;
-      // The worker stops only under the zero-first latch; hold DMX for it.
-      if (!options.safetyBlackout() && options.holdOutputsForUsbChange) {
-        releaseHold = await options.holdOutputsForUsbChange();
-      }
       const lease = selectOnlyActiveOutputLease(
         await queryOutputLeaseAuthority(options.invoke),
         ["lighting", "video"],
@@ -605,7 +585,6 @@ export function createOutputDiagnosticsController(options: OutputDiagnosticsCont
       if (!options.isProjectAuthorityIdentityCurrent(authority)) return;
       options.setMessage(String(error));
     } finally {
-      if (releaseHold) await releaseHold();
       await refreshAuthoritativeSerialDmxRuntimeStatuses();
     }
   };
@@ -853,9 +832,7 @@ export function createOutputDiagnosticsController(options: OutputDiagnosticsCont
         await applyDmxUniverseTable(desired, {
           network: snapshot.dmx_outputs.length ? snapshot.dmx_outputs : [snapshot.output],
           usbStatus: freshUsb, usbStatusStale: false,
-          safetyBlackoutEngaged: options.safetyBlackout(),
           legacyRouteActive: freshUsb.legacyRouteActive,
-          holdOutputs: options.holdOutputsForUsbChange,
           isCurrent,
           ensureAuthority: async () => { requireCurrent(); await ensureBothOutputLease(authority); requireCurrent(); },
           stopUsb: universe => usbAction("stop_usb_dmx_universe_route", universe),

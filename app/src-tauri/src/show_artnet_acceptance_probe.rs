@@ -214,16 +214,6 @@ pub(crate) fn send_dsf2026_artnet_acceptance_probe_with_output_control_fence(
                         .to_string(),
                 );
             }
-            let safety = state.engine.safety_blackout_authority();
-            if safety.engaged
-                || safety.epoch != expected_fence.safety_blackout_epoch
-                || safety.generation != expected_fence.safety_blackout_generation
-            {
-                return Err(
-                    "DSF2026 Art-Net acceptance probe requires the exact currently-clear safety blackout authority"
-                        .to_string(),
-                );
-            }
             validate_current_dsf2026_artnet_acceptance_probe(state)
         },
         |_transition_guard, route| {
@@ -281,15 +271,6 @@ pub(crate) fn send_dsf2026_artnet_acceptance_probe_with_output_control_fence(
                             "DSF2026 Art-Net acceptance probe lost its exact local Both lighting authority",
                         ));
                         }
-                        let safety = state.engine.safety_blackout_authority();
-                        if safety.engaged
-                            || safety.epoch != expected_fence.safety_blackout_epoch
-                            || safety.generation != expected_fence.safety_blackout_generation
-                        {
-                            return Err(OutputLeaseCandidateCommitFailure::safe(
-                            "DSF2026 Art-Net acceptance probe was superseded by an emergency blackout authority change",
-                        ));
-                        }
                         let current = validate_current_staged_show_artnet_loopback_route(state)
                             .map_err(OutputLeaseCandidateCommitFailure::safe)?;
                         if current != route {
@@ -305,8 +286,6 @@ pub(crate) fn send_dsf2026_artnet_acceptance_probe_with_output_control_fence(
                             .engine
                             .send_dsf2026_artnet_acceptance_probe(
                                 current,
-                                expected_fence.safety_blackout_epoch,
-                                expected_fence.safety_blackout_generation,
                                 std::time::Instant::now() + std::time::Duration::from_secs(2),
                             )
                             .map_err(|error| match error {

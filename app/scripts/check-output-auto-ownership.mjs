@@ -361,7 +361,6 @@ policy.resetOperatorIntentForTests();
           blackoutCalls.push([target, enabled]);
           return { outcome: "applied", fence_after: {} };
         },
-        executeBlackoutRelease: async () => assert.fail("no S0 release"),
       };
     }
     return null;
@@ -369,8 +368,6 @@ policy.resetOperatorIntentForTests();
   const messages = [];
   const target = blackout.createTargetBlackoutController({
     invoke() { throw new Error("unexpected direct IPC"); },
-    safety: { engage: async () => undefined },
-    safetyBlackoutEngaged: () => false,
     refreshSnapshot: async () => undefined,
     setMessage: (message) => messages.push(message),
     clearMessage: () => undefined,
@@ -391,7 +388,6 @@ policy.resetOperatorIntentForTests();
   const offController = off.controller();
   const offTarget = blackout.createTargetBlackoutController({
     invoke() { throw new Error("unexpected direct IPC"); },
-    safety: { engage: async () => undefined },
     refreshSnapshot: async () => undefined,
     setMessage: (message) => messages.push(message),
     checkOutputDrive: async () => { await offController.evaluate(); return drive.classifyOutputDrive(off.ownership, false); },
@@ -410,8 +406,7 @@ policy.resetOperatorIntentForTests();
   const fence = {
     process_incarnation: 1, session_incarnation: 1, project_epoch: 0, project_revision: 0,
     project_checkpoint_hash: "a".repeat(64), project_publication_generation: 0,
-    output_epoch: 1, output_generation: 1, safety_blackout_epoch: 1, safety_blackout_generation: 1,
-  };
+    output_epoch: 1, output_generation: 1,  };
   const commands = [];
   let abort = "Automatic output was cancelled because Standby was chosen; nothing was applied.";
   const invoke = async (command) => {

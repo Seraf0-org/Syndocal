@@ -16,8 +16,6 @@ const fence = {
   project_publication_generation: 5,
   output_epoch: 6,
   output_generation: 7,
-  safety_blackout_epoch: 8,
-  safety_blackout_generation: 9,
 };
 const fenceAfter = {
   ...fence,

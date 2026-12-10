@@ -672,7 +672,6 @@ import { groupStrobeCompatibleFixtureCount } from "./groupStrobe";
 import { createTimelineOverviewAutomationController } from "./createTimelineOverviewAutomationController";
 import { createTimelineKeyframeController } from "./createTimelineKeyframeController";
 import { createTimelineAutomationController } from "./createTimelineAutomationController";
-import { createSafetyBlackoutRuntimeController } from "./safetyBlackoutRuntimeController";
 import { createTargetBlackoutController } from "./createTargetBlackoutController";
 import {
   BLACKOUT_STATUS_KEY,
@@ -6153,17 +6152,6 @@ function createAppView() {
     isProjectAuthorityIdentityCurrent,
     serialPorts,
     setSerialPorts,
-    safetyBlackout: () => snapshot().safety_blackout_engaged,
-    // USB-DMX cables start and stop only under the engine's zero-first latch.
-    // The app holds and releases it around the change; the operator never sees it.
-    holdOutputsForUsbChange: async () => {
-      if (snapshot().safety_blackout_engaged) return null;
-      await targetBlackout.engageSafetyBlackout();
-      if (!snapshot().safety_blackout_engaged) {
-        throw new Error("DMX could not be held for the USB-DMX change; nothing was started or stopped.");
-      }
-      return () => targetBlackout.releaseSafetyBlackout();
-    },
   });
   const audioOutputController = createAudioOutputController({
     invoke,
@@ -13029,7 +13017,7 @@ function createAppView() {
         // the error itself stays out of the status line because it is neither
         // a stable UX contract nor safe hardware identity diagnostics.
         console.warn("USB-DMX status event listener unavailable", error);
-        setMessage(translateUiText("Worker status unavailable — S0 required", uiLocale()));
+        setMessage(translateUiText("USB-DMX status unavailable", uiLocale()));
       });
     onCleanup(() => {
       disposed = true;
@@ -18368,16 +18356,6 @@ function createAppView() {
   });
   mountAgentBridge(isTauriRuntime() && !paneWindow, invoke, setMessage);
 
-  const invokeSafetyBlackoutRuntime = async <T,>(
-    command: FrontendTauriInvokeCommand,
-    args?: Record<string, unknown>,
-  ): Promise<T> => {
-    if (command !== "safety_blackout_engage_v1") {
-      throw new Error("Safety blackout dispatcher rejected an unknown command.");
-    }
-    if (!isTauriRuntime()) throw new Error(tauriBackendUnavailableMessage);
-    return tauriInvoke<T>(command, args);
-  };
   // Whether this machine can change output state (Standby cannot). Blackout
   // controls read this to explain themselves instead of failing after a
   // confirmation; "unknown" (not yet read, unreadable) never blocks.
@@ -18461,8 +18439,6 @@ function createAppView() {
     setMessage,
     clearMessage: clearStatusByKey,
     checkOutputDrive: readOutputDriveForAction,
-    safety: createSafetyBlackoutRuntimeController({ invoke: invokeSafetyBlackoutRuntime }),
-    safetyBlackoutEngaged: () => snapshot().safety_blackout_engaged,
   });
   const setBlackout = targetBlackout.setLightingBlackout;
   const setAllBlackout = targetBlackout.setAllBlackout;

@@ -130,24 +130,16 @@ const usbDmxExactTranslations = [
   ["Machine-local USB-DMX device", "このPCのUSB-DMXデバイス"],
   ["Select the exact current PnP device", "現在のPnPデバイスを正確に選択"],
   ["Confirm this machine-local Open DMX binding", "このPCのOpen DMXバインディングを確定"],
-  ["Arm Open DMX worker under S0", "S0安全ブラックアウト下でOpen DMXワーカーをアーム"],
   ["Stop Open DMX worker", "Open DMXワーカーを停止"],
   ["Logical routes", "論理ルート"],
   ["Enttec Open DMX · machine local", "Enttec Open DMX · このPC"],
-  ["Logical U0 · 250000 baud · S0-first live mirror", "論理U0 · 250000 baud · S0先行ライブミラー（キュー状態）"],
-  [
-    "Confirmation retains the native lease, safety-blackout, exact binding, sender-open, acknowledgement, and rollback fences. It opens only while S0 is engaged and queues zero first; after the separately confirmed Release Blackout, the same worker mirrors the completed U0 frame alongside Art-Net. Re-engaging S0 preempts later live bytes with zero. USB serial DMX is not a fallback route.",
-    "確定後もネイティブリース、安全ブラックアウト、正確なバインディング、送信元オープン、確認応答、ロールバックの各フェンスを保持します。S0が有効な間だけ開き、最初にゼロをキューします。別途確定したブラックアウト解除後、同じワーカーが完成済みU0フレームをArt-Netと並行してキュー済みミラーします。S0を再度有効にすると、その後のライブバイトをゼロで先取りします。キュー済みであり、灯体や物理配線への到達は未確認です。USBシリアルDMXは代替ルートではありません。",
-  ],
   ["USB-DMX machine-local selection is loading; no worker can start.", "USB-DMXのこのPC用選択を読み込み中です。ワーカーは開始できません。"],
   ["USB-DMX worker status is loading; no worker can start.", "USB-DMXワーカー状態を読み込み中です。ワーカーは開始できません。"],
   [
     "A generic FTDI VID/PID is not auto-selected and does not imply a protocol. This explicit operator selection is Open DMX only. Worker status distinguishes queue acceptance from the bounded physical zero transaction; neither is fixture or wire delivery. No one-shot USB probe is implemented in this tranche.",
     "汎用FTDI VID/PIDは自動選択されず、プロトコルを示すものでもありません。この明示的なオペレーター選択はOpen DMX専用です。ワーカー状態ではキュー受理と限定的な物理ゼロトランザクションを区別します。いずれも灯体や物理配線への送達を示しません。このトランシェではワンショットUSBプローブを実装していません。",
   ],
-  ["Worker status unavailable — S0 required", "ワーカー状態を取得できません — S0が必要"],
-  ["Faulted — S0 latched", "異常 — S0ラッチ中"],
-  ["S0 armed", "S0アーム済み"],
+  ["USB-DMX status unavailable", "USB-DMX の状態を取得できません"],
   ["Live U0 mirror queued", "ライブU0ミラー（キュー済み）"],
   ["Worker active", "ワーカー稼働中（キュー状態）"],
   ["Confirmed, stopped", "バインディング確定・停止中"],
@@ -163,16 +155,8 @@ const usbDmxExactTranslations = [
     "USB-DMXのこのPC用識別情報を確定しました。プロジェクトファイルは変更していません。",
   ],
   [
-    "Engage S0 safety blackout first; the USB-DMX worker is intentionally zero-first and will not start while S0 is clear.",
-    "最初にS0安全ブラックアウトを有効にしてください。USB-DMXワーカーはゼロ先行のため、S0が解除された状態では開始しません。",
-  ],
-  [
     "USB-DMX worker is unavailable until exactly one confirmed machine-local identity is present.",
     "USB-DMXワーカーは、このPC用の正確に1件の確定済み識別情報があるまで利用できません。",
-  ],
-  [
-    "USB-DMX Open DMX worker activated with S0 queued. This is not a fixture or physical-wire acceptance result.",
-    "USB-DMX Open DMXワーカーをS0キュー済みで有効化しました。これは灯体または物理配線の受入結果ではありません。",
   ],
   [
     "USB-DMX Open DMX worker stopped. No project route was changed.",
@@ -238,32 +222,13 @@ const usbDmxPatternTranslations = [
     "選択後にシリアルDMXハードウェア識別情報が変わりました。期待値 COM7、検出値 COM8。出力は無効のままです。",
   ],
   [
-    "Show serial DMX worker did not complete its initial physical S0 zero write: access denied",
-    "シリアルDMXワーカーは初回の物理S0ゼロ書き込みを完了できませんでした: access denied。これは灯体や物理配線への送達確認ではありません。",
-  ],
-  [
-    "Open DMX worker is active with the latest S0 zero frame queued. Queue acceptance is not fixture or wire-delivery verification.",
-    "Open DMXワーカーは稼働中で、最新のS0ゼロフレームをキュー済みです。キュー受理は灯体や物理配線への送達確認ではありません。",
-  ],
-  [
     "Open DMX worker is active; the completed U0 mirror frame is queued at show cadence. Queue acceptance is not fixture or wire-delivery verification.",
     "Open DMXワーカーは稼働中で、完成済みU0ミラーフレームを公演周期でキュー済みです。キュー受理は灯体や物理配線への送達確認ではありません。",
   ],
   [
-    "Open DMX worker started after its initial physical zero transaction. The existing safety blackout state is preserved; clear S0 admits the completed U0 mirror. This is not fixture or wire-delivery verification.",
-    "USB-DMXを開始しました。初回ゼロ送信を確認し、既存の安全ブラックアウト状態を保持しています。灯体への送達確認ではありません。",
+    "USB-DMX worker faulted: write timeout. zero queued=true; physical zero completion=false; zero receipt fault=timeout; bounded shutdown fault=none. No fixture or wire delivery was verified.",
+    "USB-DMXワーカーが異常になりました: write timeout。ゼロ送信を確認できていないため、灯体が直前の状態を保つ可能性があります。再開するまでケーブルはゼロ出力のみです。",
   ],
-  [
-    "Open DMX worker stopped after an S0 zero BREAK/MAB/write_all/flush transaction completed. This is not fixture or wire-delivery verification.",
-    "Open DMXワーカーはS0ゼロのBREAK/MAB/write_all/flushトランザクション完了後に停止しました。これは灯体や物理配線への送達確認ではありません。",
-  ],
-  [
-    "USB-DMX worker faulted: write timeout. S0 is engaged; zero queued=true; physical zero completion=false; zero receipt fault=timeout; bounded shutdown fault=none. No fixture or wire delivery was verified.",
-    "USB-DMXワーカーが異常になりました: write timeout. S0 is engaged; zero queued=true; physical zero completion=false; zero receipt fault=timeout; bounded shutdown fault=none. No fixture or wire delivery was verified.",
-  ],
-  ["S0 is engaged", "S0は有効です。"],
-  ["S0 was not confirmed", "S0は確認されていません。"],
-  ["S0 authority lock failed; the local output latch remains fail-closed", "S0権限ロックに失敗しました。ローカル出力ラッチはフェイルクローズのままです。"],
   ["USB-DMX device enumeration failed: access denied", "USB-DMXデバイスの列挙に失敗しました: access denied"],
 ];
 for (const [sourceText, expectedJapanese] of usbDmxPatternTranslations) {
@@ -402,7 +367,13 @@ assert.equal(localization.translateUiText("Live", "ja"), "ライブ");
 assert.equal(localization.translateUiText("BO", "ja"), "BO");
 assert.equal(localization.translateUiText("Off", "ja"), "OFF");
 assert.equal(localization.translateUiText("SAFE ZERO", "ja"), "安全ゼロ");
-assert.equal(localization.translateUiText("Release safety blackout", "ja"), "安全ブラックアウトを解除");
+for (const [english, japanese] of [
+  ["DMX output is ready: Art-Net and USB-DMX are live.", "DMX出力の準備ができました。Art-NetとUSB-DMXが出力中です。"],
+  ["Universe 2's USB-DMX cable is running; stop it before changing its binding", "ユニバース2のUSB-DMXケーブルが動作中です。割り当てを変更する前に停止してください"],
+  ["USB-DMX Universe 3 activation was rejected: busy", "ユニバース3のUSB-DMXを開始できませんでした: busy"],
+  ["Show serial DMX sender open exceeded 750ms; reaping the late result", "USB-DMXの送信オープンが750msを超えました。遅れて届いた結果を後始末しています"],
+]) assert.equal(localization.translateUiText(english, "ja"), japanese);
+assert.equal(localization.translateUiText("USB-DMX started after its initial zero frame.", "ja"), "USB-DMXを開始しました（最初に全チャンネル0のフレームを送信済み）。");
 assert.equal(
   localization.translateUiText("System default audio input", "ja"),
   "システム既定の音声入力",

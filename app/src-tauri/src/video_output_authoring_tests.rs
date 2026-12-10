@@ -325,14 +325,6 @@ fn configure_live_output_publishes_one_project_step_and_preserves_global_authori
         after.output_generation,
         request.expected_fence.output_generation
     );
-    assert_eq!(
-        after.safety_blackout_epoch,
-        request.expected_fence.safety_blackout_epoch
-    );
-    assert_eq!(
-        after.safety_blackout_generation,
-        request.expected_fence.safety_blackout_generation
-    );
     let actual = native.observed_live.borrow().clone().unwrap();
     assert_eq!(actual.label, "プロジェクター");
     assert_eq!((actual.width, actual.height), (2560, 1440));

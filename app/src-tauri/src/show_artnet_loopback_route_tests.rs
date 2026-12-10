@@ -74,8 +74,6 @@ fn show_artnet_loopback_commit_returns_the_next_project_fence_for_stage_four() {
         project_publication_generation: 5,
         output_epoch: 6,
         output_generation: 7,
-        safety_blackout_epoch: 8,
-        safety_blackout_generation: 9,
     };
 
     let p1 = committed_show_artnet_loopback_route_fence(
@@ -84,8 +82,6 @@ fn show_artnet_loopback_commit_returns_the_next_project_fence_for_stage_four() {
         p0.project_revision + 1,
         &"b".repeat(64),
         p0.project_publication_generation + 1,
-        p0.safety_blackout_epoch,
-        p0.safety_blackout_generation,
     );
 
     assert_eq!(p1.process_incarnation, p0.process_incarnation);
@@ -99,7 +95,5 @@ fn show_artnet_loopback_commit_returns_the_next_project_fence_for_stage_four() {
     );
     assert_eq!(p1.output_epoch, p0.output_epoch);
     assert_eq!(p1.output_generation, p0.output_generation);
-    assert_eq!(p1.safety_blackout_epoch, p0.safety_blackout_epoch);
-    assert_eq!(p1.safety_blackout_generation, p0.safety_blackout_generation);
     assert!(p1.validate().is_ok());
 }

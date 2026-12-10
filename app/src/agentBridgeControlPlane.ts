@@ -33,8 +33,6 @@ export const CANONICAL_TAURI_COMMANDS = {
   "syndocal.runtime.timeline.transport.set_playing.v1": "set_timeline_transport_playing_runtime_v1",
   "syndocal.runtime.timeline.loop.commit.v1": "commit_timeline_loop_runtime_v1",
   "syndocal.runtime.timeline.follow.abort.v1": "abort_timeline_follow_runtime_v1",
-  "syndocal.safety.blackout.engage.v1": "safety_blackout_engage_v1",
-  "syndocal.output.blackout.release.v2": "release_blackout_output_control_v2",
   "syndocal.output.blackout.set.v2": "set_blackout_output_control_v2",
   "syndocal.output.lighting.master.set.v2": "set_lighting_master_output_control_v2",
   "syndocal.output.group.submaster.set.v2": "set_group_submaster_output_control_v2",

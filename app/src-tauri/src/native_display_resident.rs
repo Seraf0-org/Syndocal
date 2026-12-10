@@ -436,7 +436,6 @@ fn prepare(
                 capture_native_display_presentation_authority(
                     &sample,
                     engine.output_ownership_status(),
-                    engine.safety_blackout_authority(),
                     output_id,
                     label,
                 )
@@ -573,7 +572,6 @@ fn prepare(
                 capture_unpublished_native_display_presentation_authority(
                     snapshot,
                     &engine.output_ownership_status(),
-                    engine.safety_blackout_authority(),
                     engine.video_presentation_config_token(),
                     output_id,
                     label,
@@ -597,7 +595,6 @@ fn prepare(
                 capture_native_display_presentation_authority(
                     &sample,
                     engine.output_ownership_status(),
-                    engine.safety_blackout_authority(),
                     output_id,
                     label,
                 )

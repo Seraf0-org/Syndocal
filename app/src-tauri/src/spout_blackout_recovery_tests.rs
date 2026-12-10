@@ -112,7 +112,6 @@ fn render_recovery_frame(
         protocol::VideoOutputKind::SpoutSender,
         &sample,
         engine.output_ownership_status(),
-        engine.safety_blackout_authority(),
         output_id,
         &injected_spout_endpoint(output_id),
     )?;

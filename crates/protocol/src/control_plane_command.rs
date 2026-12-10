@@ -1912,9 +1912,6 @@ impl TimelineFollowAbortRuntimeResponseV1 {
     }
 }
 
-pub const SAFETY_BLACKOUT_ENGAGE_OPERATION_ID: &str = "syndocal.safety.blackout.engage.v1";
-pub const SAFETY_BLACKOUT_ENGAGE_SHAPE_DOMAIN_V1: &[u8] =
-    b"syndocal.safety.blackout.engage.shape.v1\0";
 pub const OUTPUT_CONTROL_AUTHORITY_QUERY_OPERATION_ID: &str =
     "syndocal.query.output.control.authority.v1";
 /// OutputControl v2 changed the command shape and confirmation boundary. Its
@@ -1936,7 +1933,6 @@ pub const OUTPUT_CONTROL_AUTHORITY_QUERY_OPERATION_ID: &str =
 pub const OUTPUT_CONTROL_COMMAND_SCHEMA_VERSION: u16 = 14;
 pub const OUTPUT_OWNERSHIP_ARM_OPERATION_ID: &str = "syndocal.output.ownership.arm.v2";
 pub const OUTPUT_BLACKOUT_SET_OPERATION_ID: &str = "syndocal.output.blackout.set.v2";
-pub const OUTPUT_BLACKOUT_RELEASE_OPERATION_ID: &str = "syndocal.output.blackout.release.v2";
 pub const OUTPUT_STANDBY_TAKEOVER_OPERATION_ID: &str = "syndocal.output.standby.takeover.v2";
 pub const OUTPUT_LEASE_ACQUIRE_OPERATION_ID: &str = "syndocal.output.lease.acquire.v2";
 pub const OUTPUT_LEASE_RENEW_OPERATION_ID: &str = "syndocal.output.lease.renew.v2";
@@ -1977,8 +1973,8 @@ pub const OUTPUT_ENABLE_OPERATION_ID: &str = "syndocal.output.enable.v2";
 /// Art-Net loopback route after revalidating its fixed network contract.
 pub const OUTPUT_SHOW_ARTNET_LOOPBACK_ROUTE_ENABLE_OPERATION_ID: &str =
     "syndocal.output.show_artnet_loopback_route.enable.v1";
-/// Host-local Open DMX activation. This can only start the fixed zero-only
-/// U0/250000 worker while the exact S0 authority is engaged.
+/// Host-local Open DMX activation. This can only start the fixed zero-first
+/// U0/250000 worker.
 pub const OUTPUT_SHOW_SERIAL_DMX_SAFETY_BLACKOUT_ROUTE_ENABLE_OPERATION_ID: &str =
     "syndocal.output.show_serial_dmx_s0_route.enable.v1";
 /// Retires only the host-local fixed Open DMX worker.
@@ -1989,7 +1985,7 @@ pub const OUTPUT_SHOW_SERIAL_DMX_SAFETY_BLACKOUT_ROUTE_STOP_OPERATION_ID: &str =
 /// native machine-local binding, revalidated before a zero-first start.
 pub const OUTPUT_USB_DMX_UNIVERSE_ROUTE_ENABLE_OPERATION_ID: &str =
     "syndocal.output.usb_dmx_universe_route.enable.v1";
-/// Stops one universe's USB-DMX cable under the exact engaged S0 (or takes a
+/// Stops one universe's USB-DMX cable (or takes a
 /// joined faulted cable out of service).
 pub const OUTPUT_USB_DMX_UNIVERSE_ROUTE_STOP_OPERATION_ID: &str =
     "syndocal.output.usb_dmx_universe_route.stop.v1";
@@ -2238,227 +2234,6 @@ impl DisplayOutputSpecV2 {
     }
 }
 
-/// Safer-direction-only emergency request. Intentionally no `enabled`,
-/// `target`, or other payload field exists on the wire.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SafetyBlackoutEngageRequestV1 {
-    pub operation_id: String,
-    pub request_id: u64,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SafetyBlackoutEngageRequestV1Wire {
-    operation_id: String,
-    request_id: u64,
-}
-
-impl SafetyBlackoutEngageRequestV1 {
-    pub fn validate(&self) -> Result<(), RuntimeCommandValidationErrorV1> {
-        if self.operation_id != SAFETY_BLACKOUT_ENGAGE_OPERATION_ID {
-            return Err(RuntimeCommandValidationErrorV1::UnexpectedOperationId);
-        }
-        if self.request_id == 0 || self.request_id > MAX_SAFE_JAVASCRIPT_INTEGER {
-            return Err(RuntimeCommandValidationErrorV1::InvalidRequestId);
-        }
-        Ok(())
-    }
-
-    pub fn canonical_shape_bytes(&self) -> Result<Vec<u8>, RuntimeCommandValidationErrorV1> {
-        self.validate()?;
-        let mut output = Vec::with_capacity(96);
-        append_ascii(&mut output, "safety_blackout_engage_request_v1")
-            .map_err(RuntimeCommandValidationErrorV1::from_authored)?;
-        append_ascii(&mut output, &self.operation_id)
-            .map_err(RuntimeCommandValidationErrorV1::from_authored)?;
-        append_u64(&mut output, self.request_id);
-        Ok(output)
-    }
-}
-
-impl Serialize for SafetyBlackoutEngageRequestV1 {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        let mut state = serializer.serialize_struct("SafetyBlackoutEngageRequestV1", 2)?;
-        state.serialize_field("operation_id", &self.operation_id)?;
-        state.serialize_field("request_id", &self.request_id)?;
-        state.end()
-    }
-}
-
-impl<'de> Deserialize<'de> for SafetyBlackoutEngageRequestV1 {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let wire = SafetyBlackoutEngageRequestV1Wire::deserialize(deserializer)?;
-        let value = Self {
-            operation_id: wire.operation_id,
-            request_id: wire.request_id,
-        };
-        value.validate().map_err(D::Error::custom)?;
-        Ok(value)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SafetyBlackoutEngageOutcomeV1 {
-    Applied,
-    NoOp,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SafetyBlackoutEngageReceiptV1 {
-    pub operation_id: String,
-    pub request_id: u64,
-    pub shape_sha256: String,
-    pub audit_sequence: u64,
-    pub outcome: SafetyBlackoutEngageOutcomeV1,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SafetyBlackoutEngageReceiptV1Wire {
-    operation_id: String,
-    request_id: u64,
-    shape_sha256: String,
-    audit_sequence: u64,
-    outcome: SafetyBlackoutEngageOutcomeV1,
-}
-
-impl SafetyBlackoutEngageReceiptV1 {
-    pub fn validate(&self) -> Result<(), RuntimeCommandValidationErrorV1> {
-        if self.operation_id != SAFETY_BLACKOUT_ENGAGE_OPERATION_ID {
-            return Err(RuntimeCommandValidationErrorV1::UnexpectedOperationId);
-        }
-        if self.request_id == 0
-            || self.request_id > MAX_SAFE_JAVASCRIPT_INTEGER
-            || self.audit_sequence == 0
-            || self.audit_sequence > MAX_SAFE_JAVASCRIPT_INTEGER
-        {
-            return Err(RuntimeCommandValidationErrorV1::InvalidJavaScriptSafeInteger);
-        }
-        validate_lower_hex_sha256(&self.shape_sha256)
-            .map_err(RuntimeCommandValidationErrorV1::from_authored)
-    }
-}
-
-impl Serialize for SafetyBlackoutEngageReceiptV1 {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        let mut state = serializer.serialize_struct("SafetyBlackoutEngageReceiptV1", 5)?;
-        state.serialize_field("operation_id", &self.operation_id)?;
-        state.serialize_field("request_id", &self.request_id)?;
-        state.serialize_field("shape_sha256", &self.shape_sha256)?;
-        state.serialize_field("audit_sequence", &self.audit_sequence)?;
-        state.serialize_field("outcome", &self.outcome)?;
-        state.end()
-    }
-}
-
-impl<'de> Deserialize<'de> for SafetyBlackoutEngageReceiptV1 {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let wire = SafetyBlackoutEngageReceiptV1Wire::deserialize(deserializer)?;
-        let value = Self {
-            operation_id: wire.operation_id,
-            request_id: wire.request_id,
-            shape_sha256: wire.shape_sha256,
-            audit_sequence: wire.audit_sequence,
-            outcome: wire.outcome,
-        };
-        value.validate().map_err(D::Error::custom)?;
-        Ok(value)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SafetyBlackoutEngageRejectionV1 {
-    pub operation_id: String,
-    pub request_id: u64,
-    pub error: RuntimeCommandErrorV1,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SafetyBlackoutEngageRejectionV1Wire {
-    operation_id: String,
-    request_id: u64,
-    error: RuntimeCommandErrorV1,
-}
-
-impl SafetyBlackoutEngageRejectionV1 {
-    pub fn validate(&self) -> Result<(), RuntimeCommandValidationErrorV1> {
-        if self.operation_id != SAFETY_BLACKOUT_ENGAGE_OPERATION_ID {
-            return Err(RuntimeCommandValidationErrorV1::UnexpectedOperationId);
-        }
-        if self.request_id == 0 || self.request_id > MAX_SAFE_JAVASCRIPT_INTEGER {
-            return Err(RuntimeCommandValidationErrorV1::InvalidRequestId);
-        }
-        Ok(())
-    }
-}
-
-impl Serialize for SafetyBlackoutEngageRejectionV1 {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        let mut state = serializer.serialize_struct("SafetyBlackoutEngageRejectionV1", 3)?;
-        state.serialize_field("operation_id", &self.operation_id)?;
-        state.serialize_field("request_id", &self.request_id)?;
-        state.serialize_field("error", &self.error)?;
-        state.end()
-    }
-}
-
-impl<'de> Deserialize<'de> for SafetyBlackoutEngageRejectionV1 {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let wire = SafetyBlackoutEngageRejectionV1Wire::deserialize(deserializer)?;
-        let value = Self {
-            operation_id: wire.operation_id,
-            request_id: wire.request_id,
-            error: wire.error,
-        };
-        value.validate().map_err(D::Error::custom)?;
-        Ok(value)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    content = "result",
-    rename_all = "snake_case",
-    deny_unknown_fields
-)]
-pub enum SafetyBlackoutEngageResponseV1 {
-    Receipt(SafetyBlackoutEngageReceiptV1),
-    Rejected(SafetyBlackoutEngageRejectionV1),
-}
-
-impl SafetyBlackoutEngageResponseV1 {
-    pub fn validate(&self) -> Result<(), RuntimeCommandValidationErrorV1> {
-        match self {
-            Self::Receipt(receipt) => receipt.validate(),
-            Self::Rejected(rejection) => rejection.validate(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeCommandValidationErrorV1 {
     UnexpectedOperationId,
@@ -2644,8 +2419,6 @@ pub struct OutputControlFenceV1 {
     pub project_publication_generation: u64,
     pub output_epoch: u64,
     pub output_generation: u64,
-    pub safety_blackout_epoch: u64,
-    pub safety_blackout_generation: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2659,8 +2432,13 @@ struct OutputControlFenceV1Wire {
     project_publication_generation: u64,
     output_epoch: u64,
     output_generation: u64,
-    safety_blackout_epoch: u64,
-    safety_blackout_generation: u64,
+    /// Journals written before the emergency blackout was removed carry two
+    /// more fence counters. Accept and ignore them so an upgraded install
+    /// still loads its output-lease receipt journal; never write them.
+    #[serde(default, rename = "safety_blackout_epoch", skip_serializing)]
+    _legacy_blackout_epoch: Option<u64>,
+    #[serde(default, rename = "safety_blackout_generation", skip_serializing)]
+    _legacy_blackout_generation: Option<u64>,
 }
 
 impl OutputControlFenceV1 {
@@ -2669,8 +2447,6 @@ impl OutputControlFenceV1 {
             || self.session_incarnation == 0
             || self.output_epoch == 0
             || self.output_generation == 0
-            || self.safety_blackout_epoch == 0
-            || self.safety_blackout_generation == 0
             || [
                 self.process_incarnation,
                 self.session_incarnation,
@@ -2679,8 +2455,6 @@ impl OutputControlFenceV1 {
                 self.project_publication_generation,
                 self.output_epoch,
                 self.output_generation,
-                self.safety_blackout_epoch,
-                self.safety_blackout_generation,
             ]
             .into_iter()
             .any(|value| value > MAX_SAFE_JAVASCRIPT_INTEGER)
@@ -2701,8 +2475,8 @@ impl OutputControlFenceV1 {
             project_publication_generation: self.project_publication_generation,
             output_epoch: self.output_epoch,
             output_generation: self.output_generation,
-            safety_blackout_epoch: self.safety_blackout_epoch,
-            safety_blackout_generation: self.safety_blackout_generation,
+            _legacy_blackout_epoch: None,
+            _legacy_blackout_generation: None,
         }
     }
 
@@ -2725,8 +2499,6 @@ impl OutputControlFenceV1 {
             self.project_publication_generation,
             self.output_epoch,
             self.output_generation,
-            self.safety_blackout_epoch,
-            self.safety_blackout_generation,
         ] {
             append_u64(output, value);
         }
@@ -2759,8 +2531,6 @@ impl<'de> Deserialize<'de> for OutputControlFenceV1 {
             project_publication_generation: wire.project_publication_generation,
             output_epoch: wire.output_epoch,
             output_generation: wire.output_generation,
-            safety_blackout_epoch: wire.safety_blackout_epoch,
-            safety_blackout_generation: wire.safety_blackout_generation,
         };
         value.validate().map_err(D::Error::custom)?;
         Ok(value)
@@ -2881,9 +2651,6 @@ pub enum OutputControlActionV2 {
     },
     Arm {
         role: OutputControlTargetRoleV1,
-        lease: OutputLeaseAuthorityV1,
-    },
-    ReleaseBlackout {
         lease: OutputLeaseAuthorityV1,
     },
     SetBlackout {
@@ -3016,9 +2783,6 @@ enum OutputControlActionV2Wire {
         role: OutputControlTargetRoleV1,
         lease: OutputLeaseAuthorityV1,
     },
-    ReleaseBlackout {
-        lease: OutputLeaseAuthorityV1,
-    },
     SetBlackout {
         target: OutputControlTargetRoleV1,
         enabled: bool,
@@ -3132,7 +2896,6 @@ impl OutputControlActionV2 {
                 OUTPUT_DSF2026_ARTNET_ACCEPTANCE_PROBE_RECONCILE_OPERATION_ID
             }
             Self::Arm { .. } => OUTPUT_OWNERSHIP_ARM_OPERATION_ID,
-            Self::ReleaseBlackout { .. } => OUTPUT_BLACKOUT_RELEASE_OPERATION_ID,
             Self::SetBlackout { .. } => OUTPUT_BLACKOUT_SET_OPERATION_ID,
             Self::TakeOverStandby { .. } => OUTPUT_STANDBY_TAKEOVER_OPERATION_ID,
             Self::AcquireLease { .. } => OUTPUT_LEASE_ACQUIRE_OPERATION_ID,
@@ -3198,7 +2961,6 @@ impl OutputControlActionV2 {
             | Self::SendDsf2026ArtNetAcceptanceProbe { lease }
             | Self::AcknowledgeDsf2026ArtNetAcceptanceProbeInDoubt { lease }
             | Self::Arm { lease, .. }
-            | Self::ReleaseBlackout { lease }
             | Self::SetBlackout { lease, .. }
             | Self::RenewLease { lease }
             | Self::RecoverLease { lease }
@@ -3371,9 +3133,6 @@ impl OutputControlActionV2 {
             }
             Self::Arm { role, lease } => OutputControlActionV2Wire::Arm {
                 role: *role,
-                lease: lease.clone(),
-            },
-            Self::ReleaseBlackout { lease } => OutputControlActionV2Wire::ReleaseBlackout {
                 lease: lease.clone(),
             },
             Self::SetBlackout {
@@ -3616,11 +3375,6 @@ impl OutputControlActionV2 {
                     OutputControlTargetRoleV1::Both => 2,
                 });
                 output.push(u8::from(*enabled));
-                output.extend_from_slice(lease.lease_id.as_bytes());
-                append_u64(output, lease.generation);
-            }
-            Self::ReleaseBlackout { lease } => {
-                output.push(1);
                 output.extend_from_slice(lease.lease_id.as_bytes());
                 append_u64(output, lease.generation);
             }
@@ -3868,7 +3622,6 @@ impl<'de> Deserialize<'de> for OutputControlActionV2 {
                 Self::AcknowledgeDsf2026ArtNetAcceptanceProbeInDoubt { lease }
             }
             OutputControlActionV2Wire::Arm { role, lease } => Self::Arm { role, lease },
-            OutputControlActionV2Wire::ReleaseBlackout { lease } => Self::ReleaseBlackout { lease },
             OutputControlActionV2Wire::SetBlackout {
                 target,
                 enabled,
@@ -4394,7 +4147,6 @@ impl OutputControlLeaseResultV2 {
         }
         let expected_outcome = match operation_id {
             OUTPUT_OWNERSHIP_ARM_OPERATION_ID
-            | OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
             | OUTPUT_BLACKOUT_SET_OPERATION_ID
             | OUTPUT_STANDBY_TAKEOVER_OPERATION_ID
             | OUTPUT_LIGHTING_MASTER_SET_OPERATION_ID
@@ -4619,7 +4371,6 @@ impl OutputControlReceiptV2 {
         if !matches!(
             self.operation_id.as_str(),
             OUTPUT_OWNERSHIP_ARM_OPERATION_ID
-                | OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
                 | OUTPUT_BLACKOUT_SET_OPERATION_ID
                 | OUTPUT_STANDBY_TAKEOVER_OPERATION_ID
                 | OUTPUT_LEASE_ACQUIRE_OPERATION_ID
@@ -4671,27 +4422,27 @@ impl OutputControlReceiptV2 {
                 Err(OutputControlValidationErrorV1::InvalidReceiptOutcome)
             }
             OutputControlReceiptOutcomeV2::Applied
-                if matches!(self.operation_id.as_str(), OUTPUT_SHOW_ARTNET_LOOPBACK_ROUTE_ENABLE_OPERATION_ID | OUTPUT_BLACKOUT_SET_OPERATION_ID)
-                    && (self.fence_after.process_incarnation
-                        != self.fence_before.process_incarnation
-                        || self.fence_after.session_incarnation
-                            != self.fence_before.session_incarnation
-                        || self.fence_after.project_epoch != self.fence_before.project_epoch
-                        || self.fence_before.project_revision.checked_add(1)
-                            != Some(self.fence_after.project_revision)
-                        || self.fence_after.project_checkpoint_hash
-                            == self.fence_before.project_checkpoint_hash
-                        || self
-                            .fence_before
-                            .project_publication_generation
-                            .checked_add(1)
-                            != Some(self.fence_after.project_publication_generation)
-                        || self.fence_after.output_epoch != self.fence_before.output_epoch
-                        || self.fence_after.output_generation
-                            != self.fence_before.output_generation
-                        || (self.operation_id == OUTPUT_BLACKOUT_SET_OPERATION_ID
-                            && (self.fence_after.safety_blackout_epoch != self.fence_before.safety_blackout_epoch
-                                || self.fence_after.safety_blackout_generation != self.fence_before.safety_blackout_generation))) =>
+                if matches!(
+                    self.operation_id.as_str(),
+                    OUTPUT_SHOW_ARTNET_LOOPBACK_ROUTE_ENABLE_OPERATION_ID
+                        | OUTPUT_BLACKOUT_SET_OPERATION_ID
+                ) && (self.fence_after.process_incarnation
+                    != self.fence_before.process_incarnation
+                    || self.fence_after.session_incarnation
+                        != self.fence_before.session_incarnation
+                    || self.fence_after.project_epoch != self.fence_before.project_epoch
+                    || self.fence_before.project_revision.checked_add(1)
+                        != Some(self.fence_after.project_revision)
+                    || self.fence_after.project_checkpoint_hash
+                        == self.fence_before.project_checkpoint_hash
+                    || self
+                        .fence_before
+                        .project_publication_generation
+                        .checked_add(1)
+                        != Some(self.fence_after.project_publication_generation)
+                    || self.fence_after.output_epoch != self.fence_before.output_epoch
+                    || self.fence_after.output_generation
+                        != self.fence_before.output_generation) =>
             {
                 Err(OutputControlValidationErrorV1::InvalidReceiptOutcome)
             }
@@ -4790,8 +4541,6 @@ fn is_exact_output_project_successor(
             == Some(after.project_publication_generation)
         && before.output_epoch == after.output_epoch
         && before.output_generation == after.output_generation
-        && before.safety_blackout_epoch == after.safety_blackout_epoch
-        && before.safety_blackout_generation == after.safety_blackout_generation
 }
 
 impl Serialize for OutputControlReceiptV2 {
@@ -4857,7 +4606,6 @@ impl OutputControlRejectionV2 {
         if !matches!(
             self.operation_id.as_str(),
             OUTPUT_OWNERSHIP_ARM_OPERATION_ID
-                | OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
                 | OUTPUT_BLACKOUT_SET_OPERATION_ID
                 | OUTPUT_STANDBY_TAKEOVER_OPERATION_ID
                 | OUTPUT_LEASE_ACQUIRE_OPERATION_ID
@@ -5600,70 +5348,20 @@ mod tests {
     }
 
     #[test]
-    fn safety_blackout_wire_has_no_release_payload_and_is_strict() {
-        let request = SafetyBlackoutEngageRequestV1 {
-            operation_id: SAFETY_BLACKOUT_ENGAGE_OPERATION_ID.to_string(),
-            request_id: 71,
-        };
-        let encoded = serde_json::to_value(&request).unwrap();
-        assert_eq!(
-            encoded,
-            serde_json::json!({
-                "operation_id": SAFETY_BLACKOUT_ENGAGE_OPERATION_ID,
-                "request_id": 71
-            })
-        );
-        assert_eq!(
-            serde_json::from_value::<SafetyBlackoutEngageRequestV1>(encoded.clone()).unwrap(),
-            request
-        );
-        for (field, value) in [
-            ("enabled", serde_json::json!(false)),
-            ("target", serde_json::json!("release")),
-            ("toggle", serde_json::json!(true)),
-        ] {
-            let mut forged = encoded.clone();
-            forged
-                .as_object_mut()
-                .unwrap()
-                .insert(field.to_string(), value);
-            assert!(
-                serde_json::from_value::<SafetyBlackoutEngageRequestV1>(forged).is_err(),
-                "unexpected safety field {field}"
-            );
-        }
-
-        let response = SafetyBlackoutEngageResponseV1::Receipt(SafetyBlackoutEngageReceiptV1 {
-            operation_id: SAFETY_BLACKOUT_ENGAGE_OPERATION_ID.to_string(),
-            request_id: request.request_id,
-            shape_sha256: hash('b'),
-            audit_sequence: 1,
-            outcome: SafetyBlackoutEngageOutcomeV1::Applied,
-        });
-        let response_json = serde_json::to_value(&response).unwrap();
-        assert_eq!(
-            serde_json::from_value::<SafetyBlackoutEngageResponseV1>(response_json.clone())
-                .unwrap(),
-            response
-        );
-        let mut unknown_outcome = response_json.clone();
-        unknown_outcome["result"]["outcome"] = serde_json::json!("released");
-        assert!(serde_json::from_value::<SafetyBlackoutEngageResponseV1>(unknown_outcome).is_err());
-        let mut unknown_terminal = response_json;
-        unknown_terminal["kind"] = serde_json::json!("future_receipt");
-        assert!(
-            serde_json::from_value::<SafetyBlackoutEngageResponseV1>(unknown_terminal).is_err()
-        );
-
-        let mut zero_audit = match response {
-            SafetyBlackoutEngageResponseV1::Receipt(receipt) => receipt,
-            SafetyBlackoutEngageResponseV1::Rejected(_) => unreachable!(),
-        };
-        zero_audit.audit_sequence = 0;
-        assert!(serde_json::to_value(zero_audit).is_err());
-        let mut lossy = request;
-        lossy.request_id = MAX_SAFE_JAVASCRIPT_INTEGER + 1;
-        assert!(serde_json::to_value(lossy).is_err());
+    fn output_fence_accepts_and_drops_legacy_blackout_counters() {
+        let fence = output_fence();
+        let mut legacy = serde_json::to_value(&fence).unwrap();
+        assert!(legacy.get("safety_blackout_epoch").is_none());
+        legacy["safety_blackout_epoch"] = serde_json::json!(8);
+        legacy["safety_blackout_generation"] = serde_json::json!(9);
+        let decoded = serde_json::from_value::<OutputControlFenceV1>(legacy).unwrap();
+        assert_eq!(decoded, fence);
+        let reencoded = serde_json::to_value(&decoded).unwrap();
+        assert!(reencoded.get("safety_blackout_epoch").is_none());
+        assert!(reencoded.get("safety_blackout_generation").is_none());
+        let mut unknown = serde_json::to_value(&fence).unwrap();
+        unknown["unexpected"] = serde_json::json!(1);
+        assert!(serde_json::from_value::<OutputControlFenceV1>(unknown).is_err());
     }
 
     fn output_fence() -> OutputControlFenceV1 {
@@ -5676,8 +5374,6 @@ mod tests {
             project_publication_generation: 5,
             output_epoch: 6,
             output_generation: 7,
-            safety_blackout_epoch: 8,
-            safety_blackout_generation: 9,
         }
     }
 
@@ -6388,7 +6084,6 @@ mod tests {
                 "process_incarnation", "session_incarnation", "project_epoch",
                 "project_revision", "project_publication_generation",
                 "output_epoch", "output_generation",
-                "safety_blackout_epoch", "safety_blackout_generation",
             ] {
                 let mut encoded = serde_json::to_value(&receipt).unwrap();
                 let value = encoded["fence_after"][field].as_u64().unwrap();
@@ -6459,9 +6154,6 @@ mod tests {
         fn change_output(fence: &mut OutputControlFenceV1) {
             fence.output_generation += 1;
         }
-        fn change_safety(fence: &mut OutputControlFenceV1) {
-            fence.safety_blackout_generation += 1;
-        }
         fn change_process(fence: &mut OutputControlFenceV1) {
             fence.process_incarnation += 1;
         }
@@ -6473,7 +6165,6 @@ mod tests {
             ("project checkpoint hash is unchanged", keep_checkpoint),
             ("publication generation skips a version", skip_publication),
             ("output generation changes", change_output),
-            ("safety generation changes", change_safety),
             ("process incarnation changes", change_process),
         ] {
             let mut invalid = receipt.clone();
@@ -6598,17 +6289,16 @@ mod tests {
         assert!(serde_json::from_value::<OutputControlCommandRequestV2>(legacy_shape).is_err());
 
         let fence_before = output_fence();
-        let mut fence_after = fence_before.clone();
-        fence_after.safety_blackout_generation += 1;
+        let fence_after = fence_before.clone();
         let response = OutputControlResponseV2::Receipt(Box::new(OutputControlReceiptV2 {
-            operation_id: OUTPUT_BLACKOUT_RELEASE_OPERATION_ID.to_string(),
+            operation_id: OUTPUT_BLACKOUT_SET_OPERATION_ID.to_string(),
             request_id: 24,
             shape_sha256: hash('d'),
             argument_fingerprint: hash('e'),
             audit_sequence: 1,
             fence_before,
             fence_after,
-            outcome: OutputControlReceiptOutcomeV2::Applied,
+            outcome: OutputControlReceiptOutcomeV2::NoOp,
             lease_result: Some(OutputControlLeaseResultV2 {
                 authority: lease_authority(),
                 resources: vec![
@@ -6662,15 +6352,6 @@ mod tests {
             persisted_artnet_route_receipt.validate(),
             Ok(()),
             "the persisted Art-Net route advances only the project checkpoint"
-        );
-        let mut concurrent_safety_advance = persisted_artnet_route_receipt.clone();
-        concurrent_safety_advance
-            .fence_after
-            .safety_blackout_generation += 1;
-        assert_eq!(
-            concurrent_safety_advance.validate(),
-            Ok(()),
-            "the receipt may report a newer independently-owned S0 authority"
         );
         let mut unchanged_artnet_route = persisted_artnet_route_receipt.clone();
         unchanged_artnet_route.fence_after = unchanged_artnet_route.fence_before.clone();
@@ -6744,6 +6425,7 @@ mod tests {
             OutputControlResponseV2::Rejected(_) => unreachable!(),
         };
         invalid_noop.outcome = OutputControlReceiptOutcomeV2::NoOp;
+        invalid_noop.fence_after.output_generation += 1;
         assert!(serde_json::to_value(invalid_noop).is_err());
 
         let rejection = OutputControlResponseV2::Rejected(OutputControlRejectionV2 {
@@ -7343,12 +7025,6 @@ mod tests {
                 0,
                 OutputControlActionV2::Arm {
                     role: OutputControlTargetRoleV1::Lighting,
-                    lease: authority.clone(),
-                },
-            ),
-            (
-                1,
-                OutputControlActionV2::ReleaseBlackout {
                     lease: authority.clone(),
                 },
             ),

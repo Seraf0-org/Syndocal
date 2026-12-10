@@ -9,7 +9,7 @@ use std::{collections::BTreeSet, fmt};
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
 
 use crate::control_plane_command::{
-    OUTPUT_BLACKOUT_SET_OPERATION_ID, OUTPUT_BLACKOUT_RELEASE_OPERATION_ID, OUTPUT_CONTROL_COMMAND_SCHEMA_VERSION,
+    OUTPUT_BLACKOUT_SET_OPERATION_ID, OUTPUT_CONTROL_COMMAND_SCHEMA_VERSION,
     OUTPUT_DISPLAY_ADD_OPERATION_ID, OUTPUT_DISPLAY_WINDOW_SET_OPEN_OPERATION_ID,
     OUTPUT_EXTERNAL_ADD_OPERATION_ID, OUTPUT_VIDEO_CONFIGURE_OPERATION_ID,
     OUTPUT_VIDEO_REMOVE_OPERATION_ID,
@@ -81,9 +81,6 @@ pub enum OperationRisk {
     R3,
     R4,
     R5,
-    /// Safer-direction-only emergency operations. This is not ordered above
-    /// R5 and never implies a general administrator capability.
-    S0,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -98,9 +95,6 @@ pub enum OperationCapability {
     /// it never writes history or persistence; it remains separately fenced
     /// by an engine-owned runtime generation.
     AuthoritativeRuntimeMutation,
-    /// Narrow safer-direction capability for emergency lighting blackout
-    /// engagement. It cannot authorize release or any other S0 operation.
-    SafetyBlackoutEngage,
     /// Local-only output control. This capability is always paired with the
     /// reviewed R4 output-control adapter and a local-window policy; it never
     /// implies an external principal or grant.
@@ -504,7 +498,6 @@ fn validate_operation_schema_identity(
     }
     let expected_version = match operation_id {
         OUTPUT_BLACKOUT_SET_OPERATION_ID
-        | OUTPUT_BLACKOUT_RELEASE_OPERATION_ID
         | OUTPUT_OWNERSHIP_ARM_OPERATION_ID
         | OUTPUT_STANDBY_TAKEOVER_OPERATION_ID
         | OUTPUT_DISPLAY_ADD_OPERATION_ID

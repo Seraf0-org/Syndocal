@@ -151,7 +151,6 @@ export async function executeAgentBridgeRequest(
         project: projectToken(before),
         blackout: snapshot.blackout,
         authored_blackout: snapshot.authored_blackout,
-        safety_blackout_engaged: snapshot.safety_blackout_engaged,
         video: {
           blackout: snapshot.video.blackout,
           // Public bundles deliberately omit the backend-only authored_video

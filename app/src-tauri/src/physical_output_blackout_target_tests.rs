@@ -32,7 +32,6 @@ fn output_blackout_target_video_fence_ignores_lighting_and_preserves_s0() {
                 kind.clone(),
                 &engine.video_presentation_sample(),
                 engine.output_ownership_status(),
-                engine.safety_blackout_authority(),
                 1,
                 "Target test",
             )
@@ -63,6 +62,12 @@ fn output_blackout_target_video_fence_ignores_lighting_and_preserves_s0() {
             )
             .unwrap();
         assert!(capture().project_blackout());
+        // Spout/Syphon workers discard and recapture on this class instead of
+        // failing the route: an ordinary Video blackout is not a fault.
+        assert!(matches!(
+            revalidate_output_presentation_authority_classified(&engine, "Target test", &visible),
+            Err(OutputPresentationRevalidationError::BlackoutChanged(_))
+        ));
         assert!(
             send_frame_if_authorized("Target test", &engine, &visible, None, || {
                 sends += 1;
@@ -118,12 +123,9 @@ fn output_blackout_target_video_fence_ignores_lighting_and_preserves_s0() {
             Err(OutputPresentationRevalidationError::Other(_))
         ));
         engine
-            .safety_blackout_engage_published(Instant::now() + Duration::from_secs(2))
-            .unwrap();
-        engine
             .set_output_blackout_published(
-                Target::Both,
-                false,
+                Target::Video,
+                true,
                 Instant::now() + Duration::from_secs(2),
             )
             .unwrap();

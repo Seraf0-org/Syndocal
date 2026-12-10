@@ -10386,11 +10386,9 @@ pub struct EngineSnapshot {
     pub lighting_master: f32,
     pub submasters: Vec<SubmasterSummary>,
     pub blackout: bool,
-    /// Read-only UI telemetry; never used to restore authored state or S0.
+    /// Read-only UI telemetry; never used to restore authored state.
     #[serde(default)]
     pub authored_blackout: bool,
-    #[serde(default)]
-    pub safety_blackout_engaged: bool,
     pub clock: ClockSnapshot,
     #[serde(default)]
     pub stage_map: StageMapConfig,
@@ -13456,7 +13454,6 @@ impl Default for EngineSnapshot {
             submasters: Vec::new(),
             blackout: false,
             authored_blackout: false,
-            safety_blackout_engaged: false,
             clock: ClockSnapshot::default(),
             stage_map: StageMapConfig::default(),
             stage_map_presets: Vec::new(),

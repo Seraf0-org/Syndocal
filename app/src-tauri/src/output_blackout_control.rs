@@ -1,4 +1,4 @@
-//! Ordinary target blackout is an authored project mutation; S0 remains runtime-only.
+//! Ordinary target blackout is an authored project mutation.
 //! Reuse exact-Both authorization and the preflighted project publication contract.
 use super::{
     control_plane_runtime, ensure_no_pending_project_transaction, lock_output_ownership_transition,
@@ -129,8 +129,6 @@ pub(crate) fn set_blackout_with_output_control_fence_authorized(
                     project_publication_generation: coordinator.publication_generation,
                     output_epoch: expected_fence.output_epoch,
                     output_generation: expected_fence.output_generation,
-                    safety_blackout_epoch: expected_fence.safety_blackout_epoch,
-                    safety_blackout_generation: expected_fence.safety_blackout_generation,
                 },
             )))
         },

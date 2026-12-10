@@ -1290,7 +1290,6 @@ impl NdiOutputWorker {
                 let presentation_sample = engine.video_presentation_sample();
                 let snapshot = &presentation_sample.snapshot;
                 let ownership = engine.output_ownership_status();
-                let blackout_authority = engine.safety_blackout_authority();
                 renderer
                     .frame_provider_mut()
                     .set_bpm(Some(snapshot.clock.bpm));
@@ -1300,7 +1299,6 @@ impl NdiOutputWorker {
                     protocol::VideoOutputKind::NdiSender,
                     &presentation_sample,
                     ownership,
-                    blackout_authority,
                     output_id,
                     &endpoint_name,
                 )
@@ -2239,7 +2237,6 @@ mod capture_decoder_tests {
             protocol::VideoOutputKind::NdiSender,
             &sample,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             &ndi_test_endpoint(output_id),
         )
@@ -2315,7 +2312,6 @@ mod capture_decoder_tests {
             protocol::VideoOutputKind::NdiSender,
             &sample,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             "different NDI sender",
         )
@@ -2340,7 +2336,6 @@ mod capture_decoder_tests {
             protocol::VideoOutputKind::NdiSender,
             &wrong_kind,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             &ndi_test_endpoint(output_id),
         )
@@ -2483,7 +2478,6 @@ mod capture_decoder_tests {
             protocol::VideoOutputKind::NdiSender,
             &zero_area,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             &ndi_test_endpoint(output_id),
         )
@@ -2566,16 +2560,13 @@ mod capture_decoder_tests {
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(1);
         while !engine.snapshot().blackout {
-            assert!(
-                Instant::now() < deadline,
-                "NDI safety blackout did not publish"
-            );
+            assert!(Instant::now() < deadline, "NDI blackout did not publish");
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_ndi_authority_rejects_without_send(
             &engine,
             &authority,
-            "project safety blackout changed",
+            "video blackout changed before send",
         );
 
         let output_id = 98_102;
@@ -2636,10 +2627,6 @@ mod capture_decoder_tests {
             authority.ownership_status(),
             "the ownership epoch/generation must be unchanged for this hostile case"
         );
-        assert_eq!(
-            engine.safety_blackout_authority(),
-            authority.blackout_authority()
-        );
         assert_ne!(
             engine.video_presentation_config_token(),
             authority.presentation_config_token(),
@@ -2650,56 +2637,6 @@ mod capture_decoder_tests {
             &engine,
             &authority,
             "presentation authority token advanced before send",
-        );
-    }
-
-    #[test]
-    fn ndi_safety_blackout_latch_cycle_after_preparation_revokes_before_send() {
-        let output_id = 98_106;
-        let engine = engine_with_ndi_output_extent(output_id, 4, 2);
-        let authority = capture_ndi_test_authority(&engine, output_id);
-        assert!(!authority.project_blackout());
-
-        let engaged = engine
-            .safety_blackout_engage_published(Instant::now() + Duration::from_secs(30))
-            .unwrap();
-        assert_eq!(
-            engaged,
-            engine::SafetyBlackoutEngageDisposition::Applied,
-            "a successful emergency engage must follow its publication"
-        );
-        let engaged_authority = engine.safety_blackout_authority();
-        assert!(engaged_authority.engaged);
-        let released = engine
-            .safety_blackout_release_published(
-                engaged_authority.epoch,
-                engaged_authority.generation,
-                Instant::now() + Duration::from_secs(30),
-            )
-            .unwrap();
-        assert_eq!(released, engine::SafetyBlackoutReleaseDisposition::Applied);
-        let deadline = Instant::now() + Duration::from_secs(1);
-        while engine.snapshot().blackout {
-            assert!(
-                Instant::now() < deadline,
-                "NDI safety blackout latch release did not publish"
-            );
-            std::thread::sleep(Duration::from_millis(2));
-        }
-
-        // The visible blackout bit returned to its captured value; only the
-        // runtime safety-blackout authority (engaged/epoch/generation) still
-        // proves the intervening emergency cycle.
-        assert_eq!(engine.snapshot().blackout, authority.project_blackout());
-        assert_ne!(
-            engine.safety_blackout_authority(),
-            authority.blackout_authority()
-        );
-
-        assert_ndi_authority_rejects_without_send(
-            &engine,
-            &authority,
-            "blackout authority changed before send",
         );
     }
 
@@ -2820,10 +2757,6 @@ mod capture_decoder_tests {
             engine.output_ownership_status(),
             authority.ownership_status(),
             "natural playback must not rotate output ownership"
-        );
-        assert_eq!(
-            engine.safety_blackout_authority(),
-            authority.blackout_authority()
         );
         assert_eq!(
             engine.video_presentation_config_token(),
@@ -3022,7 +2955,6 @@ mod capture_decoder_tests {
             protocol::VideoOutputKind::NdiSender,
             &superseded_sample,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             "Superseded NDI deadline sender",
         )

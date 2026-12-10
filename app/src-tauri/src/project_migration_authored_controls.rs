@@ -16,7 +16,7 @@ fn assert_round_trip(input: &Value, label: &str) {
 #[test]
 fn migration_corpus_authored_control_whole_golden_load_save_reload() {
     let manifest = crate::project_file_json::parse_project_json(MANIFEST).unwrap();
-    assert_eq!(manifest["scalar_leaves"], 1265);
+    assert_eq!(manifest["scalar_leaves"], 1264);
     assert_eq!(manifest["production_writer_generation_calls"], 0);
     assert_eq!(
         crate::sha256_hex(GOLDEN.replace("\r\n", "\n").as_bytes()),

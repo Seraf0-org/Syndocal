@@ -5,7 +5,7 @@
 //! selection once; an empty unified store is authoritative thereafter.
 //! Starting or stopping a cable goes through the OutputControl lease/fence
 //! like the Universe 0 cable, and the engine keeps every cable zero-first
-//! and S0-bound.
+//! and gives each cable its own zero latch on a fault.
 
 use super::*;
 use serial_dmx_machine::{SerialDmxMachineBindingIdentityV2, SerialDmxMachineBindingStateV1};
@@ -454,7 +454,7 @@ fn ensure_legacy_worker_retired(state: &AppState) -> Result<(), String> {
 }
 
 /// A universe's binding may change only while its cable is stopped and
-/// joined (a faulted, joined cable only under both S0 latches), exactly as
+/// joined (a faulted cable once its worker has joined), exactly as
 /// for the Universe 0 cable.
 fn ensure_universe_binding_mutation_admissible(
     state: &AppState,
@@ -476,7 +476,7 @@ fn ensure_universe_binding_mutation_admissible(
     let status = &cable.status;
     if status.active || status.live_frame_queued {
         return Err(format!(
-            "Universe {universe}'s USB-DMX cable is running; stop it under S0 before changing its binding"
+            "Universe {universe}'s USB-DMX cable is running; stop it before changing its binding"
         ));
     }
     if !status.worker_shutdown_completed {
@@ -486,18 +486,8 @@ fn ensure_universe_binding_mutation_admissible(
     }
     if status.zero_frame_queued && !status.zero_frame_physical_write_completed && !status.faulted {
         return Err(format!(
-            "Universe {universe}'s USB-DMX cable has an incomplete S0 zero transaction"
+            "Universe {universe}'s USB-DMX cable has an incomplete zero transaction"
         ));
-    }
-    if status.faulted {
-        let safety = state.engine.try_safety_blackout_authority()?;
-        let latched = state.engine.open_dmx_safety_blackout_latched()?;
-        if !safety.engaged || !latched {
-            return Err(
-                "A faulted USB-DMX cable's binding changes only while both S0 latches are engaged"
-                    .to_string(),
-            );
-        }
     }
     Ok(())
 }
@@ -796,15 +786,6 @@ pub(super) fn enable_with_output_control_fence(
                 "USB-DMX cable start requires the active local Both output authority".to_string(),
             );
         }
-        let safety = state.engine.safety_blackout_authority();
-        if safety.epoch != expected_fence.safety_blackout_epoch
-            || safety.generation != expected_fence.safety_blackout_generation
-        {
-            return Err(
-                "USB-DMX cable start requires the exact currently-observed S0 safety blackout authority"
-                    .to_string(),
-            );
-        }
         ensure_legacy_worker_retired(state)?;
         verify_current_universe_cable(app, universe)
     };
@@ -843,8 +824,6 @@ pub(super) fn enable_with_output_control_fence(
                         .enable_independent_usb_dmx_route_with_legacy_u0_policy(
                             universe,
                             current_device.0,
-                            expected_fence.safety_blackout_epoch,
-                            expected_fence.safety_blackout_generation,
                             Instant::now() + Duration::from_secs(2),
                             current_device.1,
                         )
@@ -857,7 +836,7 @@ pub(super) fn enable_with_output_control_fence(
     )
 }
 
-/// Stop one universe's cable under the exact engaged S0 (one confirmed zero,
+/// Stop one universe's cable (one confirmed zero,
 /// then a bounded shutdown; a joined faulted cable is taken out of service).
 pub(super) fn stop_with_output_control_fence(
     state: &AppState,
@@ -893,16 +872,6 @@ pub(super) fn stop_with_output_control_fence(
             {
                 return Err("Output control fence changed before USB-DMX cable stop".to_string());
             }
-            let safety = state.engine.safety_blackout_authority();
-            if !safety.engaged
-                || safety.epoch != expected_fence.safety_blackout_epoch
-                || safety.generation != expected_fence.safety_blackout_generation
-            {
-                return Err(
-                    "USB-DMX cable stop requires the exact currently-engaged S0 safety blackout authority"
-                        .to_string(),
-                );
-            }
             Ok(())
         },
         |_transition_guard, ()| {
@@ -928,22 +897,10 @@ pub(super) fn stop_with_output_control_fence(
                 final_lease_now_ms,
                 "USB-DMX cable stop",
                 || {
-                    let safety = state.engine.safety_blackout_authority();
-                    if !safety.engaged
-                        || safety.epoch != expected_fence.safety_blackout_epoch
-                        || safety.generation != expected_fence.safety_blackout_generation
-                    {
-                        return Err(
-                            "USB-DMX cable stop was superseded by an S0 safety blackout authority change"
-                                .to_string(),
-                        );
-                    }
                     state
                         .engine
                         .stop_usb_dmx_universe_route(
                             universe,
-                            expected_fence.safety_blackout_epoch,
-                            expected_fence.safety_blackout_generation,
                             Instant::now() + Duration::from_secs(2),
                         )
                         .map_err(|error| format!("USB-DMX cable stop failed: {error}"))?;

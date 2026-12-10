@@ -314,16 +314,15 @@ pub struct OpenDmxZeroWriteReceipt {
 /// The physical linearization boundary for Open DMX output.
 ///
 /// The worker holds this short mutex from deciding whether a queued frame is
-/// live or zero through BREAK, MAB, `write_all`, and `flush`. The atomic S0
-/// latch is the single frame-selection truth: it is set before a caller ever
-/// waits on this mutex, so a wedged driver cannot stall the engine's safer
-/// direction. A worker that wins immediately before the latch may finish one
+/// live or zero through BREAK, MAB, `write_all`, and `flush`. The atomic
+/// zero latch is this cable's frame-selection truth: it is set before a caller
+/// ever waits on this mutex, so a wedged driver cannot stall a stop or fault. A worker that wins immediately before the latch may finish one
 /// live wire write; every later selection is all-zero. This is runtime
 /// authority only; callers must never persist it in an `.sdc` project.
 #[derive(Clone, Debug)]
 pub struct OpenDmxSafetyWriteGate {
     state: Arc<Mutex<()>>,
-    /// A nonblocking S0 latch set before any potentially wedged physical
+    /// A nonblocking zero latch set before any potentially wedged physical
     /// transaction lock. Once true, every future worker selection is zero
     /// even if the mutex holder cannot be joined or interrupted.
     blackout_latched: Arc<AtomicBool>,
@@ -349,41 +348,29 @@ impl OpenDmxSafetyWriteGate {
         }
     }
 
-    /// The gate for one more Open DMX cable. It shares this gate's S0 latch,
-    /// so S0 (and every USB fault, which latches it) selects zero on every
-    /// cable at its next frame. It has its own physical-write mutex and
-    /// zero-write holds:
+    /// The gate for one more Open DMX cable. Every cable has its own zero
+    /// latch, physical-write mutex and zero-write holds:
+    /// - a fault or stop on one cable never zeros another;
     /// - cables never wait on each other's wire transaction;
-    /// - a startup or stop zero hold on one cable never zeros another;
     /// - a wedged driver stalls only its own cable.
     pub fn device_gate(&self) -> Self {
-        Self {
-            state: Arc::new(Mutex::new(())),
-            blackout_latched: Arc::clone(&self.blackout_latched),
-            zero_write_holds: Arc::new(AtomicU32::new(0)),
-        }
+        Self::new()
     }
 
-    /// Whether `other` selects zero from this gate's S0 latch.
-    pub fn shares_s0_latch_with(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.blackout_latched, &other.blackout_latched)
-    }
-
-    /// Atomically reserve the safer physical direction before the priority S0
-    /// command becomes observable.  The caller may hold other engine gates;
+    /// Latch this cable to zero. The caller may hold other engine gates;
     /// this method itself contains no serial I/O.
     pub fn engage_blackout(&self) -> Result<(), String> {
         self.latch_blackout();
         self.set_blackout_engaged(true)
     }
 
-    /// Latch S0 before attempting a bounded physical-gate confirmation. A
+    /// Latch zero before attempting a bounded physical-gate confirmation. A
     /// timeout means the holder may still be in a driver call: it is never a
     /// zero-write receipt, but future frame selection remains zero-only.
     pub fn engage_blackout_bounded(&self, timeout: Duration) -> Result<(), String> {
         self.latch_blackout();
         // This is a bounded observation that no physical transaction owns
-        // the gate. It is deliberately not required for the S0 latch itself:
+        // the gate. It is deliberately not required for the latch itself:
         // a timeout is not a zero receipt, but the latch remains effective.
         let _state = self.lock_bounded(timeout)?;
         Ok(())
@@ -398,7 +385,7 @@ impl OpenDmxSafetyWriteGate {
 
     /// Acquire the physical-write authority.  The returned guard is kept
     /// across the complete Open DMX wire transaction, not merely frame
-    /// selection, so an S0 reservation and an actual `write_all` have one
+    /// selection, so a zero reservation and an actual `write_all` have one
     /// deterministic order.
     pub fn lock(&self) -> Result<OpenDmxSafetyWriteGateGuard<'_>, String> {
         self.state
@@ -412,7 +399,7 @@ impl OpenDmxSafetyWriteGate {
 
     /// Wait only until `timeout` for a physical writer to leave its
     /// BREAK/MAB/write_all/flush linearization section. It does not interrupt
-    /// a wedged driver. Callers must keep the S0 latch set and report an
+    /// a wedged driver. Callers must keep the zero latch set and report an
     /// unconfirmed physical zero on timeout.
     pub fn lock_bounded(
         &self,
@@ -441,13 +428,11 @@ impl OpenDmxSafetyWriteGate {
         }
     }
 
-    /// Synchronize a successful authority transition (or a failed enqueue
-    /// rollback) with the physical writer.  The only less-safe transition is
-    /// the engine's separately authorized release path.
+    /// Set or clear this cable's zero latch. The engine clears it only after
+    /// a (re)started cable has completed its initial zero frame.
     pub fn set_blackout_engaged(&self, blackout_engaged: bool) -> Result<(), String> {
-        // S0 selection must never wait for a driver-held physical mutex.
-        // Callers authorize a clear through the engine's exact release fence;
-        // a USB fault re-latches before it can wait on any physical work.
+        // Selection must never wait for a driver-held physical mutex; a USB
+        // fault re-latches before it can wait on any physical work.
         self.blackout_latched
             .store(blackout_engaged, Ordering::Release);
         Ok(())
@@ -457,8 +442,8 @@ impl OpenDmxSafetyWriteGate {
         Ok(self.blackout_latched.load(Ordering::Acquire))
     }
 
-    /// Preserve the physical zero-only direction even if a concurrent normal
-    /// release clears its authority while a stop/fault path waits for the
+    /// Preserve the physical zero-only direction even if the latch is cleared
+    /// while a stop/fault path waits for the
     /// worker to complete one real zero transaction. The reservation carries
     /// no serial I/O and is released automatically.
     pub fn reserve_zero_write(&self) -> Result<OpenDmxZeroWriteReservation, String> {
@@ -467,7 +452,7 @@ impl OpenDmxSafetyWriteGate {
     }
 
     /// Bounded variant used for USB worker stop/fault. A timeout retains the
-    /// nonblocking S0 latch but establishes no reservation and no physical
+    /// nonblocking zero latch but establishes no reservation and no physical
     /// zero completion claim.
     pub fn reserve_zero_write_bounded(
         &self,
@@ -477,7 +462,7 @@ impl OpenDmxSafetyWriteGate {
         self.reserve_zero_write_after_lock(state)
     }
 
-    /// Scoped zero-first startup preserves the operator global S0 latch.
+    /// Scoped zero-first startup hold; it does not change the zero latch.
     pub fn reserve_startup_zero_write_bounded(
         &self,
         timeout: Duration,
@@ -506,7 +491,9 @@ impl OpenDmxSafetyWriteGate {
         _state: OpenDmxSafetyWriteGateGuard<'_>,
     ) -> Result<OpenDmxZeroWriteReservation, String> {
         if !self.blackout_latched.load(Ordering::Acquire) {
-            return Err("Open DMX zero-write reservation requires engaged S0".to_string());
+            return Err(
+                "Open DMX zero-write reservation requires the cable's zero latch".to_string(),
+            );
         }
         self.reserve_zero_write_hold_after_lock(_state)
     }
@@ -526,7 +513,7 @@ impl OpenDmxSafetyWriteGate {
     }
 }
 
-/// Guard shared by the engine's S0 reservation path and the Open DMX worker.
+/// Guard shared by the engine's zero reservation path and the Open DMX worker.
 /// The state is intentionally private so callers cannot observe an unlocked
 /// decision and reuse it for a later physical write.
 pub struct OpenDmxSafetyWriteGateGuard<'a> {
@@ -564,7 +551,7 @@ impl Drop for OpenDmxZeroWriteReservation {
             .is_err()
         {
             // Count corruption must never restore live selection. The
-            // authoritative S0 latch remains set until an explicit recovery.
+            // zero latch remains set until the cable is restarted.
             self.gate.blackout_latched.store(true, Ordering::Release);
         }
         self.active = false;
@@ -596,8 +583,8 @@ impl EnttecOpenDmxSender {
         Self::new_with_safety_write_gate(path, OpenDmxSafetyWriteGate::new())
     }
 
-    /// Open an Open-DMX transport sharing the engine's physical S0 authority.
-    /// Generic callers that do not participate in engine safety use `new` and
+    /// Open an Open-DMX transport sharing the engine's per-cable write gate.
+    /// Generic callers that do not participate in engine output use `new` and
     /// receive an isolated gate instead.
     pub fn new_with_safety_write_gate(
         path: &str,
@@ -623,8 +610,8 @@ impl EnttecOpenDmxSender {
         Self::new_verified_with_safety_write_gate(identity, OpenDmxSafetyWriteGate::new())
     }
 
-    /// Verified physical-device open that shares the engine's runtime-only S0
-    /// write authority.  The gate is never a project/show field.
+    /// Verified physical-device open that shares the engine's runtime-only
+    /// per-cable write gate.  The gate is never a project/show field.
     pub fn new_verified_with_safety_write_gate(
         identity: &VerifiedUsbSerialPortIdentity,
         safety_write_gate: OpenDmxSafetyWriteGate,
@@ -855,7 +842,7 @@ impl EnttecOpenDmxSender {
     /// Stop the Open DMX worker without allowing a caller to block forever on
     /// a broken serial driver. A timeout takes and drops the `JoinHandle`, so
     /// the later sender `Drop` cannot re-enter an unbounded join. Callers must
-    /// have latched S0 first. That latch makes every *later* worker selection
+    /// have latched the cable to zero first. That latch makes every *later* worker selection
     /// zero-only, but does not interrupt an in-progress driver call and is
     /// never a physical-zero or fixture-delivery acknowledgement.
     pub fn shutdown_bounded(&mut self, timeout: Duration) -> Result<(), SerialDmxError> {
@@ -879,7 +866,7 @@ impl EnttecOpenDmxSender {
                 // would make a stop operation unbounded on a wedged driver.
                 drop(worker);
                 Err(SerialDmxError::Worker(format!(
-                    "worker did not stop within {} ms; S0 remains reserved",
+                    "worker did not stop within {} ms; zero output remains reserved",
                     timeout.as_millis()
                 )))
             }
@@ -900,7 +887,7 @@ impl Drop for EnttecOpenDmxSender {
         self.running.store(false, Ordering::Release);
         // Destruction is never the physical-zero acknowledgement path. The
         // route stop/fault code must use `shutdown_bounded` after it has
-        // latched S0 and, where possible, obtained a zero receipt. Dropping a
+        // latched zero and, where possible, obtained a zero receipt. Dropping a
         // still-owned JoinHandle detaches it; this prevents an ownership
         // transition or error unwind from blocking forever in a wedged serial
         // driver.
@@ -1618,13 +1605,13 @@ mod tests {
         let safety_gate = OpenDmxSafetyWriteGate::new();
         safety_gate
             .engage_blackout()
-            .expect("the test must establish S0 before reserving physical zero output");
+            .expect("the test must latch zero before reserving physical zero output");
         let (port, observation) = OpenDmxTestSerialPort::new();
         let mut sender =
             EnttecOpenDmxSender::from_test_serial_port(port, safety_gate.clone(), || {})
                 .expect("the fake serial port must start the real Open DMX worker");
         let _zero_hold = safety_gate.reserve_zero_write().expect(
-            "the S0 reservation must prevent a concurrent release from selecting live bytes",
+            "the zero reservation must prevent a concurrent release from selecting live bytes",
         );
         let receipt = sender
             .zero_write_receipt()
@@ -1655,11 +1642,11 @@ mod tests {
     }
 
     #[test]
-    fn open_dmx_write_zero_is_terminal_under_s0_and_never_retries_live_bytes() {
+    fn open_dmx_write_zero_is_terminal_under_zero_latch_and_never_retries_live_bytes() {
         let safety_gate = OpenDmxSafetyWriteGate::new();
         safety_gate
             .engage_blackout()
-            .expect("the test must establish S0 before the physical write");
+            .expect("the test must latch zero before the physical write");
         let (port, observation) = OpenDmxTestSerialPort::new();
         let mut sender =
             EnttecOpenDmxSender::from_test_serial_port(port, safety_gate.clone(), || {})
@@ -1682,7 +1669,7 @@ mod tests {
         assert!(failure_text.contains("WriteZero"));
         assert!(safety_gate
             .blackout_engaged()
-            .expect("the terminal fault must leave S0 observable"));
+            .expect("the terminal fault must leave the zero latch observable"));
 
         let mut live = [0u8; 512];
         live[0] = 255;
@@ -1707,7 +1694,7 @@ mod tests {
     }
 
     #[test]
-    fn open_dmx_s0_latch_preempts_a_wedged_physical_gate_without_claiming_a_zero_write() {
+    fn open_dmx_zero_latch_preempts_a_wedged_physical_gate_without_claiming_a_zero_write() {
         let safety_gate = OpenDmxSafetyWriteGate::new();
         let held_physical_gate = safety_gate
             .lock()
@@ -1716,15 +1703,15 @@ mod tests {
         let started = Instant::now();
         safety_gate
             .engage_blackout()
-            .expect("the atomic S0 latch must not wait for a wedged physical gate");
+            .expect("the atomic zero latch must not wait for a wedged physical gate");
         assert!(
             started.elapsed() < Duration::from_millis(25),
-            "S0 latch unexpectedly waited for the physical mutex"
+            "zero latch unexpectedly waited for the physical mutex"
         );
         assert!(
             safety_gate
                 .blackout_engaged()
-                .expect("the lock-free S0 latch must remain observable"),
+                .expect("the lock-free zero latch must remain observable"),
             "a physical-gate holder cannot hide the safer selection direction"
         );
 
@@ -1754,11 +1741,10 @@ mod tests {
     }
 
     #[test]
-    fn open_dmx_device_gates_share_s0_but_not_holds_or_physical_writes() {
+    fn open_dmx_device_gates_share_no_latch_holds_or_physical_writes() {
         let root = OpenDmxSafetyWriteGate::new();
         let cable_a = root.device_gate();
         let cable_b = root.device_gate();
-        assert!(cable_a.shares_s0_latch_with(&root) && cable_b.shares_s0_latch_with(&cable_a));
         assert!(!selected_is_zero(&cable_a) && !selected_is_zero(&cable_b));
 
         // A startup zero hold on B never zeros A.
@@ -1779,26 +1765,22 @@ mod tests {
         assert!(b_write.is_ok(), "B must not wait on A's physical mutex");
         drop(b_write);
 
-        // S0 through any gate selects zero on every cable, even with A wedged.
-        root.latch_blackout();
-        assert!(cable_b.blackout_engaged().unwrap());
-        assert!(selected_is_zero(&cable_b));
+        // A fault latch on A zeros A only, even while A is wedged.
+        cable_a.latch_blackout();
+        assert!(!cable_b.blackout_engaged().unwrap());
+        assert!(!selected_is_zero(&cable_b), "A's fault must not zero B");
+        assert!(!root.blackout_engaged().unwrap());
         drop(a_wedged);
         assert!(selected_is_zero(&cable_a));
 
-        // A release clears S0 for every cable, but a cable's own stop hold
-        // keeps that cable (only) zero.
+        // A's stop hold keeps A zero after its latch is cleared on restart.
         let a_stop = cable_a
             .reserve_zero_write_bounded(Duration::from_millis(50))
-            .expect("a stop hold needs S0 engaged");
-        root.set_blackout_engaged(false).unwrap();
+            .expect("a stop hold needs the cable latched");
+        cable_a.set_blackout_engaged(false).unwrap();
         assert!(
             selected_is_zero(&cable_a),
-            "A's stop hold outlives the release"
-        );
-        assert!(
-            !selected_is_zero(&cable_b),
-            "B is live again after the release"
+            "A's stop hold outlives the latch"
         );
         drop(a_stop);
         assert!(!selected_is_zero(&cable_a));
@@ -1809,7 +1791,7 @@ mod tests {
         let safety_gate = OpenDmxSafetyWriteGate::new();
         safety_gate
             .engage_blackout()
-            .expect("the test must establish S0 before reserving zero output");
+            .expect("the test must latch zero before reserving zero output");
         let reservation = safety_gate
             .reserve_zero_write()
             .expect("the zero reservation must increment while the physical gate is owned");
@@ -1830,7 +1812,7 @@ mod tests {
         // leaked and force zero while the logical status says live.
         safety_gate
             .set_blackout_engaged(false)
-            .expect("the explicit release must clear only the atomic S0 latch");
+            .expect("the explicit release must clear only the atomic zero latch");
         let mut requested = [0u8; 512];
         requested[31] = 123;
         let mut selected = [0u8; 512];
@@ -1908,7 +1890,7 @@ mod tests {
     }
 
     #[test]
-    fn open_dmx_worker_s0_reservation_before_physical_gate_writes_zero_only() {
+    fn open_dmx_worker_zero_reservation_before_physical_gate_writes_zero_only() {
         let safety_gate = OpenDmxSafetyWriteGate::new();
         let frames = Arc::new(ArrayQueue::new(2));
         let mut live = [0u8; 512];
@@ -1965,7 +1947,7 @@ mod tests {
             .expect("worker must reach the exact pre-physical-write barrier");
         safety_gate
             .engage_blackout()
-            .expect("S0 reservation must acquire the physical gate before release");
+            .expect("zero reservation must acquire the physical gate before release");
         release_before_gate_tx
             .send(())
             .expect("worker barrier must still be waiting");
@@ -1984,7 +1966,7 @@ mod tests {
     }
 
     #[test]
-    fn open_dmx_worker_write_winner_allows_one_live_frame_then_s0_forces_zero() {
+    fn open_dmx_worker_write_winner_allows_one_live_frame_then_latch_forces_zero() {
         let safety_gate = OpenDmxSafetyWriteGate::new();
         let frames = Arc::new(ArrayQueue::new(2));
         let mut live = [0u8; 512];
@@ -2028,18 +2010,18 @@ mod tests {
         physical_entered_rx
             .recv_timeout(Duration::from_secs(1))
             .expect("worker must own the gate before its first wire write");
-        let (s0_done_tx, s0_done_rx) = mpsc::channel();
-        let s0_gate = safety_gate.clone();
+        let (latch_done_tx, latch_done_rx) = mpsc::channel();
+        let latch_gate = safety_gate.clone();
         let s0 = thread::spawn(move || {
-            let result = s0_gate.engage_blackout();
-            let _ = s0_done_tx.send(result);
+            let result = latch_gate.engage_blackout();
+            let _ = latch_done_tx.send(result);
         });
-        s0_done_rx
+        latch_done_rx
             .recv_timeout(Duration::from_millis(25))
-            .expect("the atomic S0 latch must not wait for the worker-owned physical write")
-            .expect("the S0 latch must not be poisoned");
+            .expect("the atomic zero latch must not wait for the worker-owned physical write")
+            .expect("the zero latch must not be poisoned");
         s0.join()
-            .expect("S0 latch thread must terminate before the wedged write releases");
+            .expect("zero latch thread must terminate before the wedged write releases");
         physical_release_tx
             .send(())
             .expect("worker must still be in its first physical write");

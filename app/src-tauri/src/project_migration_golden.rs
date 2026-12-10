@@ -86,16 +86,16 @@ pub(super) fn assert_phase1_source_unchanged() {
     );
     assert_eq!(scalar_leaves(&super::sample()), 630);
     assert_eq!(manifest["phase1_source_scalar_leaves"], 630);
-    assert_eq!(scalar_leaves(&phase1_expected()), 858);
-    assert_eq!(manifest["phase1_expected_scalar_leaves"], 858);
+    assert_eq!(scalar_leaves(&phase1_expected()), 857);
+    assert_eq!(manifest["phase1_expected_scalar_leaves"], 857);
 }
 
 #[test]
 fn migration_corpus_empty_new_project_whole_golden_load_save_reload() {
     let output = super::round_trip(&super::empty(), "empty new project");
     let expected = read(EMPTY);
-    assert_eq!(scalar_leaves(&expected), 118);
-    assert_eq!(read(MANIFEST)["empty_expected_scalar_leaves"], 118);
+    assert_eq!(scalar_leaves(&expected), 117);
+    assert_eq!(read(MANIFEST)["empty_expected_scalar_leaves"], 117);
     assert_whole(&output, &expected, "empty new project");
 }
 

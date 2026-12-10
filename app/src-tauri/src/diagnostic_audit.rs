@@ -5,12 +5,11 @@ use sha2::{Digest, Sha256};
 
 pub(crate) const PAGE_SIZE: usize = 16;
 const MAX: u64 = protocol::control_plane_command::MAX_SAFE_JAVASCRIPT_INTEGER;
-pub(crate) const SOURCES: [&str; 6] = [
+pub(crate) const SOURCES: [&str; 5] = [
     "agent_authority",
     "output_lease",
     "project_file",
     "project_replacement",
-    "safety",
     "output_control",
 ];
 
@@ -25,8 +24,6 @@ pub(crate) struct Before {
     pub project_file: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_replacement: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub safety: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_control: Option<u64>,
 }
@@ -53,13 +50,12 @@ impl Before {
         }
         Ok(())
     }
-    fn values(&self) -> [Option<u64>; 6] {
+    fn values(&self) -> [Option<u64>; 5] {
         [
             self.agent_authority,
             self.output_lease,
             self.project_file,
             self.project_replacement,
-            self.safety,
             self.output_control,
         ]
     }
@@ -440,7 +436,7 @@ mod tests {
         let count = Cell::new(0);
         let records: Vec<u64> = (1..=65_536).collect();
         let page = page(
-            "safety",
+            "output_control",
             records.iter(),
             None,
             |v| **v,

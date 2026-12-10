@@ -27,7 +27,7 @@ const nodeCanonicalIds = quoted(
   "'",
 );
 // Managed listing and exact-artifact deletion use immutable native adapters.
-assert.equal(rustCanonicalIds.length, 76);
+assert.equal(rustCanonicalIds.length, 74);
 for (const ids of [rustCanonicalIds, typescriptCanonicalIds, nodeCanonicalIds]) {
   assert.equal(new Set(ids).size, ids.length, 'Canonical operation projections must not contain duplicates');
 }
@@ -74,7 +74,6 @@ const bundle = (item = fixture, project = token) => ({ ...project, timeline_runt
   fixtures: item ? [structuredClone(item)] : [],
   blackout: true,
   authored_blackout: false,
-  safety_blackout_engaged: true,
   authored_video: { blackout: false },
   video: { blackout: true, outputs: Array.from({ length: 66 }, (_, index) => ({ ...output, id: index + 1, label: `Output ${index + 1}` })) },
   timeline: { id: 3, playing: true, position_ms: 1250, duration_ms: 5000 },
@@ -143,7 +142,7 @@ groups++;
   assert.deepEqual(runtime.timeline, { id: 3, playing: true, position_ms: 1250, duration_ms: 5000 });
   assert.equal(runtime.blackout, true);
   assert.equal(runtime.authored_blackout, false);
-  assert.equal(runtime.safety_blackout_engaged, true);
+  assert.equal('safety_blackout_engaged' in runtime, false, 'agents see only the ordinary blackout');
   assert.deepEqual(runtime.video.outputs[0], { id: 1, name: 'Output 1', enabled: true, composition_id: 9, dimensions: { width: 1920, height: 1080 } });
   assert.equal(runtime.video.outputs.length, 64);
   assert.equal(runtime.video.total, 66);

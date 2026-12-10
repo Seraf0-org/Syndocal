@@ -92,7 +92,8 @@ mod tests {
         // RequestPlaybackLayerSnapshot (DEC-PLAYBACK-LAYER-001) is the 285th.
         // T27's audio control overlay is the 286th.
         // AuthorVideoOutputPublished adds one exact authoring publication source.
-        const EXPECTED_ENGINE_COMMAND_COUNT: usize = 287;
+        // Removing the safety blackout engage/release publications leaves 285.
+        const EXPECTED_ENGINE_COMMAND_COUNT: usize = 285;
         let descriptors = control_plane_engine_command_descriptors();
         let variant_names = EngineCommand::CONTROL_PLANE_VARIANT_NAMES
             .iter()

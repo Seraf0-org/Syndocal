@@ -5,7 +5,6 @@ export interface DmxUniverseApplyContext {
   network: DmxOutputConfig[];
   usbStatus: UsbDmxUniversesStatus | null;
   usbStatusStale: boolean;
-  safetyBlackoutEngaged: boolean;
   legacyRouteActive: boolean;
   isCurrent(): boolean;
   ensureAuthority(): Promise<void>;
@@ -15,12 +14,6 @@ export interface DmxUniverseApplyContext {
   startUsb(universe: number): Promise<void>;
   clearUsb(universe: number): Promise<void>;
   refresh?(): Promise<void>;
-  /**
-   * Hold DMX dark for the duration of a USB-DMX change (cables start and stop
-   * only under the engine's zero-first latch). Returns the release, or null
-   * when nothing needed holding. The operator never performs this step.
-   */
-  holdOutputs?(): Promise<(() => Promise<void>) | null>;
 }
 export class DmxUniverseApplyError extends Error {
   readonly completedStages: readonly string[];
@@ -37,29 +30,12 @@ const sameBinding = (identity: SerialDmxMachineBindingIdentity | undefined, port
   && identity.product === port.product
   && (identity.windows_device_instance_id ?? null) === (port.windows_device_instance_id ?? null)
   && (identity.macos_device_instance_id ?? null) === (port.macos_device_instance_id ?? null);
-/** Executes individually fenced actions in order. Completed actions are retained on failure. */
+/**
+ * Executes individually fenced actions in order. Completed actions are
+ * retained on failure. Each USB-DMX cable writes its own zero frame when it
+ * starts or stops, so no global hold is needed around a cable change.
+ */
 export async function applyDmxUniverseTable(plan: DmxUniverseTablePlan, context: DmxUniverseApplyContext): Promise<void> {
-  let releaseHold: (() => Promise<void>) | null = null;
-  let failed = false;
-  try {
-    await applyDmxUniverseTableHeld(plan, context, (release) => { releaseHold = release; });
-  } catch (error) {
-    failed = true;
-    throw error;
-  } finally {
-    const release = releaseHold as (() => Promise<void>) | null;
-    if (release) {
-      try { await release(); }
-      catch (error) { if (!failed) throw error; }
-    }
-  }
-}
-
-async function applyDmxUniverseTableHeld(
-  plan: DmxUniverseTablePlan,
-  context: DmxUniverseApplyContext,
-  setRelease: (release: () => Promise<void>) => void,
-): Promise<void> {
   const completed: string[] = [];
   let stage = "preflight";
   const current = () => {
@@ -91,17 +67,7 @@ async function applyDmxUniverseTableHeld(
     const stop = status.cables.filter(cable => cable.universe !== null && cable.active && (!desired.usb.some(row => row.universe === cable.universe && row.enabled)
       || rebind.some(row => row.universe === cable.universe)));
     const start = desired.usb.filter(row => row.enabled && (!status.cables.some(cable => cable.universe === row.universe && cable.active) || rebind.some(value => value.universe === row.universe)));
-    let held = context.safetyBlackoutEngaged;
-    const touchesUsbCables = stop.length > 0 || start.length > 0 || rebind.length > 0 || removed.length > 0;
-    if (!held && touchesUsbCables && context.holdOutputs) {
-      stage = "hold DMX for USB change";
-      const release = await context.holdOutputs();
-      if (release) setRelease(release);
-      held = true;
-    }
-    validateUniverseTablePlan(desired, context.usbStatus, context.usbStatusStale, held);
-    if (stop.length && !held)
-      throw new Error("Engage safety blackout before disabling, removing or changing an active USB-DMX device.");
+    validateUniverseTablePlan(desired, context.usbStatus, context.usbStatusStale);
     // Preflight every planned USB mutation before the first authority or output action.
     const mutating = new Set([...rebind.map(row => row.universe), ...removed.map(row => row.universe), ...start.map(row => row.universe)]);
     for (const universe of mutating) {
@@ -110,8 +76,6 @@ async function applyDmxUniverseTableHeld(
       if (cable && !willStop) {
         if (!cable.workerShutdownCompleted || cable.liveFrameQueued || (cable.zeroFrameQueued && !cable.zeroFramePhysicalWriteCompleted && !cable.faulted))
           throw new Error(`Wait for USB-DMX universe ${universe} to finish stopping, then refresh status.`);
-        if (cable.faulted && !held)
-          throw new Error(`Engage safety blackout before recovering USB-DMX universe ${universe}.`);
       }
       const binding = status.bindings.find(row => row.universe === universe);
       if (start.some(row => row.universe === universe) && !rebind.some(row => row.universe === universe) && binding?.state !== "selected_and_present")

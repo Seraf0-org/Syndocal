@@ -41,7 +41,6 @@ export const createInitialEngineSnapshot = (): EngineSnapshot => ({
   submasters: [],
   blackout: false,
   authored_blackout: false,
-  safety_blackout_engaged: false,
   clock: {
     bpm: 120,
     beat_phase: 0,

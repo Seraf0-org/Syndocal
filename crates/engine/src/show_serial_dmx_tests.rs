@@ -4,7 +4,7 @@ use std::{
     net::UdpSocket,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Barrier, Mutex, RwLock,
+        mpsc, Arc, Mutex, RwLock,
     },
     thread,
     time::{Duration, Instant},
@@ -20,36 +20,6 @@ fn disabled_open_dmx_output() -> DmxOutputConfig {
         serial_port: String::new(),
         serial_baud_rate: 250_000,
     }
-}
-
-fn live_open_dmx_runtime_with_test_sender(
-    shared_telemetry: Arc<EngineSharedTelemetry>,
-    sender: EnttecOpenDmxSender,
-) -> EngineRuntime {
-    let mut runtime =
-        EngineRuntime::new_with_shared_telemetry(disabled_open_dmx_output(), shared_telemetry);
-    runtime.output.enabled = true;
-    runtime.dmx_sender = Some(DmxSender::EnttecOpenDmx(sender));
-    runtime.apply_command(EngineCommand::PatchFixture {
-        fixture_id: 1,
-        request: PatchFixtureRequest {
-            profile_path: "memory://open-dmx-s0-physical-proof.gdtf".to_string(),
-            mode_name: Some("Standard".to_string()),
-            label: "Open DMX S0 physical-proof fixture".to_string(),
-            universe: 0,
-            address: 1,
-            group_ids: Vec::new(),
-            position: Vec3::default(),
-            rotation: Default::default(),
-        },
-        profile: sample_profile(),
-    });
-    runtime.apply_command(EngineCommand::SetAttribute {
-        fixture_id: 1,
-        attribute: "Dimmer".to_string(),
-        value: u16::MAX,
-    });
-    runtime
 }
 
 fn wait_for_open_dmx_test_write_count(
@@ -77,24 +47,6 @@ fn wait_for_open_dmx_test_write_count(
         thread::sleep(Duration::from_millis(1));
     }
     panic!("Open DMX fake serial port did not complete {minimum} write_all operations");
-}
-
-fn assert_open_dmx_physical_operation_order(
-    operations: &[io::serial_dmx::OpenDmxTestSerialOperation],
-) {
-    assert!(!operations.is_empty());
-    assert_eq!(operations.len() % 4, 0);
-    for transaction in operations.chunks_exact(4) {
-        assert!(matches!(
-            transaction,
-            [
-                io::serial_dmx::OpenDmxTestSerialOperation::SetBreak,
-                io::serial_dmx::OpenDmxTestSerialOperation::ClearBreak,
-                io::serial_dmx::OpenDmxTestSerialOperation::WriteAll(_),
-                io::serial_dmx::OpenDmxTestSerialOperation::Flush,
-            ]
-        ));
-    }
 }
 
 #[test]
@@ -171,146 +123,6 @@ fn bounded_show_serial_dmx_sender_open_times_out_and_blocks_stacked_opens() {
     assert!(matches!(sender, DmxSender::TestExactArtNetRoute));
 }
 
-#[test]
-fn published_s0_linearizes_with_the_actual_open_dmx_serial_worker_transaction() {
-    // S0-first: the public priority API latches the shared zero-only
-    // direction before its queue item is consumed. A subsequently queued
-    // live frame must reach the real worker as BREAK/MAB/write_all/flush
-    // zero-only.
-    let s0_first_shared = Arc::new(EngineSharedTelemetry::new());
-    let (s0_first_port, s0_first_observation) = io::serial_dmx::OpenDmxTestSerialPort::new();
-    let s0_first_sender = EnttecOpenDmxSender::from_test_serial_port(
-        s0_first_port,
-        s0_first_shared.open_dmx_safety_write_gate.clone(),
-        || {},
-    )
-    .expect("the fake serial port must start the real Open DMX worker");
-    let mut s0_first_runtime =
-        live_open_dmx_runtime_with_test_sender(Arc::clone(&s0_first_shared), s0_first_sender);
-    let s0_first_snapshot = Arc::new(RwLock::new(s0_first_runtime.build_snapshot(0)));
-    let mut s0_first_handle = allocator_test_handle(Arc::clone(&s0_first_snapshot));
-    s0_first_handle.shared_telemetry = Arc::clone(&s0_first_shared);
-    let s0_first_public_handle = s0_first_handle.clone();
-    let s0_first = thread::spawn(move || {
-        s0_first_public_handle
-            .safety_blackout_engage_published(Instant::now() + Duration::from_secs(1))
-    });
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while s0_first_handle.safety_queue.is_empty() && Instant::now() < deadline {
-        thread::yield_now();
-    }
-    assert_eq!(s0_first_handle.safety_queue.len(), 1);
-    assert!(s0_first_shared
-        .open_dmx_safety_write_gate
-        .blackout_engaged()
-        .expect("public S0 must reserve the physical worker gate"));
-    s0_first_runtime.tick(1, &s0_first_snapshot);
-    let s0_first_operations = wait_for_open_dmx_test_write_count(&s0_first_observation, 1);
-    s0_first_runtime.consume_commands(&s0_first_handle.safety_queue);
-    s0_first_runtime.publish_pending_command_acks(0, &s0_first_snapshot);
-    assert_eq!(
-        s0_first.join().expect("public S0 caller must not deadlock"),
-        Ok(SafetyBlackoutEngageDisposition::Applied)
-    );
-    s0_first_runtime.dmx_sender = None;
-    assert_open_dmx_physical_operation_order(&s0_first_operations);
-    assert!(s0_first_operations.iter().all(|operation| {
-        match operation {
-            io::serial_dmx::OpenDmxTestSerialOperation::WriteAll(payload) => {
-                payload.len() == io::serial_dmx::ENTTEC_OPEN_DMX_PAYLOAD_LEN
-                    && payload[0] == io::serial_dmx::ENTTEC_OPEN_DMX_START_CODE
-                    && payload[1..].iter().all(|value| *value == 0)
-            }
-            _ => true,
-        }
-    }));
-
-    // Worker-first: block the fake serial port immediately before the
-    // actual write_all, while the worker owns the physical gate. Public
-    // S0 must still enqueue and latch immediately; the one already
-    // selected live transaction may finish, while every later selection
-    // is zero-only.
-    let worker_first_shared = Arc::new(EngineSharedTelemetry::new());
-    let physical_entered = Arc::new(Barrier::new(2));
-    let physical_release = Arc::new(Barrier::new(2));
-    let physical_once = Arc::new(AtomicBool::new(true));
-    let (worker_first_port, worker_first_observation) =
-        io::serial_dmx::OpenDmxTestSerialPort::new_with_before_write_all({
-            let physical_entered = Arc::clone(&physical_entered);
-            let physical_release = Arc::clone(&physical_release);
-            let physical_once = Arc::clone(&physical_once);
-            move || {
-                if physical_once.swap(false, Ordering::AcqRel) {
-                    physical_entered.wait();
-                    physical_release.wait();
-                }
-            }
-        });
-    let worker_first_sender = EnttecOpenDmxSender::from_test_serial_port(
-        worker_first_port,
-        worker_first_shared.open_dmx_safety_write_gate.clone(),
-        || {},
-    )
-    .expect("the fake serial port must start the real Open DMX worker");
-    let mut worker_first_runtime = live_open_dmx_runtime_with_test_sender(
-        Arc::clone(&worker_first_shared),
-        worker_first_sender,
-    );
-    let worker_first_snapshot = Arc::new(RwLock::new(worker_first_runtime.build_snapshot(0)));
-    let mut worker_first_handle = allocator_test_handle(Arc::clone(&worker_first_snapshot));
-    worker_first_handle.shared_telemetry = Arc::clone(&worker_first_shared);
-    worker_first_runtime.tick(0, &worker_first_snapshot);
-    physical_entered.wait();
-    let (public_s0_started_tx, public_s0_started_rx) = mpsc::sync_channel(1);
-    let worker_first_public_handle = worker_first_handle.clone();
-    let worker_first_s0 = thread::spawn(move || {
-        public_s0_started_tx
-            .send(())
-            .expect("test must observe the public S0 call");
-        worker_first_public_handle
-            .safety_blackout_engage_published(Instant::now() + Duration::from_secs(1))
-    });
-    public_s0_started_rx
-        .recv_timeout(Duration::from_secs(1))
-        .expect("public S0 thread must begin while write_all is held");
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while worker_first_handle.safety_queue.is_empty() && Instant::now() < deadline {
-        thread::yield_now();
-    }
-    assert_eq!(
-        worker_first_handle.safety_queue.len(),
-        1,
-        "the public S0 queue admission must not wait for the wedged USB physical gate"
-    );
-    assert!(worker_first_shared
-        .open_dmx_safety_write_gate
-        .blackout_engaged()
-        .expect("the atomic S0 latch must be visible while write_all is held"),);
-    physical_release.wait();
-    let worker_first_operations = wait_for_open_dmx_test_write_count(&worker_first_observation, 2);
-    worker_first_runtime.consume_commands(&worker_first_handle.safety_queue);
-    worker_first_runtime.publish_pending_command_acks(0, &worker_first_snapshot);
-    assert_eq!(
-        worker_first_s0
-            .join()
-            .expect("public S0 caller must not deadlock"),
-        Ok(SafetyBlackoutEngageDisposition::Applied)
-    );
-    worker_first_runtime.dmx_sender = None;
-    assert_open_dmx_physical_operation_order(&worker_first_operations);
-    let writes = worker_first_operations
-        .iter()
-        .filter_map(|operation| match operation {
-            io::serial_dmx::OpenDmxTestSerialOperation::WriteAll(payload) => Some(payload),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert!(writes[0][1..].iter().any(|value| *value != 0));
-    assert!(writes[1..]
-        .iter()
-        .all(|payload| payload[1..].iter().all(|value| *value == 0)));
-}
-
 fn show_serial_dmx_mirror_runtime_with_test_sender(
     shared_telemetry: Arc<EngineSharedTelemetry>,
     sender: EnttecOpenDmxSender,
@@ -380,16 +192,10 @@ fn show_serial_dmx_activation_rejects_a_staged_or_missing_unity_artnet_mirror_be
         staged_show_artnet_loopback_output(),
         Arc::clone(&shared),
     );
-    let (_, armed) = shared
-        .engage_safety_blackout()
-        .expect("S0 must arm before the negative activation proof");
-    runtime.safety_blackout_engaged = true;
     let expected_identity = exact_show_serial_dmx_test_identity();
     let error = runtime
         .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
             &expected_identity,
-            armed.epoch,
-            armed.generation,
             |_identity, _safety_gate| {
                 panic!(
                     "USB sender construction must be unreachable without the enabled Unity mirror"
@@ -444,7 +250,7 @@ fn first_open_dmx_write_blocks_until_released() -> (
 }
 
 #[test]
-fn show_serial_dmx_mirror_is_s0_first_live_after_release_and_zero_after_reengage() {
+fn show_serial_dmx_mirror_is_zero_first_live_next_and_zero_once_the_cable_latches() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let (port, observation) = io::serial_dmx::OpenDmxTestSerialPort::new();
     let mut sender = EnttecOpenDmxSender::from_test_serial_port(
@@ -453,45 +259,33 @@ fn show_serial_dmx_mirror_is_s0_first_live_after_release_and_zero_after_reengage
         || {},
     )
     .expect("the fake serial port must start the real Open DMX worker");
-    let (_, armed) = shared
-        .engage_safety_blackout()
-        .expect("S0 must arm the shared physical gate before activation");
     sender
         .send_dmx_frame(&[0u8; 512])
-        .expect("S0-first zero must queue before the runtime worker is retained");
+        .expect("the initial zero must queue before the runtime worker is retained");
+    let zero_first = open_dmx_write_payloads(&observation, 1);
+    assert!(zero_first[0][1..].iter().all(|value| *value == 0));
     let mut runtime = show_serial_dmx_mirror_runtime_with_test_sender(Arc::clone(&shared), sender);
-    runtime.safety_blackout_engaged = true;
     let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
-    runtime.tick(1, &snapshot);
-    let s0_first = open_dmx_write_payloads(&observation, 1);
-    assert!(s0_first[0][1..].iter().all(|value| *value == 0));
 
-    let (_, _, released) = shared
-        .release_safety_blackout(armed.epoch, armed.generation)
-        .expect("the exact S0 authority may release");
-    runtime.safety_blackout_engaged = released.engaged;
-    runtime.tick(2, &snapshot);
+    runtime.tick(1, &snapshot);
     let live = open_dmx_write_payloads(&observation, 2);
     assert!(
         live[1][1..].iter().any(|value| *value != 0),
-        "the same retained worker must receive the completed live U0 mirror after Release Blackout"
+        "the retained worker must receive the completed live U0 mirror"
     );
     let status = shared.show_serial_dmx_route_status();
     assert!(status.active);
     assert!(status.live_frame_queued);
     assert!(!status.faulted);
 
-    let (_, reengaged) = shared
-        .engage_safety_blackout()
-        .expect("re-engaged S0 must reserve the physical gate before the next mirror enqueue");
-    runtime.safety_blackout_engaged = reengaged.engaged;
-    runtime.tick(3, &snapshot);
-    let reengaged_writes = open_dmx_write_payloads(&observation, 3);
+    shared.open_dmx_safety_write_gate.latch_blackout();
+    runtime.tick(2, &snapshot);
+    let latched_writes = open_dmx_write_payloads(&observation, 3);
     assert!(
-        reengaged_writes.last().unwrap()[1..]
+        latched_writes.last().unwrap()[1..]
             .iter()
             .all(|value| *value == 0),
-        "every later worker transaction must be zero after S0 re-engages"
+        "every later worker transaction must be zero once the cable latch engages"
     );
     runtime.show_serial_dmx_route = None;
 }
@@ -520,10 +314,6 @@ fn show_serial_dmx_live_enqueue_matches_the_same_completed_u0_buffer_as_artnet()
         ArtNetSender::new("127.0.0.1", receiver.local_addr().unwrap().port())
             .expect("the exact-config test sender must be constructible"),
     ));
-    let (_, armed) = shared
-        .engage_safety_blackout()
-        .expect("S0 must arm before the two-route mirror test");
-    runtime.safety_blackout_engaged = true;
     let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
     runtime.tick(0, &snapshot);
     let mut ignored = [0u8; 600];
@@ -532,10 +322,6 @@ fn show_serial_dmx_live_enqueue_matches_the_same_completed_u0_buffer_as_artnet()
         .expect("the initial Art-Net S0 frame must arrive at the test receiver");
     let _ = open_dmx_write_payloads(&observation, 1);
 
-    let (_, _, released) = shared
-        .release_safety_blackout(armed.epoch, armed.generation)
-        .expect("the healthy two-route worker may explicitly release S0");
-    runtime.safety_blackout_engaged = released.engaged;
     runtime.tick(1, &snapshot);
 
     let mut packet = [0u8; 600];
@@ -569,7 +355,7 @@ fn show_serial_dmx_live_enqueue_matches_the_same_completed_u0_buffer_as_artnet()
 }
 
 #[test]
-fn show_serial_dmx_activation_retains_the_worker_only_after_its_s0_zero_receipt() {
+fn show_serial_dmx_activation_retains_the_worker_only_after_its_initial_zero_receipt() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let status_was_inactive_before_write = Arc::new(AtomicBool::new(false));
     let (port, observation) = io::serial_dmx::OpenDmxTestSerialPort::new_with_before_write_all({
@@ -585,17 +371,11 @@ fn show_serial_dmx_activation_retains_the_worker_only_after_its_s0_zero_receipt(
     let mut runtime =
         EngineRuntime::new_with_shared_telemetry(disabled_open_dmx_output(), Arc::clone(&shared));
     enable_exact_unity_artnet_mirror_for_serial_test(&mut runtime);
-    let (_, armed) = shared
-        .engage_safety_blackout()
-        .expect("S0 must arm before the Open DMX worker can be constructed");
-    runtime.safety_blackout_engaged = true;
     let expected_identity = exact_show_serial_dmx_test_identity();
 
     runtime
         .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
             &expected_identity,
-            armed.epoch,
-            armed.generation,
             |identity, safety_gate| {
                 assert_eq!(identity, &expected_identity);
                 EnttecOpenDmxSender::from_test_serial_port(port, safety_gate.clone(), || {})
@@ -621,82 +401,16 @@ fn show_serial_dmx_activation_retains_the_worker_only_after_its_s0_zero_receipt(
 }
 
 #[test]
-fn show_serial_dmx_zero_first_start_preserves_clear_or_engaged_safety_authority() {
-    for engaged in [false, true] {
-        let shared = Arc::new(EngineSharedTelemetry::new());
-        let (port, observation) = io::serial_dmx::OpenDmxTestSerialPort::new();
-        let mut runtime = EngineRuntime::new_with_shared_telemetry(
-            disabled_open_dmx_output(),
-            Arc::clone(&shared),
-        );
-        enable_exact_unity_artnet_mirror_for_serial_test(&mut runtime);
-        if engaged {
-            shared.engage_safety_blackout().unwrap();
-            runtime.safety_blackout_engaged = true;
-        }
-        let before = shared.safety_blackout_authority();
-        runtime
-            .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
-                &exact_show_serial_dmx_test_identity(),
-                before.epoch,
-                before.generation,
-                |_, safety_gate| {
-                    EnttecOpenDmxSender::from_test_serial_port(port, safety_gate.clone(), || {})
-                        .map(DmxSender::EnttecOpenDmx)
-                        .map_err(|error| error.to_string())
-                },
-            )
-            .unwrap();
-        assert_eq!(shared.safety_blackout_authority(), before);
-        assert_eq!(
-            shared
-                .open_dmx_safety_write_gate
-                .blackout_engaged()
-                .unwrap(),
-            engaged
-        );
-        assert_eq!(runtime.safety_blackout_engaged, engaged);
-        assert!(
-            shared
-                .show_serial_dmx_route_status()
-                .zero_frame_physical_write_completed
-        );
-        assert!(open_dmx_write_payloads(&observation, 1)[0][1..]
-            .iter()
-            .all(|value| *value == 0));
-        let mut sender = match runtime
-            .show_serial_dmx_route
-            .take()
-            .unwrap()
-            .sender
-            .unwrap()
-        {
-            DmxSender::EnttecOpenDmx(sender) => sender,
-            _ => panic!("expected the actual Open DMX worker"),
-        };
-        sender.send_dmx_frame(&[255; 512]).unwrap();
-        let writes = open_dmx_write_payloads(&observation, 2);
-        assert!(writes[1][1..]
-            .iter()
-            .all(|value| *value == if engaged { 0 } else { 255 }));
-    }
-}
-
-#[test]
-fn show_serial_dmx_failed_zero_first_start_latches_previously_clear_safety() {
+fn show_serial_dmx_failed_zero_first_start_latches_the_cable_to_zero() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let (port, observation) = io::serial_dmx::OpenDmxTestSerialPort::new();
     observation.fail_next_write().unwrap();
     let mut runtime =
         EngineRuntime::new_with_shared_telemetry(disabled_open_dmx_output(), Arc::clone(&shared));
     enable_exact_unity_artnet_mirror_for_serial_test(&mut runtime);
-    let before = shared.safety_blackout_authority();
-    assert!(!before.engaged);
     assert!(runtime
         .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
             &exact_show_serial_dmx_test_identity(),
-            before.epoch,
-            before.generation,
             |_, safety_gate| EnttecOpenDmxSender::from_test_serial_port(
                 port,
                 safety_gate.clone(),
@@ -706,9 +420,6 @@ fn show_serial_dmx_failed_zero_first_start_latches_previously_clear_safety() {
             .map_err(|error| error.to_string()),
         )
         .is_err());
-    let after = shared.safety_blackout_authority();
-    assert!(after.engaged);
-    assert_ne!(after.generation, before.generation);
     assert!(shared
         .open_dmx_safety_write_gate
         .blackout_engaged()
@@ -727,17 +438,11 @@ fn show_serial_dmx_activation_zero_write_fault_never_retains_a_live_worker() {
     let mut runtime =
         EngineRuntime::new_with_shared_telemetry(disabled_open_dmx_output(), Arc::clone(&shared));
     enable_exact_unity_artnet_mirror_for_serial_test(&mut runtime);
-    let (_, armed) = shared
-        .engage_safety_blackout()
-        .expect("S0 must arm before the worker creation attempt");
-    runtime.safety_blackout_engaged = true;
     let expected_identity = exact_show_serial_dmx_test_identity();
 
     let error = runtime
         .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
             &expected_identity,
-            armed.epoch,
-            armed.generation,
             |_identity, safety_gate| {
                 EnttecOpenDmxSender::from_test_serial_port(port, safety_gate.clone(), || {})
                     .map(DmxSender::EnttecOpenDmx)
@@ -745,10 +450,8 @@ fn show_serial_dmx_activation_zero_write_fault_never_retains_a_live_worker() {
             },
         )
         .expect_err("an initial physical zero write fault must fail closed");
-    assert!(error.contains("initial physical S0 zero write"));
+    assert!(error.contains("initial physical zero write"));
     assert!(runtime.show_serial_dmx_route.is_none());
-    assert!(runtime.safety_blackout_engaged);
-    assert!(shared.safety_blackout_authority().engaged);
     let status = shared.show_serial_dmx_route_status();
     assert!(!status.active);
     assert!(status.zero_frame_queued);
@@ -784,31 +487,23 @@ fn show_serial_dmx_activation_receipt_failure_is_bounded_and_sticky_visible() {
     let mut runtime =
         EngineRuntime::new_with_shared_telemetry(disabled_open_dmx_output(), Arc::clone(&shared));
     enable_exact_unity_artnet_mirror_for_serial_test(&mut runtime);
-    let (_, armed) = shared
-        .engage_safety_blackout()
-        .expect("S0 must arm before activation consumes the failed worker");
-    runtime.safety_blackout_engaged = true;
     let expected_identity = exact_show_serial_dmx_test_identity();
 
     let started = Instant::now();
     let error = runtime
         .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
             &expected_identity,
-            armed.epoch,
-            armed.generation,
             |_identity, _safety_gate| Ok(DmxSender::EnttecOpenDmx(failed_sender)),
         )
         .expect_err("an immediate receipt failure must not leave a default stopped status");
     assert!(started.elapsed() < Duration::from_secs(1));
-    assert!(error.contains("could not prepare its initial S0 blackout receipt"));
+    assert!(error.contains("could not prepare its initial zero receipt"));
     assert!(error.contains("bounded shutdown fault=none"));
     assert!(runtime.show_serial_dmx_route.is_none());
-    assert!(runtime.safety_blackout_engaged);
-    assert!(shared.safety_blackout_authority().engaged);
     assert!(shared
         .open_dmx_safety_write_gate
         .blackout_engaged()
-        .expect("the receipt failure must leave the atomic S0 latch engaged"));
+        .expect("the receipt failure must leave the cable latch engaged"));
     let status = shared.show_serial_dmx_route_status();
     assert!(!status.active);
     assert!(!status.zero_frame_queued);
@@ -818,7 +513,7 @@ fn show_serial_dmx_activation_receipt_failure_is_bounded_and_sticky_visible() {
 }
 
 #[test]
-fn show_serial_dmx_stop_waits_for_a_physical_s0_zero_before_worker_shutdown() {
+fn show_serial_dmx_stop_waits_for_a_physical_zero_before_worker_shutdown() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let (port, observation) = io::serial_dmx::OpenDmxTestSerialPort::new();
     let sender = EnttecOpenDmxSender::from_test_serial_port(
@@ -827,14 +522,10 @@ fn show_serial_dmx_stop_waits_for_a_physical_s0_zero_before_worker_shutdown() {
         || {},
     )
     .expect("the fake serial port must start the real Open DMX worker");
-    let (_, armed) = shared
-        .engage_safety_blackout()
-        .expect("S0 must be held before bounded USB-DMX shutdown");
     let mut runtime = show_serial_dmx_mirror_runtime_with_test_sender(Arc::clone(&shared), sender);
-    runtime.safety_blackout_engaged = true;
 
     runtime
-        .apply_show_serial_dmx_safety_blackout_route_stop(armed.epoch, armed.generation)
+        .apply_show_serial_dmx_safety_blackout_route_stop()
         .expect("the worker must stop only after its physical zero receipt completes");
 
     let writes = open_dmx_write_payloads(&observation, 1);
@@ -847,11 +538,10 @@ fn show_serial_dmx_stop_waits_for_a_physical_s0_zero_before_worker_shutdown() {
     assert!(status.zero_frame_queued);
     assert!(status.zero_frame_physical_write_completed);
     assert!(!status.faulted);
-    assert!(shared.safety_blackout_authority().engaged);
 }
 
 #[test]
-fn show_serial_dmx_worker_write_fault_engages_s0_and_is_visible() {
+fn show_serial_dmx_worker_write_fault_latches_zero_and_is_visible() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let (port, observation) = io::serial_dmx::OpenDmxTestSerialPort::new();
     let mut sender = EnttecOpenDmxSender::from_test_serial_port(
@@ -860,17 +550,11 @@ fn show_serial_dmx_worker_write_fault_engages_s0_and_is_visible() {
         || {},
     )
     .expect("the fake serial port must start the real Open DMX worker");
-    let (_, armed) = shared.engage_safety_blackout().unwrap();
     sender.send_dmx_frame(&[0u8; 512]).unwrap();
     let mut runtime = show_serial_dmx_mirror_runtime_with_test_sender(Arc::clone(&shared), sender);
-    runtime.safety_blackout_engaged = true;
     let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
     runtime.tick(1, &snapshot);
     let _ = open_dmx_write_payloads(&observation, 1);
-    let (_, _, released) = shared
-        .release_safety_blackout(armed.epoch, armed.generation)
-        .unwrap();
-    runtime.safety_blackout_engaged = released.engaged;
     observation
         .fail_next_write()
         .expect("the fake serial port must accept an injected failure");
@@ -893,14 +577,12 @@ fn show_serial_dmx_worker_write_fault_engages_s0_and_is_visible() {
     assert!(status
         .artnet_mirror_detail
         .contains("route and sender are present"));
-    assert!(shared.safety_blackout_authority().engaged);
-    assert!(runtime.safety_blackout_engaged);
     assert!(runtime.show_serial_dmx_route.is_none());
 }
 
 fn wedged_live_show_serial_dmx_runtime(
     shared: Arc<EngineSharedTelemetry>,
-) -> (EngineRuntime, SafetyBlackoutAuthority, mpsc::SyncSender<()>) {
+) -> (EngineRuntime, mpsc::SyncSender<()>) {
     let (port, physical_entered, physical_release) = first_open_dmx_write_blocks_until_released();
     let sender = EnttecOpenDmxSender::from_test_serial_port(
         port,
@@ -914,22 +596,17 @@ fn wedged_live_show_serial_dmx_runtime(
     physical_entered
         .recv_timeout(Duration::from_secs(1))
         .expect("the test must wedge the worker inside its physical write gate");
-    let (_, armed) = shared
-        .engage_safety_blackout()
-        .expect("S0 must latch while the previous live write owns the physical gate");
-    runtime.safety_blackout_engaged = true;
-    (runtime, armed, physical_release)
+    (runtime, physical_release)
 }
 
 #[test]
-fn show_serial_dmx_stop_wedged_gate_stays_s0_faulted_and_refuses_a_replacement_worker() {
+fn show_serial_dmx_stop_wedged_gate_stays_faulted_and_refuses_a_replacement_worker() {
     let shared = Arc::new(EngineSharedTelemetry::new());
-    let (mut runtime, armed, physical_release) =
-        wedged_live_show_serial_dmx_runtime(Arc::clone(&shared));
+    let (mut runtime, physical_release) = wedged_live_show_serial_dmx_runtime(Arc::clone(&shared));
 
     let started = Instant::now();
     let error = runtime
-        .apply_show_serial_dmx_safety_blackout_route_stop(armed.epoch, armed.generation)
+        .apply_show_serial_dmx_safety_blackout_route_stop()
         .expect_err("a wedged physical gate must not make USB-DMX stop unbounded");
     assert!(started.elapsed() < Duration::from_secs(2));
     physical_release
@@ -946,15 +623,10 @@ fn show_serial_dmx_stop_wedged_gate_stays_s0_faulted_and_refuses_a_replacement_w
         .detail
         .contains("USB electrical safety is unverified"));
     assert!(runtime.show_serial_dmx_route.is_none());
-    assert!(shared.safety_blackout_authority().engaged);
     assert!(shared
         .open_dmx_safety_write_gate
         .blackout_engaged()
-        .expect("the gate latch must remain S0 after an unconfirmed stop"));
-    assert!(shared
-        .release_safety_blackout(armed.epoch, armed.generation)
-        .expect_err("a physical USB fault must keep S0 latched until re-arm")
-        .contains("fault remains latched"));
+        .expect("the cable latch must stay zero-only after an unconfirmed stop"));
 
     // Releasing the fake driver's blocked call does not manufacture a joined
     // worker receipt for the engine. The old JoinHandle was deliberately
@@ -965,8 +637,6 @@ fn show_serial_dmx_stop_wedged_gate_stays_s0_faulted_and_refuses_a_replacement_w
     let error = runtime
         .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
             &exact_show_serial_dmx_test_identity(),
-            armed.epoch,
-            armed.generation,
             {
                 let replacement_factory_called = Arc::clone(&replacement_factory_called);
                 move |_identity, _safety_gate| {
@@ -984,7 +654,7 @@ fn show_serial_dmx_stop_wedged_gate_stays_s0_faulted_and_refuses_a_replacement_w
 }
 
 #[test]
-fn show_serial_dmx_joined_fault_recovery_requires_s0_then_clears_only_after_a_fresh_zero() {
+fn show_serial_dmx_joined_fault_recovery_clears_only_after_a_fresh_zero() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime =
         EngineRuntime::new_with_shared_telemetry(disabled_open_dmx_output(), Arc::clone(&shared));
@@ -1003,87 +673,85 @@ fn show_serial_dmx_joined_fault_recovery_requires_s0_then_clears_only_after_a_fr
         artnet_mirror_detail: "test exact Art-Net mirror".to_string(),
         detail: "test joined fault without an old-A zero receipt".to_string(),
     });
-    let factory_called_without_s0 = Arc::new(AtomicBool::new(false));
     let expected_identity = exact_show_serial_dmx_test_identity();
-    let error = runtime
-        .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
-            &expected_identity,
-            1,
-            1,
-            {
-                let factory_called_without_s0 = Arc::clone(&factory_called_without_s0);
-                move |_identity, _safety_gate| {
-                    factory_called_without_s0.store(true, Ordering::Release);
-                    panic!("faulted recovery must prove both S0 latches before opening B")
-                }
-            },
-        )
-        .expect_err("joined fault recovery without S0 must fail closed");
-    assert!(error.contains("logical and physical S0 latches"));
-    assert!(!factory_called_without_s0.load(Ordering::Acquire));
 
-    let (_, armed) = shared
-        .engage_safety_blackout()
-        .expect("the explicit recovery path must engage logical and physical S0");
-    runtime.safety_blackout_engaged = true;
     let (failing_port, failing_observation) = io::serial_dmx::OpenDmxTestSerialPort::new();
     failing_observation
         .fail_next_write()
-        .expect("the joined-recovery test must inject B's initial S0 failure");
+        .expect("the joined-recovery test must inject B's initial zero failure");
     let error = runtime
         .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
             &expected_identity,
-            armed.epoch,
-            armed.generation,
             |_identity, safety_gate| {
                 EnttecOpenDmxSender::from_test_serial_port(failing_port, safety_gate.clone(), || {})
                     .map(DmxSender::EnttecOpenDmx)
                     .map_err(|error| error.to_string())
             },
         )
-        .expect_err("a fresh B initial S0 failure must not clear the prior fault");
-    assert!(error.contains("initial physical S0 zero write"));
+        .expect_err("a fresh B initial zero failure must not clear the prior fault");
+    assert!(error.contains("initial physical zero write"));
     let failed_b_status = shared.show_serial_dmx_route_status();
     assert!(failed_b_status.faulted);
     assert!(!failed_b_status.active);
-    assert!(
-        shared.safety_blackout_authority().engaged,
-        "a failed B initial zero must preserve the logical S0 latch"
-    );
     assert!(shared
         .open_dmx_safety_write_gate
         .blackout_engaged()
-        .expect("a failed B initial zero must preserve the physical S0 latch"));
+        .expect("a failed B initial zero must keep the cable latch"));
 
     let (port, observation) = io::serial_dmx::OpenDmxTestSerialPort::new();
-    let fault_authority = shared.safety_blackout_authority();
-    assert_ne!(
-        fault_authority.generation, armed.generation,
-        "a new initial-zero fault must fence a previously authorized release"
-    );
     runtime
         .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
             &expected_identity,
-            fault_authority.epoch,
-            fault_authority.generation,
             |_identity, safety_gate| {
                 EnttecOpenDmxSender::from_test_serial_port(port, safety_gate.clone(), || {})
                     .map(DmxSender::EnttecOpenDmx)
                     .map_err(|error| error.to_string())
             },
         )
-        .expect("only the fresh B initial physical S0 zero may clear the joined fault");
+        .expect("only the fresh B initial physical zero may clear the joined fault");
     let writes = open_dmx_write_payloads(&observation, 1);
     assert!(writes[0][1..].iter().all(|value| *value == 0));
     let status = shared.show_serial_dmx_route_status();
     assert!(status.active);
     assert!(status.zero_frame_physical_write_completed);
     assert!(!status.faulted);
+    assert!(!shared
+        .open_dmx_safety_write_gate
+        .blackout_engaged()
+        .expect("the recovered cable latch must be queryable"));
+
+    // The recovered cable must carry the live look again, not stay dark.
+    runtime.apply_command(EngineCommand::PatchFixture {
+        fixture_id: 1,
+        request: PatchFixtureRequest {
+            profile_path: "memory://show-serial-dmx-recovery.gdtf".to_string(),
+            mode_name: Some("Standard".to_string()),
+            label: "Show serial DMX recovery fixture".to_string(),
+            universe: SHOW_SERIAL_DMX_UNIVERSE,
+            address: 1,
+            group_ids: Vec::new(),
+            position: Vec3::default(),
+            rotation: Default::default(),
+        },
+        profile: sample_profile(),
+    });
+    runtime.apply_command(EngineCommand::SetAttribute {
+        fixture_id: 1,
+        attribute: "Dimmer".to_string(),
+        value: u16::MAX,
+    });
+    let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
+    runtime.tick(1, &snapshot);
+    let live = open_dmx_write_payloads(&observation, 2);
+    assert!(
+        live[1][1..].iter().any(|value| *value != 0),
+        "a re-armed cable must send the live frame after its fresh zero"
+    );
     runtime.show_serial_dmx_route = None;
 }
 
 #[test]
-fn show_serial_dmx_fault_latches_s0_before_a_contended_status_publish() {
+fn show_serial_dmx_fault_latches_the_cable_before_a_contended_status_publish() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let runtime =
         EngineRuntime::new_with_shared_telemetry(disabled_open_dmx_output(), Arc::clone(&shared));
@@ -1105,11 +773,11 @@ fn show_serial_dmx_fault_latches_s0_before_a_contended_status_publish() {
     while !shared
         .open_dmx_safety_write_gate
         .blackout_engaged()
-        .expect("the atomic S0 latch must be queryable")
+        .expect("the cable latch must be queryable")
     {
         assert!(
             Instant::now() < deadline,
-            "fault entry must latch S0 without waiting for the status mutex"
+            "fault entry must latch the cable without waiting for the status mutex"
         );
         thread::yield_now();
     }
@@ -1230,57 +898,9 @@ fn show_serial_dmx_status_revision_exhaustion_emits_one_terminal_fault_and_never
 }
 
 #[test]
-fn show_serial_dmx_fault_wedged_gate_fences_stale_release_and_detaches_bounded() {
-    let shared = Arc::new(EngineSharedTelemetry::new());
-    let (mut runtime, stale_authority, physical_release) =
-        wedged_live_show_serial_dmx_runtime(Arc::clone(&shared));
-
-    let started = Instant::now();
-    runtime.fault_show_serial_dmx_route("deterministic wedged-driver fault");
-    assert!(started.elapsed() < Duration::from_secs(2));
-    physical_release
-        .send(())
-        .expect("the test must release the detached serial worker");
-
-    let status = shared.show_serial_dmx_route_status();
-    assert!(status.faulted);
-    assert!(!status.active);
-    assert!(
-        !status.worker_shutdown_completed,
-        "a detached wedged worker must remain ineligible for same-process binding recovery"
-    );
-    assert!(!status.zero_frame_physical_write_completed);
-    assert!(status.detail.contains("physical gate is unconfirmed"));
-    assert!(status.detail.contains("fixture may retain its last look"));
-    assert!(status
-        .detail
-        .contains("USB electrical safety is unverified"));
-    assert!(runtime.show_serial_dmx_route.is_none());
-    let fault_authority = shared.safety_blackout_authority();
-    assert!(fault_authority.engaged);
-    assert_ne!(
-        fault_authority, stale_authority,
-        "fault must mint a new S0 authority that fences a pre-fault release"
-    );
-    assert!(shared
-        .release_safety_blackout(stale_authority.epoch, stale_authority.generation)
-        .expect_err("a pre-fault Release Blackout authority must be rejected")
-        .contains("fault remains latched"));
-    assert!(shared
-        .release_safety_blackout(fault_authority.epoch, fault_authority.generation)
-        .expect_err("the current authority must also refuse Release while USB fault is sticky")
-        .contains("fault remains latched"));
-    assert!(shared
-        .open_dmx_safety_write_gate
-        .blackout_engaged()
-        .expect("fault must preserve the atomic S0 selection latch"));
-}
-
-#[test]
 fn show_serial_dmx_ownership_drop_uses_the_bounded_fault_path_not_sender_drop() {
     let shared = Arc::new(EngineSharedTelemetry::new());
-    let (mut runtime, _armed, physical_release) =
-        wedged_live_show_serial_dmx_runtime(Arc::clone(&shared));
+    let (mut runtime, physical_release) = wedged_live_show_serial_dmx_runtime(Arc::clone(&shared));
 
     let started = Instant::now();
     runtime.drop_all_dmx_senders();
@@ -1296,7 +916,6 @@ fn show_serial_dmx_ownership_drop_uses_the_bounded_fault_path_not_sender_drop() 
     assert!(status.detail.contains("physical zero completion=false"));
     assert!(runtime.show_serial_dmx_route.is_none());
     assert!(runtime.dmx_sender.is_none());
-    assert!(shared.safety_blackout_authority().engaged);
 }
 
 #[test]
@@ -1327,7 +946,6 @@ fn show_serial_dmx_artnet_send_failure_faults_before_any_usb_live_enqueue_and_ca
         .all(|payload| payload[1..].iter().all(|value| *value == 0)));
     assert!(runtime.dmx_sender.is_none());
     assert!(runtime.show_serial_dmx_route.is_none());
-    assert!(runtime.safety_blackout_engaged);
     let status = shared.show_serial_dmx_route_status();
     assert!(status.faulted);
     assert!(!status.active);
@@ -1356,7 +974,6 @@ fn show_serial_dmx_artnet_send_failure_faults_before_any_usb_live_enqueue_and_ca
     runtime.tick(2, &snapshot);
     assert!(runtime.show_serial_dmx_route.is_none());
     assert!(shared.show_serial_dmx_route_status().faulted);
-    assert!(shared.safety_blackout_authority().engaged);
 }
 
 #[test]
@@ -1396,11 +1013,10 @@ fn show_serial_dmx_missing_or_mutated_artnet_mirror_is_not_a_live_usb_preconditi
         .all(|payload| payload[1..].iter().all(|value| *value == 0)));
     assert!(runtime.show_serial_dmx_route.is_none());
     assert!(shared.show_serial_dmx_route_status().faulted);
-    assert!(shared.safety_blackout_authority().engaged);
 }
 
 #[test]
-fn show_serial_dmx_wedged_worker_never_blocks_artnet_or_engine_s0_tick() {
+fn show_serial_dmx_wedged_worker_never_blocks_artnet_or_the_engine_tick() {
     let receiver =
         UdpSocket::bind("127.0.0.1:0").expect("the test-only Art-Net receiver must bind");
     receiver
@@ -1434,11 +1050,7 @@ fn show_serial_dmx_wedged_worker_never_blocks_artnet_or_engine_s0_tick() {
         .expect("the initial Art-Net live frame must arrive before the wedge");
     physical_entered
         .recv_timeout(Duration::from_secs(1))
-        .expect("the worker must own its physical write gate before S0");
-    let (_, armed) = shared
-        .engage_safety_blackout()
-        .expect("S0 must latch without waiting for the wedged USB gate");
-    runtime.safety_blackout_engaged = true;
+        .expect("the worker must own its physical write gate");
 
     let started = Instant::now();
     runtime.tick(2, &snapshot);
@@ -1448,14 +1060,10 @@ fn show_serial_dmx_wedged_worker_never_blocks_artnet_or_engine_s0_tick() {
     );
     let (received, _) = receiver
         .recv_from(&mut packet)
-        .expect("Art-Net must continue to receive the S0 frame while USB is wedged");
+        .expect("Art-Net must continue to receive frames while USB is wedged");
     let artnet = parse_art_dmx_packet(&packet[..received])
         .expect("the concurrent Art-Net frame must remain valid");
-    assert!(
-        artnet.data.iter().all(|value| *value == 0),
-        "S0 must preempt Art-Net to zero even while USB cannot complete a physical write"
-    );
-    assert!(shared.safety_blackout_authority().engaged);
+    assert_eq!(artnet.data.len(), 512);
     physical_release
         .send(())
         .expect("the test must release the wedged serial writer");
@@ -1463,12 +1071,10 @@ fn show_serial_dmx_wedged_worker_never_blocks_artnet_or_engine_s0_tick() {
     let cleanup_status = shared.show_serial_dmx_route_status();
     assert!(cleanup_status.faulted);
     assert!(!cleanup_status.active);
-    assert!(shared.safety_blackout_authority().engaged);
     assert!(shared
         .open_dmx_safety_write_gate
         .blackout_engaged()
-        .expect("cleanup fault must retain the atomic S0 latch"));
-    assert!(armed.engaged);
+        .expect("cleanup fault must retain the cable latch"));
 }
 
 #[test]

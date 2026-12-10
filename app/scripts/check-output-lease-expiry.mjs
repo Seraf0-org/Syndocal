@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {typescriptFixtureModuleUrl} from './typescript-fixture-module.mjs';
 const {queryExpiredVideoOutputLease,releaseExpiredVideoOutputLease}=await import(await typescriptFixtureModuleUrl(new URL('../src/outputLeaseExpiryRecovery.ts',import.meta.url)));
-const fence={process_incarnation:1,session_incarnation:2,project_epoch:3,project_revision:4,project_checkpoint_hash:'a'.repeat(64),project_publication_generation:5,output_epoch:6,output_generation:7,safety_blackout_epoch:8,safety_blackout_generation:9};
+const fence={process_incarnation:1,session_incarnation:2,project_epoch:3,project_revision:4,project_checkpoint_hash:'a'.repeat(64),project_publication_generation:5,output_epoch:6,output_generation:7};
 const authority={lease_id:'lease-0000000000000001',generation:4};
 const standby={role:'Standby',effective_role:'Standby',desired_role:'Standby',persisted_role:'Standby',state:'Ready',epoch:5,generation:6,lighting_allowed:false,video_allowed:false,error:null};
 const query=()=>({operationId:'syndocal.query.output.video.authoring.lease.v1',fence:{...fence},status:'expired',authority:{...authority},resources:['video'],projectMatches:true,managed:false});

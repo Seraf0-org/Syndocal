@@ -217,9 +217,6 @@ pub enum AdapterPolicy {
     /// during Full Lock, but otherwise has the same exact receipt, rate and
     /// owner-bound adapter requirements as an authoritative runtime mutation.
     LocalWindowRuntimeSafetyMutation,
-    /// The named S0 emergency blackout engagement. Its request has no target
-    /// value, requires immutable audit, and is never a release capability.
-    LocalWindowEmergencySafetyMutation,
     /// A local-only R4 output mutation. The adapter is bound to the current
     /// Tauri window and requires an exact terminal receipt. Dangerous operator
     /// actions may add a native confirmation dialog; no external adapter is
@@ -272,9 +269,6 @@ pub enum PayloadPolicy {
 #[serde(rename_all = "snake_case")]
 pub enum ConsentPolicy {
     FailClosed,
-    /// S0 does not consume an R4/R5 confirmation token; authority is the
-    /// narrow named capability plus strict rate and immutable audit.
-    NotRequiredForSafetyOnly,
     /// The normal output-enable action is one explicit local-renderer request.
     LocalExplicitAction,
     /// Dangerous output actions require an explicit native confirmation dialog.
@@ -630,39 +624,6 @@ impl CanonicalOperationDescriptor {
                     }
                 }
             }
-            AdapterPolicy::LocalWindowEmergencySafetyMutation => {
-                if self.class != OperationClass::Mutation
-                    || self.risk != OperationRisk::S0
-                    || self.idempotency != OperationIdempotency::Mutating
-                    || self.audit != OperationAuditRequirement::Immutable
-                    || self.capabilities
-                        != vec![
-                            OperationCapability::LocalWindowBound,
-                            OperationCapability::SafetyBlackoutEngage,
-                            OperationCapability::AllowedDuringFullLock,
-                        ]
-                    || self.receipt_policy != ReceiptPolicy::ExactTerminalReceipt
-                    || self.rate_policy != RatePolicy::TokenBucket4PerSecondBurst8
-                    || self.payload_policy != PayloadPolicy::FailClosed
-                    || self.consent_policy != ConsentPolicy::NotRequiredForSafetyOnly
-                {
-                    return Err(
-                        CanonicalRegistryValidationError::UnsafeCanonicalLocalOperation(
-                            self.operation_id.clone(),
-                        ),
-                    );
-                }
-                for adapter in &self.derived_adapters {
-                    adapter.validate_shape()?;
-                    if adapter.adapter != AdapterKind::LocalTauriWindow {
-                        return Err(
-                            CanonicalRegistryValidationError::UnsupportedAdapterForPolicy(
-                                self.operation_id.clone(),
-                            ),
-                        );
-                    }
-                }
-            }
             AdapterPolicy::LocalWindowOutputControl
             | AdapterPolicy::LocalWindowDangerousOutputControl => {
                 if self.class != OperationClass::Mutation
@@ -743,7 +704,6 @@ impl CanonicalOperationDescriptor {
                 | AdapterPolicy::LocalWindowAuthoritativeMutation
                 | AdapterPolicy::LocalWindowAuthoritativeRuntimeMutation
                 | AdapterPolicy::LocalWindowRuntimeSafetyMutation
-                | AdapterPolicy::LocalWindowEmergencySafetyMutation
                 | AdapterPolicy::LocalWindowOutputControl
                 | AdapterPolicy::LocalWindowDangerousOutputControl
                 | AdapterPolicy::LocalWindowProjectReplacement
@@ -1184,7 +1144,6 @@ impl CanonicalControlPlaneRegistry {
                     | AdapterPolicy::LocalWindowAuthoritativeMutation
                     | AdapterPolicy::LocalWindowAuthoritativeRuntimeMutation
                     | AdapterPolicy::LocalWindowRuntimeSafetyMutation
-                    | AdapterPolicy::LocalWindowEmergencySafetyMutation
                     | AdapterPolicy::LocalWindowOutputControl
                     | AdapterPolicy::LocalWindowDangerousOutputControl
                     | AdapterPolicy::LocalWindowProjectReplacement
@@ -1310,7 +1269,6 @@ impl CanonicalControlPlaneRegistry {
                                 | AdapterPolicy::LocalWindowAuthoritativeMutation
                                 | AdapterPolicy::LocalWindowAuthoritativeRuntimeMutation
                                 | AdapterPolicy::LocalWindowRuntimeSafetyMutation
-                                | AdapterPolicy::LocalWindowEmergencySafetyMutation
                                 | AdapterPolicy::LocalWindowOutputControl
                                 | AdapterPolicy::LocalWindowDangerousOutputControl
                                 | AdapterPolicy::LocalWindowProjectReplacement
@@ -2499,77 +2457,8 @@ mod tests {
     }
 
     #[test]
-    fn emergency_s0_requires_named_capability_immutable_audit_and_no_consent() {
-        let operation_id = "syndocal.safety.blackout.engage.v1";
-        let mut safety = authoritative_mutation_operation();
-        safety.operation_id = operation_id.to_string();
-        safety.request_schema = SchemaIdentity {
-            name: format!("{operation_id}.request"),
-            version: 1,
-        };
-        safety.response_schema = SchemaIdentity {
-            name: format!("{operation_id}.response"),
-            version: 1,
-        };
-        safety.risk = OperationRisk::S0;
-        safety.capabilities = vec![
-            OperationCapability::LocalWindowBound,
-            OperationCapability::SafetyBlackoutEngage,
-            OperationCapability::AllowedDuringFullLock,
-        ];
-        safety.audit = OperationAuditRequirement::Immutable;
-        safety.adapter_policy = AdapterPolicy::LocalWindowEmergencySafetyMutation;
-        safety.rate_policy = RatePolicy::TokenBucket4PerSecondBurst8;
-        safety.consent_policy = ConsentPolicy::NotRequiredForSafetyOnly;
-        let source_key = SourceKey::new(
-            CanonicalSourceFamily::TauriCommand,
-            "safety_blackout_engage_v1",
-        );
-        safety.derived_adapters.push(DerivedAdapterBinding {
-            adapter: AdapterKind::LocalTauriWindow,
-            binding_id: source_key.binding_id(),
-            source_key,
-        });
-        safety.validate().unwrap();
-
-        for forged in [
-            {
-                let mut value = safety.clone();
-                value.risk = OperationRisk::R4;
-                value
-            },
-            {
-                let mut value = safety.clone();
-                value.capabilities[1] = OperationCapability::AuthoritativeRuntimeMutation;
-                value
-            },
-            {
-                let mut value = safety.clone();
-                value.audit = OperationAuditRequirement::NotApplicable;
-                value
-            },
-            {
-                let mut value = safety.clone();
-                value.consent_policy = ConsentPolicy::FailClosed;
-                value
-            },
-        ] {
-            assert!(matches!(
-                forged.validate(),
-                Err(CanonicalRegistryValidationError::UnsafeCanonicalLocalOperation(_))
-            ));
-        }
-        let mut external = safety;
-        external.derived_adapters[0].adapter = AdapterKind::ExternalMcp;
-        assert!(matches!(
-            external.validate(),
-            Err(CanonicalRegistryValidationError::UnsupportedAdapterForPolicy(_))
-        ));
-    }
-
-    #[test]
     fn local_r4_output_control_policy_is_exact_and_local() {
-        let operation_id = "syndocal.output.blackout.release.v1";
+        let operation_id = "syndocal.output.blackout.set.v1";
         let mut output = authoritative_mutation_operation();
         output.operation_id = operation_id.to_string();
         output.request_schema = SchemaIdentity {
@@ -2592,7 +2481,7 @@ mod tests {
         output.consent_policy = ConsentPolicy::LocalExplicitAction;
         let source_key = SourceKey::new(
             CanonicalSourceFamily::TauriCommand,
-            "release_blackout_output_control_v2",
+            "set_blackout_output_control_v2",
         );
         output.derived_adapters.push(DerivedAdapterBinding {
             adapter: AdapterKind::LocalTauriWindow,
@@ -2603,7 +2492,7 @@ mod tests {
 
         let secondary_source_key = SourceKey::new(
             CanonicalSourceFamily::TauriCommand,
-            "release_blackout_output_control_secondary_v1",
+            "set_blackout_output_control_secondary_v1",
         );
         let mut multiple_adapters = output.clone();
         multiple_adapters
@@ -2620,7 +2509,7 @@ mod tests {
 
         let mut direct = source(
             CanonicalSourceFamily::TauriCommand,
-            "release_blackout_output_control_v2",
+            "set_blackout_output_control_v2",
             SourceDisposition::Operation {
                 canonical_operation_id: operation_id.to_string(),
                 projection: TypedSchemaProjection::Exact,

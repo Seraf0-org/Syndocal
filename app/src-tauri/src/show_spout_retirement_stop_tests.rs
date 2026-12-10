@@ -35,12 +35,9 @@ mod retirement_stop_tests {
             let control = Arc::new(control_for_tests(|| Ok(())));
             let engine = &control.engine;
             seed_show_spout_v2_compositions(engine);
-            let safety = engine.safety_blackout_authority();
             engine.enable_show_spout_outputs_published(
                 control.expected.background.clone(),
                 control.expected.foreground.clone(),
-                safety.epoch,
-                safety.generation,
                 Instant::now() + Duration::from_secs(1),
             ).unwrap();
             control.arm_automatic_engine_retirement().unwrap();

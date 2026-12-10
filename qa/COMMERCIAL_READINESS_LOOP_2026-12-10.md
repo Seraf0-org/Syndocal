@@ -163,11 +163,19 @@ on breaks that predate the loop:
   (`holdOutputsForUsbChange`, `applyDmxUniverseTable` `holdOutputs`); covered
   by check-dmx-universe-apply. Not exercised on hardware (no USB-DMX device on
   this PC).
-- Stage 2 was handed to Sol (task107) but Codex hit its usage limit until
-  2026-12-11 03:31; the Argon run was blocked by the agent permission check.
-- Stage 2 (tranche, not inline): remove the engine S0 authority, the
-  `safety_blackout_engage_v1` command, the agent capability, the USB-DMX
-  "engage S0 before stop" workflow and its pinned checks/copy.
+- Stage 2 (done, owner: 「そもそも完全に機能として消し飛ばしていい」): the S0
+  feature is gone. Removed the `safety_blackout_engage_v1` and
+  `release_blackout_output_control_v2` commands, the engine S0 authority and
+  publications, the keepalive `RequestSafetyBlackout` fail-stop step, the
+  `safety_blackout_engaged` snapshot field, the agent capability/risk, the
+  frontend controller and USB-DMX hold, the Control > Timeline Blackout card
+  (it sat below the fold), the native safety-pressure QA lane, the orphaned
+  copy and the pinned counts. USB-DMX fault recovery now relies on the
+  per-cable zero latch cleared by a fresh initial zero; ownership-loss
+  fail-stop relies on the failure fence and retirement. Old journals holding
+  release terminals load (the retired entries are dropped). Fence wire still
+  accepts the legacy `safety_blackout_epoch/generation` keys. USB-DMX
+  start/stop/fault still needs a hardware check (no device on this PC).
 - The status line 「出力の管理が異常停止したままです。」 appears only after a
   renderer reload (the probe's locale switch); a normal launch shows
   「プロジェクトを読み込みました」. Not seen in operator use.

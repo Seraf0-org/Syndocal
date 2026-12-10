@@ -68,8 +68,8 @@ assert.match(panel, /<tfoot>[\s\S]*data-dmx-universe-add[\s\S]*<option\s+value="
 assert.equal([...panel.matchAll(/data-dmx-universe-apply/g)].length, 1, "exactly one commit control");
 assert.match(panel, /data-dmx-universe-apply\s+disabled=\{!dirty\(\) \|\| busy\(\) \|\| conflict\(\) \|\| Boolean\(validation\(\)\)\}/,
   "Apply stays disabled without edits, while busy, on a conflict or while the plan is invalid");
-assert.match(panel, /when=\{props\.usbDmxUniverses\?\.legacyRouteActive\}>[\s\S]*?data-dmx-legacy-usb-active[\s\S]*?disabled=\{busy\(\) \|\| !props\.safetyBlackoutEngaged\}[\s\S]*?onStopLegacyUsbDmx\(\)/,
-  "a pre-table USB-DMX worker started elsewhere has one recovery stop, only under safety blackout");
+assert.match(panel, /when=\{props\.usbDmxUniverses\?\.legacyRouteActive\}>[\s\S]*?data-dmx-legacy-usb-active[\s\S]*?disabled=\{busy\(\)\}[\s\S]*?onStopLegacyUsbDmx\(\)/,
+  "a pre-table USB-DMX worker started elsewhere has one recovery stop");
 assert.match(setupIoView, /onStopLegacyUsbDmx=\{async \(\) => \{\s*await stopShowSerialDmxSafetyBlackoutRoute\(\);\s*await refreshUsbDmxUniverses\(\);/);
 assert.doesNotMatch(panel, /Prepare|S0 engaged|output role|Armed · S0|Not prepared/,
   "developer wording and the Prepare step stay out of the operator table");

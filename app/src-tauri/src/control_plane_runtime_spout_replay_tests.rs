@@ -19,8 +19,6 @@ fn spout_replay_public_request() -> protocol::control_plane_command::OutputContr
             project_publication_generation: 5,
             output_epoch: 6,
             output_generation: 7,
-            safety_blackout_epoch: 8,
-            safety_blackout_generation: 9,
         },
         action: protocol::control_plane_command::OutputControlActionV2::EnableShowSpoutOutputs {
             lease: protocol::control_plane_command::OutputLeaseAuthorityV1 {

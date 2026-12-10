@@ -58,8 +58,6 @@ fn route_admission(
 ) -> MachineBindingRouteAdmission {
     MachineBindingRouteAdmission {
         snapshot: engine::ShowSerialDmxRouteStatusSnapshot { revision, status },
-        safety_authority_engaged: false,
-        open_dmx_safety_latched: false,
     }
 }
 
@@ -69,8 +67,6 @@ fn fault_recovery_admission(
 ) -> MachineBindingRouteAdmission {
     MachineBindingRouteAdmission {
         snapshot: engine::ShowSerialDmxRouteStatusSnapshot { revision, status },
-        safety_authority_engaged: true,
-        open_dmx_safety_latched: true,
     }
 }
 
@@ -248,9 +244,7 @@ fn show_serial_dmx_binding_replacement_after_healthy_stop_requires_the_physical_
                 ))
             }
         })
-        .expect(
-            "A -> B may persist only after the stopped A worker has its physical S0 zero receipt",
-        );
+        .expect("A -> B may persist only after the stopped A worker has its physical zero receipt");
     assert_eq!(route.revision, 6);
     assert!(!route.status.faulted);
     assert!(route.status.worker_shutdown_completed);
@@ -319,7 +313,7 @@ fn show_serial_dmx_binding_replacement_requires_clean_stopped_receipt_and_rolls_
         &ports,
         || Ok(route_admission(5, zero_incomplete.clone())),
     )
-    .expect_err("an unconfirmed physical S0 zero transaction must reject B");
+    .expect_err("an unconfirmed physical zero transaction must reject B");
     assert!(zero_error.contains("physical zero transaction is incomplete"));
     assert_eq!(std::fs::read(&path).unwrap(), a_bytes);
 
@@ -335,35 +329,6 @@ fn show_serial_dmx_binding_replacement_requires_clean_stopped_receipt_and_rolls_
 
     let mut faulted_joined = stopped.clone();
     faulted_joined.faulted = true;
-    let missing_latch_error = select_machine_binding_from_ports_with_route_status(
-        &path,
-        &select_request(&b),
-        &ports,
-        || Ok(route_admission(6, faulted_joined.clone())),
-    )
-    .expect_err("faulted A cannot be replaced when either S0 latch is not proven");
-    assert!(missing_latch_error.contains("both logical and physical S0 latches"));
-    assert_eq!(std::fs::read(&path).unwrap(), a_bytes);
-
-    let missing_physical_latch_error = select_machine_binding_from_ports_with_route_status(
-        &path,
-        &select_request(&b),
-        &ports,
-        || {
-            Ok(MachineBindingRouteAdmission {
-                snapshot: engine::ShowSerialDmxRouteStatusSnapshot {
-                    revision: 7,
-                    status: faulted_joined.clone(),
-                },
-                safety_authority_engaged: true,
-                open_dmx_safety_latched: false,
-            })
-        },
-    )
-    .expect_err("logical S0 without the physical latch cannot admit a faulted B replacement");
-    assert!(missing_physical_latch_error.contains("both logical and physical S0 latches"));
-    assert_eq!(std::fs::read(&path).unwrap(), a_bytes);
-
     let mut faulted_unjoined = stopped.clone();
     faulted_unjoined.faulted = true;
     faulted_unjoined.worker_shutdown_completed = false;
@@ -411,9 +376,7 @@ fn show_serial_dmx_binding_replacement_requires_clean_stopped_receipt_and_rolls_
                 ))
             }
         })
-        .expect(
-            "a faulted but joined worker may explicitly recover A to B only under both S0 latches",
-        );
+        .expect("a faulted but joined worker may explicitly recover A to B");
     assert_eq!(final_route.revision, 13);
     assert!(
         final_route.status.faulted,
@@ -425,7 +388,7 @@ fn show_serial_dmx_binding_replacement_requires_clean_stopped_receipt_and_rolls_
             .selected
             .as_ref(),
         Some(&b),
-        "B may persist only after A is joined, faulted S0 remains latched, and the old missing receipt is not mistaken for an in-flight transition"
+        "B may persist only after A is joined, the fault stays latched, and the old missing receipt is not mistaken for an in-flight transition"
     );
     let _ = std::fs::remove_file(path);
 }

@@ -43,8 +43,7 @@ assert.throws(() => policy.validateVideoOutputAuthoringSpec(display, [{ id: 12, 
 const initialFence = () => ({
   process_incarnation: 1, session_incarnation: 1, project_epoch: 2, project_revision: 3,
   project_checkpoint_hash: "a".repeat(64), project_publication_generation: 4,
-  output_epoch: 1, output_generation: 1, safety_blackout_epoch: 1, safety_blackout_generation: 1,
-});
+  output_epoch: 1, output_generation: 1,});
 const intents = [
   { kind: "add_external_output", spec },
   { kind: "configure_video_output", output_id: 9, spec: { ...spec, composition_id: undefined, fullscreen: false, monitor_index: null, monitor_identity: null } },

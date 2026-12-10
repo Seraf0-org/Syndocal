@@ -195,13 +195,6 @@ impl OutputLeaseKeepaliveFailStopPorts for Ports {
         self.call("cancel")
     }
 
-    fn request_safety_blackout(
-        &mut self,
-        _: &OutputLeaseKeepaliveFailStopPlan,
-    ) -> Result<(), OutputLeaseKeepalivePortError> {
-        self.call("s0")
-    }
-
     fn advance_failure_fence(
         &mut self,
         _: &OutputLeaseKeepaliveFailStopPlan,
@@ -305,7 +298,7 @@ fn cleanup_only_durable_enable_never_arms_and_releases_only_after_its_canonical_
     execute_and_complete(&mut manager, &mut ports, plan);
     assert_eq!(
         ports.calls,
-        vec!["cancel", "s0", "fence", "dmx", "spout", "persist"]
+        vec!["cancel", "fence", "dmx", "spout", "persist"]
     );
     let permit = manager
         .permit_relinquish_after_successful_boundary(run_id, &identity)

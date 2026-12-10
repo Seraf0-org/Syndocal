@@ -20,7 +20,6 @@ const mock = {
     await new Promise(resolve => { finish = resolve; });
     return appliedReceipt;
   },
-  executeBlackoutRelease: async () => calls.push(["release-safety"]),
 };
 const transpileCommonJs = (text, fileName) => ts.transpileModule(text, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -36,30 +35,24 @@ new Function("require", "exports", transpileCommonJs(source, "createTargetBlacko
 }, exports);
 const messages = [];
 let refreshes = 0;
+assert.doesNotMatch(source, /safety|executeBlackoutRelease/i, "operator blackout is the only blackout; there is no separate emergency latch");
 const controller = exports.createTargetBlackoutController({
   invoke() { throw new Error("unexpected direct IPC"); },
-  safety: { engage: async () => calls.push(["engage-safety"]) },
   refreshSnapshot: async () => { refreshes++; },
   setMessage: message => messages.push(message),
 });
 const first = controller.setLightingBlackout(true);
 await controller.setVideoBlackout(true);
-await controller.releaseSafetyBlackout();
-assert.deepEqual(calls, [["lighting", true]], "pending ordinary operation must not race another target or release S0");
-await controller.engageSafetyBlackout();
-assert.deepEqual(calls.at(-1), ["engage-safety"], "emergency engage must bypass an ordinary pending operation");
+assert.deepEqual(calls, [["lighting", true]], "pending ordinary operation must not race another target");
 finish(); await first;
 for (const [method, target] of [["setVideoBlackout", "video"], ["setAllBlackout", "both"]]) {
   const work = controller[method](false); finish(); await work;
   assert.deepEqual(calls.at(-1), [target, false]);
 }
-await controller.releaseSafetyBlackout();
-assert.deepEqual(calls.at(-1), ["release-safety"]);
 mock.executeTargetBlackout = async () => { throw new Error("rejected"); };
 await controller.setLightingBlackout(false);
 assert.deepEqual(messages, ["Error: rejected"]);
-await controller.releaseSafetyBlackout();
-assert.equal(refreshes, 6, "failed action must not pretend to refresh success; pending must reset");
+assert.equal(refreshes, 3, "failed action must not pretend to refresh success; pending must reset");
 
 const orderedEvents = [];
 mock.executeTargetBlackout = async () => {
@@ -68,7 +61,6 @@ mock.executeTargetBlackout = async () => {
 };
 const orderedController = exports.createTargetBlackoutController({
   invoke() { throw new Error("unexpected direct IPC"); },
-  safety: { engage: async () => undefined },
   refreshProjectAuthority: async receipt => {
     assert.strictEqual(receipt, appliedReceipt, "canonical refresh receives the durable receipt");
     orderedEvents.push("canonical");
@@ -87,7 +79,6 @@ const unavailableMessages = [];
 let unavailableSnapshots = 0;
 const unavailableController = exports.createTargetBlackoutController({
   invoke() { throw new Error("unexpected direct IPC"); },
-  safety: { engage: async () => undefined },
   refreshProjectAuthority: async () => { throw new Error("canonical authority unavailable"); },
   refreshSnapshot: async () => { unavailableSnapshots += 1; },
   setMessage: message => unavailableMessages.push(message),
@@ -205,7 +196,7 @@ assert.match(
   "current or failed convergence retains the existing explicit Follow warning path",
 );
 // Standby / no output authority: the blackout is explained before any command is
-// sent, the S0 latch release stays reachable, and the refusal retires on state change.
+// sent, and the refusal retires on state change.
 {
   const standbyCalls = [];
   const standbyMessages = [];
@@ -221,12 +212,8 @@ assert.match(
     "a held Lighting+Video lease always means this machine drives outputs",
   );
   mock.executeTargetBlackout = async (_invoke, target, enabled) => { standbyCalls.push([target, enabled]); return appliedReceipt; };
-  mock.executeBlackoutRelease = async () => { standbyCalls.push(["release-safety"]); return appliedReceipt; };
-  let latched = false;
   const standby = exports.createTargetBlackoutController({
     invoke() { throw new Error("unexpected direct IPC"); },
-    safety: { engage: async () => undefined },
-    safetyBlackoutEngaged: () => latched,
     refreshSnapshot: async () => undefined,
     setMessage: (message, key) => standbyMessages.push([message, key]),
     clearMessage: key => cleared.push(key),
@@ -242,25 +229,18 @@ assert.match(
     && message === "No blackout was applied. Standby: this machine is not driving outputs."),
   "every refusal is one clear keyed message");
   assert.deepEqual(cleared, [], "a refused blackout never claims success");
-  // The runtime S0 latch release is never hidden by the role check.
-  latched = true;
-  await standby.setLightingBlackout(false);
-  assert.deepEqual(standbyCalls, [["release-safety"], ["lighting", false]], "S0 latch release stays reachable");
-  latched = false;
-  standbyCalls.length = 0;
   // Driving machines are never blocked, and unknown never blocks.
   for (const reachable of [{ kind: "driving" }, { kind: "unknown" }]) {
     drive = reachable;
     await standby.setVideoBlackout(true);
   }
   assert.deepEqual(standbyCalls, [["video", true], ["video", true]]);
-  assert.deepEqual(cleared, ["blackout-unavailable", "blackout-unavailable", "blackout-unavailable"], "success retires a stale refusal");
+  assert.deepEqual(cleared, ["blackout-unavailable", "blackout-unavailable"], "success retires a stale refusal");
   // A refusal that still happens after the pre-check explains the role instead of the raw lease error.
   standbyMessages.length = 0;
   let checks = 0;
   const racing = exports.createTargetBlackoutController({
     invoke() { throw new Error("unexpected direct IPC"); },
-    safety: { engage: async () => undefined },
     refreshSnapshot: async () => undefined,
     setMessage: (message, key) => standbyMessages.push([message, key]),
     checkOutputDrive: async () => (++checks === 1 ? { kind: "driving" } : driveExports.classifyOutputDrive({ state: "Ready", effective_role: "Standby", desired_role: "Standby" }, false)),
@@ -290,16 +270,3 @@ assert.equal((standbyWiring.chrome.match(/aria-disabled=\{props\.blackoutBlocked
 assert.match(standbyWiring.desk, /aria-disabled=\{blackoutBlockedReason\(\) \? "true" : undefined\}/, "Perform desk Blackout exposes the reason");
 assert.doesNotMatch(standbyWiring.chrome + standbyWiring.desk, /\sdisabled=\{[^}]*blackoutBlockedReason/, "emergency keys are never removed from the tab order");
 console.log("target blackout controller: PASS (canonical ordering, failure visibility, and bounded Timeline Follow stale-read convergence)");
-
-// One DMX control may clear the internal runtime latch first. Its second
-// action must retain that exact project fence and report partial progress.
-const combinedEvents=[];const combinedMessages=[];
-mock.executeBlackoutRelease=async()=>{combinedEvents.push('runtime-release');return appliedReceipt;};
-mock.executeTargetBlackout=async(_invoke,target,enabled,options)=>{combinedEvents.push([target,enabled,options.expectedProject]);return appliedReceipt;};
-const combined=exports.createTargetBlackoutController({invoke(){},safety:{engage:async()=>{}},safetyBlackoutEngaged:()=>true,refreshSnapshot:async()=>{},setMessage:m=>combinedMessages.push(m)});
-await combined.setLightingBlackout(false);
-assert.deepEqual(combinedEvents,['runtime-release',['lighting',false,{project_epoch:7,project_revision:8,checkpoint_hash:'c'.repeat(64)}]]);
-combinedEvents.length=0;await combined.setVideoBlackout(false);assert.deepEqual(combinedEvents,[['video',false,undefined]],'Video-only clear cannot lift the DMX latch');
-mock.executeTargetBlackout=async()=>{throw Error('foreign project fence');};
-await combined.setLightingBlackout(false);assert.match(combinedMessages.at(-1),/Runtime blackout cleared; target blackout update failed/);
-console.log('PASS: unified DMX clear preserves exact project fence and partial-result truth');

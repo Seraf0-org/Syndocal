@@ -4,7 +4,7 @@
 //! lifetime.  `output_lease_keepalive` remains the authority state machine;
 //! this module never manufactures evidence, a renewal receipt or a registry
 //! relinquish receipt.  Production wiring supplies the registry CAS and the
-//! seven fail-stop ports from the application boundary.
+//! six fail-stop ports from the application boundary.
 //!
 //! The central rule is that a registry CAS and its corresponding manager
 //! completion are serialized by `operation_serial`, while physical I/O is
@@ -1686,7 +1686,7 @@ impl OutputLeaseKeepaliveRuntime {
         }
     }
 
-    /// Execute all seven physical fail-stop steps without holding runtime,
+    /// Execute all six physical fail-stop steps without holding runtime,
     /// manager or registry locks.  Completion is separately serialized.
     pub(crate) fn execute_fail_stop<P: OutputLeaseKeepaliveFailStopPorts>(
         &self,
@@ -2152,7 +2152,7 @@ impl OutputLeaseKeepaliveRuntime {
     }
 }
 
-/// Concrete application adapter for the manager's seven physical fail-stop
+/// Concrete application adapter for the manager's six physical fail-stop
 /// ports.  It is created only after a boundary plan was captured, therefore it
 /// holds no manager, registry, durable-journal, coordinator or owner-rotation
 /// lock while it performs engine/DMX/Spout/native/persistence work.
@@ -2162,7 +2162,6 @@ pub(crate) struct ProductionKeepaliveFailStopPorts<'a> {
     runtime: &'a OutputLeaseKeepaliveRuntime,
     execution_context: OutputLeaseKeepaliveFailStopExecutionContext,
     teardown_lease: Option<engine::OutputOwnershipTeardownLease>,
-    safety: Option<engine::SafetyBlackoutAuthority>,
     failure_epoch: Option<u64>,
     failure_detail: String,
 }
@@ -2199,7 +2198,6 @@ impl<'a> ProductionKeepaliveFailStopPorts<'a> {
             runtime,
             execution_context: OutputLeaseKeepaliveFailStopExecutionContext::ExternalBoundary,
             teardown_lease: None,
-            safety: None,
             failure_epoch: None,
             failure_detail,
         }
@@ -2279,36 +2277,6 @@ impl OutputLeaseKeepaliveFailStopPorts for ProductionKeepaliveFailStopPorts<'_> 
         }
     }
 
-    fn request_safety_blackout(
-        &mut self,
-        _: &OutputLeaseKeepaliveFailStopPlan,
-    ) -> Result<(), crate::output_lease::output_lease_keepalive::OutputLeaseKeepalivePortError>
-    {
-        // Reserve all-deny and signal the strict workers in the same gate
-        // lock before S0 changes its identity. Otherwise the requested
-        // retirement is misreported as an unexpected worker failure.
-        // Even a poisoned show registry must not prevent emergency S0.
-        let reservation = self.reserve_failure_fence_stopping_outputs();
-        let result = self
-            .state
-            .engine
-            .safety_blackout_engage_published(Instant::now() + Duration::from_secs(3));
-        let authority = self.state.engine.safety_blackout_authority();
-        self.safety = Some(authority);
-        match result {
-            Ok(_) if authority.engaged => reservation,
-            Ok(_) => {
-                let error = "Safety blackout acknowledgement did not leave S0 engaged".to_string();
-                self.record_failure_detail(&error);
-                Err(Self::port_error(error))
-            }
-            Err(error) => {
-                self.record_failure_detail(&error);
-                Err(Self::port_error(error))
-            }
-        }
-    }
-
     fn advance_failure_fence(
         &mut self,
         _: &OutputLeaseKeepaliveFailStopPlan,
@@ -2322,9 +2290,6 @@ impl OutputLeaseKeepaliveFailStopPorts for ProductionKeepaliveFailStopPorts<'_> 
         _: &OutputLeaseKeepaliveFailStopPlan,
     ) -> Result<(), crate::output_lease::output_lease_keepalive::OutputLeaseKeepalivePortError>
     {
-        let safety = self
-            .safety
-            .unwrap_or_else(|| self.state.engine.safety_blackout_authority());
         let failure_epoch = self
             .failure_epoch
             .unwrap_or_else(|| self.state.engine.output_ownership_status().epoch);
@@ -2332,7 +2297,6 @@ impl OutputLeaseKeepaliveFailStopPorts for ProductionKeepaliveFailStopPorts<'_> 
             .state
             .engine
             .begin_retire_managed_dmx_after_safety_blackout(
-                safety,
                 failure_epoch,
                 Instant::now() + Duration::from_secs(3),
             )

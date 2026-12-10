@@ -49,10 +49,10 @@ pub(crate) fn capture(
         .ok_or("diagnostic_audit_replacement_not_ready; wait for native startup")?
         .diagnostic_audit(before.project_replacement)?,
     );
-    pages.extend(
+    pages.push(
         state
             .runtime_control_plane
-            .diagnostic_audit(before.safety, before.output_control)?,
+            .diagnostic_audit(before.output_control)?,
     );
     Ok(policy::history(process, pages))
 }

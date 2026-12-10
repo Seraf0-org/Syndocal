@@ -577,7 +577,6 @@ impl AgentAuthorityService {
             OperationRisk::R3 => protocol::agent_authority::AgentCapability::Authored,
             OperationRisk::R4 => protocol::agent_authority::AgentCapability::Output,
             OperationRisk::R5 => protocol::agent_authority::AgentCapability::File,
-            OperationRisk::S0 => protocol::agent_authority::AgentCapability::SafetyBlackoutEngage,
         };
         let fingerprint = Sha256::digest(
             serde_json::to_vec(params).map_err(|_| "agent_bridge_arguments_invalid".to_string())?,
@@ -612,13 +611,37 @@ impl AgentAuthorityService {
             .authorize(&context)
             .map(|_| ())
             .map_err(|error| authority_error(error).to_string());
-        if matches!(risk, OperationRisk::R2 | OperationRisk::R3 | OperationRisk::R4 | OperationRisk::R5 | OperationRisk::S0) {
-            let event=if matches!(risk,OperationRisk::R4|OperationRisk::R5){"external.high_risk.admission"}else{"external.operation.admission"};
-            record_audit(&mut inner, event, Some(&context.principal),
-                Some(incarnation), Some(&context.operation_id),
-                result.as_ref().err().map(String::as_str).unwrap_or("success"));
-            inner.audit.back_mut().expect("record_audit always appends").bridge_attempt=Some(
-                crate::agent_attempt_audit::BridgeAttempt::new(risk,incarnation,request_id,&canonical_arguments_fingerprint));
+        if matches!(
+            risk,
+            OperationRisk::R2 | OperationRisk::R3 | OperationRisk::R4 | OperationRisk::R5
+        ) {
+            let event = if matches!(risk, OperationRisk::R4 | OperationRisk::R5) {
+                "external.high_risk.admission"
+            } else {
+                "external.operation.admission"
+            };
+            record_audit(
+                &mut inner,
+                event,
+                Some(&context.principal),
+                Some(incarnation),
+                Some(&context.operation_id),
+                result
+                    .as_ref()
+                    .err()
+                    .map(String::as_str)
+                    .unwrap_or("success"),
+            );
+            inner
+                .audit
+                .back_mut()
+                .expect("record_audit always appends")
+                .bridge_attempt = Some(crate::agent_attempt_audit::BridgeAttempt::new(
+                risk,
+                incarnation,
+                request_id,
+                &canonical_arguments_fingerprint,
+            ));
         }
         result
     }
@@ -1187,16 +1210,41 @@ mod tests {
     }
 
     #[test]
-    fn diagnostic_audit_bridge_attempts_cover_allowed_and_denied_r2_r3_r4_r5_s0_without_private_arguments() {
-        let service=service();let challenge=service.begin_pairing("PRIVATE_PRINCIPAL").unwrap();
-        let approval=service.approve_pairing(&challenge.challenge_id,&challenge.challenge).unwrap();
-        service.promote("PRIVATE_PRINCIPAL",approval.principal_incarnation).unwrap();
-        let cases=[
-            ("control_plane.execute","syndocal.runtime.timeline.transport.set_playing.v1",AgentCapability::Live,"R2"),
-            ("fixtures.set_transform","syndocal.authored.agent_bridge.fixtures.set_transform.v1",AgentCapability::Authored,"R3"),
-            ("output.set_video_blackout","syndocal.output.blackout.set.v2",AgentCapability::Output,"R4"),
-            ("diagnostics.export","syndocal.diagnostics.export.v1",AgentCapability::File,"R5"),
-            ("control_plane.execute","syndocal.safety.blackout.engage.v1",AgentCapability::SafetyBlackoutEngage,"S0"),
+    fn diagnostic_audit_bridge_attempts_cover_allowed_and_denied_r2_r3_r4_r5_without_private_arguments(
+    ) {
+        let service = service();
+        let challenge = service.begin_pairing("PRIVATE_PRINCIPAL").unwrap();
+        let approval = service
+            .approve_pairing(&challenge.challenge_id, &challenge.challenge)
+            .unwrap();
+        service
+            .promote("PRIVATE_PRINCIPAL", approval.principal_incarnation)
+            .unwrap();
+        let cases = [
+            (
+                "control_plane.execute",
+                "syndocal.runtime.timeline.transport.set_playing.v1",
+                AgentCapability::Live,
+                "R2",
+            ),
+            (
+                "fixtures.set_transform",
+                "syndocal.authored.agent_bridge.fixtures.set_transform.v1",
+                AgentCapability::Authored,
+                "R3",
+            ),
+            (
+                "output.set_video_blackout",
+                "syndocal.output.blackout.set.v2",
+                AgentCapability::Output,
+                "R4",
+            ),
+            (
+                "diagnostics.export",
+                "syndocal.diagnostics.export.v1",
+                AgentCapability::File,
+                "R5",
+            ),
         ];
         for (index,(method,operation,capability,risk)) in cases.into_iter().enumerate() {
             let params=serde_json::json!({"operationId":operation,"PRIVATE_BODY":"PRIVATE_CREDENTIAL_OR_PATH"});

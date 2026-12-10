@@ -482,44 +482,33 @@ impl ControlPlaneQueryState {
         window_label: &str,
         app: &AppState,
     ) -> Result<OutputControlFenceV1, QueryError> {
-        for _ in 0..MAX_CAPTURE_ATTEMPTS {
-            registered_owner_incarnation_for_window(app, window_label)?;
-            let safety_before = app.engine.safety_blackout_authority();
-            let view = self.capture_for_window(window_label, app, false)?;
-            let safety_after = app.engine.safety_blackout_authority();
-            if safety_before != safety_after {
-                std::hint::spin_loop();
-                continue;
-            }
-            let owner_incarnation = registered_owner_incarnation_for_window(app, window_label)?;
-            let fence = OutputControlFenceV1 {
-                process_incarnation: view.fence.process_incarnation,
-                session_incarnation: view.fence.session_incarnation,
-                project_epoch: view.fence.project_epoch,
-                project_revision: view.fence.project_revision,
-                project_checkpoint_hash: view.fence.project_checkpoint_hash.clone(),
-                project_publication_generation: view.fence.project_publication_generation,
-                output_epoch: view.fence.output_epoch,
-                output_generation: view.fence.output_generation,
-                safety_blackout_epoch: safety_after.epoch,
-                safety_blackout_generation: safety_after.generation,
-            };
-            let mut inner = self
-                .inner
-                .lock()
-                .map_err(|_| query_error(QueryErrorCode::Internal))?;
-            if inner.window_incarnations.get(window_label) != Some(&view.owner.incarnation) {
-                return Err(query_error(QueryErrorCode::Forbidden));
-            }
-            return record_output_control_fence(
-                &mut inner,
-                &view.owner,
-                fence,
-                owner_incarnation,
-                Instant::now(),
-            );
+        registered_owner_incarnation_for_window(app, window_label)?;
+        let view = self.capture_for_window(window_label, app, false)?;
+        let owner_incarnation = registered_owner_incarnation_for_window(app, window_label)?;
+        let fence = OutputControlFenceV1 {
+            process_incarnation: view.fence.process_incarnation,
+            session_incarnation: view.fence.session_incarnation,
+            project_epoch: view.fence.project_epoch,
+            project_revision: view.fence.project_revision,
+            project_checkpoint_hash: view.fence.project_checkpoint_hash.clone(),
+            project_publication_generation: view.fence.project_publication_generation,
+            output_epoch: view.fence.output_epoch,
+            output_generation: view.fence.output_generation,
+        };
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| query_error(QueryErrorCode::Internal))?;
+        if inner.window_incarnations.get(window_label) != Some(&view.owner.incarnation) {
+            return Err(query_error(QueryErrorCode::Forbidden));
         }
-        Err(query_error(QueryErrorCode::Unavailable))
+        record_output_control_fence(
+            &mut inner,
+            &view.owner,
+            fence,
+            owner_incarnation,
+            Instant::now(),
+        )
     }
 
     pub(super) fn validate_output_control_fence_window(

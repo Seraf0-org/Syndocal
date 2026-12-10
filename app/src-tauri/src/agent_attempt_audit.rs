@@ -17,8 +17,14 @@ impl BridgeAttempt {
     pub(crate) fn new(risk: OperationRisk, incarnation: u64, request: &str, arguments: &[u8;32]) -> Self {
         Self {
             adapter: "external_mcp",
-            risk: match risk { OperationRisk::R0=>"R0",OperationRisk::R1=>"R1",OperationRisk::R2=>"R2",
-                OperationRisk::R3=>"R3",OperationRisk::R4=>"R4",OperationRisk::R5=>"R5",OperationRisk::S0=>"S0" },
+            risk: match risk {
+                OperationRisk::R0 => "R0",
+                OperationRisk::R1 => "R1",
+                OperationRisk::R2 => "R2",
+                OperationRisk::R3 => "R3",
+                OperationRisk::R4 => "R4",
+                OperationRisk::R5 => "R5",
+            },
             principal_incarnation: incarnation,
             request_sha256: super::diagnostic_audit::identity_hash(request),
             argument_sha256: super::diagnostic_audit::hex(arguments),

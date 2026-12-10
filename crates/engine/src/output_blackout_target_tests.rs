@@ -29,7 +29,6 @@ fn apply_target(
 fn output_blackout_target_ack_atomicity_noop_and_token_separation() {
     let mut runtime = target_runtime();
     let snapshot = RwLock::new(EngineSnapshot::default());
-    let safety = runtime.shared_telemetry.safety_blackout_authority();
     for (target, enabled, expected, changed, changes_video) in [
         (Target::Lighting, true, (true, false), true, false),
         (Target::Lighting, true, (true, false), false, false),
@@ -58,7 +57,6 @@ fn output_blackout_target_ack_atomicity_noop_and_token_separation() {
             runtime.video_presentation_config_token != token,
             changes_video
         );
-        assert_eq!(runtime.shared_telemetry.safety_blackout_authority(), safety);
     }
     assert!(!EngineCommand::Blackout(true).mutates_video_presentation_configuration());
 }
@@ -91,31 +89,7 @@ fn output_blackout_target_expiry_and_failed_publication_restore_both() {
 }
 
 #[test]
-fn output_blackout_target_release_never_clears_emergency_safety() {
-    let mut runtime = target_runtime();
-    let snapshot = RwLock::new(EngineSnapshot::default());
-    let (_, safety) = runtime.shared_telemetry.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
-    runtime.blackout = true;
-    runtime.video_blackout = true;
-    let receiver = apply_target(
-        &mut runtime,
-        Target::Both,
-        false,
-        Instant::now() + Duration::from_secs(2),
-    );
-    runtime.publish_pending_command_acks(0, &snapshot);
-    assert_eq!(receiver.recv().unwrap(), Ok(true));
-    assert!(!runtime.blackout && !runtime.video_blackout);
-    assert_eq!(runtime.shared_telemetry.safety_blackout_authority(), safety);
-    let published = snapshot.read().unwrap();
-    assert!(published.blackout);
-    assert!(!published.authored_blackout);
-    assert!(published.safety_blackout_engaged);
-}
-
-#[test]
-fn output_blackout_target_video_authored_state_survives_s0_and_public_projection() {
+fn output_blackout_target_video_authored_state_survives_lighting_blackout_and_public_projection() {
     let mut runtime = target_runtime();
     let snapshot = RwLock::new(EngineSnapshot::default());
 
@@ -128,24 +102,6 @@ fn output_blackout_target_video_authored_state_survives_s0_and_public_projection
     runtime.publish_pending_command_acks(0, &snapshot);
     assert_eq!(lighting.recv().unwrap(), Ok(true));
     assert!(runtime.blackout);
-
-    let (safety_ack, safety_receiver) = mpsc::sync_channel(1);
-    let safety_outcome = Arc::new(Mutex::new(None));
-    runtime.apply_command(EngineCommand::SafetyBlackoutEngagePublished {
-        expires_at: Instant::now() + Duration::from_secs(2),
-        completion: SafetyBlackoutPublicationCompletion {
-            ack: safety_ack,
-            outcome: Arc::clone(&safety_outcome),
-        },
-    });
-    runtime.publish_pending_command_acks(0, &snapshot);
-    assert_eq!(safety_receiver.recv().unwrap(), Ok(()));
-    assert_eq!(
-        safety_outcome.lock().unwrap().take(),
-        Some(SafetyBlackoutEngageDisposition::Applied)
-    );
-    assert!(runtime.safety_blackout_engaged);
-    assert!(runtime.shared_telemetry.safety_blackout_authority().engaged);
 
     for enabled in [true, false] {
         let receiver = apply_target(
@@ -165,19 +121,14 @@ fn output_blackout_target_video_authored_state_survives_s0_and_public_projection
         );
         assert!(authored.blackout);
         assert!(authored.authored_blackout);
-        assert!(authored.safety_blackout_engaged);
         assert!(runtime.blackout);
-        assert!(runtime.safety_blackout_engaged);
-        assert!(runtime.shared_telemetry.safety_blackout_authority().engaged);
 
         let public = snapshot_public::clone_public_snapshot(&authored);
-        // Public `video.blackout` is the authored Video BO bit; S0 remains a
-        // separate global safety state rather than an effective-video claim.
+        // Public `video.blackout` is the authored Video BO bit.
         assert!(public.authored_video.is_none());
         assert_eq!(public.video.blackout, enabled);
         assert!(public.blackout);
         assert!(public.authored_blackout);
-        assert!(public.safety_blackout_engaged);
     }
 }
 

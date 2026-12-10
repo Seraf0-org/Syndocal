@@ -1120,7 +1120,6 @@ impl SpoutRouteWorker {
                     let presentation_sample = render_engine.video_presentation_sample();
                     let snapshot = &presentation_sample.snapshot;
                     let ownership = render_engine.output_ownership_status();
-                    let blackout_authority = render_engine.safety_blackout_authority();
                     renderer
                         .frame_provider_mut()
                         .set_bpm(Some(snapshot.clock.bpm));
@@ -1130,7 +1129,6 @@ impl SpoutRouteWorker {
                         protocol::VideoOutputKind::SpoutSender,
                         &presentation_sample,
                         ownership,
-                        blackout_authority,
                         output_id,
                         &render_sender_name,
                     )
@@ -1730,7 +1728,7 @@ where
                     if let Err(error) = keepalive_result {
                         if matches!(
                             &error,
-                            OutputPresentationRevalidationError::SafetyChanged(_)
+                            OutputPresentationRevalidationError::BlackoutChanged(_)
                                 | OutputPresentationRevalidationError::PresentationChanged(_)
                         ) {
                             output_pacer.wait_after_frame();
@@ -2195,7 +2193,6 @@ fn send_show_spout_keepalive_frame<S: SpoutOutputSender>(
         protocol::VideoOutputKind::SpoutSender,
         &presentation_sample,
         engine.output_ownership_status(),
-        engine.safety_blackout_authority(),
         output_id,
         sender_name,
     ).map_err(OutputPresentationRevalidationError::Other)?;
@@ -2228,7 +2225,7 @@ fn classify_spout_keepalive_send_error(
     match error {
         PhysicalOutputSendError::Revoked(reason) => match
             revalidate_output_presentation_authority_classified(engine, "Spout", authority) {
-                Err(error @ (OutputPresentationRevalidationError::SafetyChanged(_)
+                Err(error @ (OutputPresentationRevalidationError::BlackoutChanged(_)
                 | OutputPresentationRevalidationError::PresentationChanged(_))) => error,
                 _ => OutputPresentationRevalidationError::Other(reason),
             },
@@ -2248,7 +2245,7 @@ fn spout_render_error_decision(
     String,
 > {
     match error {
-        OutputPresentationRevalidationError::SafetyChanged(reason)
+        OutputPresentationRevalidationError::BlackoutChanged(reason)
         | OutputPresentationRevalidationError::PresentationChanged(reason) => Ok((
             TimelineFollowOutputRenderDecision::Retry {
                 reason,
@@ -2273,7 +2270,7 @@ fn spout_render_error_decision(
 mod tests {
     include!("spout_retirement_stop_tests.rs");
     include!("show_spout_project_retirement_tests.rs");
-    include!("spout_safety_cycle_tests.rs");
+    include!("spout_authority_loss_tests.rs");
     include!("spout_blackout_recovery_tests.rs");
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -3079,7 +3076,6 @@ mod tests {
             protocol::VideoOutputKind::SpoutSender,
             &sample,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             &injected_spout_endpoint(output_id),
         )
@@ -3160,7 +3156,6 @@ mod tests {
             protocol::VideoOutputKind::SpoutSender,
             &sample,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             "different Spout sender",
         )
@@ -3185,7 +3180,6 @@ mod tests {
             protocol::VideoOutputKind::SpoutSender,
             &wrong_kind,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             &injected_spout_endpoint(output_id),
         )
@@ -3343,7 +3337,6 @@ mod tests {
             protocol::VideoOutputKind::SpoutSender,
             &zero_area,
             engine.output_ownership_status(),
-            engine.safety_blackout_authority(),
             output_id,
             &injected_spout_endpoint(output_id),
         )
@@ -3438,16 +3431,13 @@ mod tests {
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(1);
         while !engine.snapshot().blackout {
-            assert!(
-                Instant::now() < deadline,
-                "Spout safety blackout did not publish"
-            );
+            assert!(Instant::now() < deadline, "Spout blackout did not publish");
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_spout_authority_rejects_without_send(
             &engine,
             &authority,
-            "project safety blackout changed",
+            "video blackout changed before send",
         );
 
         let output_id = 98_202;
@@ -3516,10 +3506,6 @@ mod tests {
             authority.ownership_status(),
             "the ownership epoch/generation must be unchanged for this hostile case"
         );
-        assert_eq!(
-            engine.safety_blackout_authority(),
-            authority.blackout_authority()
-        );
         assert_ne!(
             engine.video_presentation_config_token(),
             authority.presentation_config_token(),
@@ -3530,60 +3516,6 @@ mod tests {
             &engine,
             &authority,
             "presentation authority token advanced before send",
-        );
-    }
-
-    #[test]
-    fn spout_safety_blackout_latch_cycle_after_preparation_revokes_before_send() {
-        let output_id = 98_206;
-        let engine = EngineHandle::start_for_tests(protocol::DmxOutputConfig {
-            enabled: false,
-            ..protocol::DmxOutputConfig::default()
-        });
-        install_injected_spout_output(&engine, output_id);
-        let authority = injected_spout_authority(&engine, output_id);
-        assert!(!authority.project_blackout());
-
-        let engaged = engine
-            .safety_blackout_engage_published(Instant::now() + Duration::from_secs(30))
-            .unwrap();
-        assert_eq!(
-            engaged,
-            engine::SafetyBlackoutEngageDisposition::Applied,
-            "a successful emergency engage must follow its publication"
-        );
-        let engaged_authority = engine.safety_blackout_authority();
-        assert!(engaged_authority.engaged);
-        let released = engine
-            .safety_blackout_release_published(
-                engaged_authority.epoch,
-                engaged_authority.generation,
-                Instant::now() + Duration::from_secs(30),
-            )
-            .unwrap();
-        assert_eq!(released, engine::SafetyBlackoutReleaseDisposition::Applied);
-        let deadline = Instant::now() + Duration::from_secs(1);
-        while engine.snapshot().blackout {
-            assert!(
-                Instant::now() < deadline,
-                "Spout safety blackout latch release did not publish"
-            );
-            std::thread::sleep(Duration::from_millis(2));
-        }
-
-        // The visible blackout bit returned to its captured value; only the
-        // runtime safety-blackout authority (engaged/epoch/generation) still
-        // proves the intervening emergency cycle.
-        assert_eq!(engine.snapshot().blackout, authority.project_blackout());
-        assert_ne!(
-            engine.safety_blackout_authority(),
-            authority.blackout_authority()
-        );
-
-        assert_spout_authority_rejects_without_send(
-            &engine,
-            &authority,
-            "blackout authority changed before send",
         );
     }
 
@@ -3738,10 +3670,6 @@ mod tests {
             engine.output_ownership_status(),
             authority.ownership_status(),
             "natural playback must not rotate output ownership"
-        );
-        assert_eq!(
-            engine.safety_blackout_authority(),
-            authority.blackout_authority()
         );
         assert_eq!(
             engine.video_presentation_config_token(),

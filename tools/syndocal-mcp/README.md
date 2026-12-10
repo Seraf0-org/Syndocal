@@ -1,6 +1,6 @@
 # Syndocal MCP adapter
 
-Dependency-free Node.js sidecar for a running Syndocal agent bridge. It exposes fixture listing, fixture reading, exact-project fixture transforms, exact-project Video BO control, request-status lookup, bounded runtime diagnostics, canonical backend capability discovery, read-only recording status, and the 72 reviewed canonical control-plane operations. It does not open devices, start Syndocal, or bypass the backend's output ownership, lease, safety, or typed-command checks.
+Dependency-free Node.js sidecar for a running Syndocal agent bridge. It exposes fixture listing, fixture reading, exact-project fixture transforms, exact-project Video BO control, request-status lookup, bounded runtime diagnostics, canonical backend capability discovery, read-only recording status, and the reviewed canonical control-plane operations. It does not open devices, start Syndocal, or bypass the backend's output ownership, lease, safety, or typed-command checks.
 
 ## Start
 
@@ -58,7 +58,7 @@ On Windows, process identity is read through a fixed, hidden PowerShell `Get-Pro
 - `syndocal_get_runtime_status({})`: read the project token, lighting/video blackout bits, up to 64 video-output summaries, Timeline transport state, the exact `timeline_runtime` projection, and a separate `observations.output_ownership_status` read. The authority bundle and ownership observation are captured by separate reads and must not be treated as one atomic image.
 - `syndocal_get_control_plane_capabilities({})`: read a bounded projection of the backend-owned canonical operation/source inventory and exact local adapter policy. `FailClosed` entries are discovery-only and cannot be invoked through MCP.
 - `syndocal_get_recording_status({})`: read bounded active recording, dimensions, frame/drop counters, audio inclusion, path, and last-error state. It never starts, stops, finalizes, or replaces a recording.
-- `syndocal_execute_control_plane({requestId,operationId,request})`: execute one of the 72 reviewed canonical operations through a static typed Tauri adapter. `operationId` must be present in the capability registry and `request` must be that operation's exact typed request object. Unreviewed or `FailClosed` inventory entries are rejected.
+- `syndocal_execute_control_plane({requestId,operationId,request})`: execute one of the reviewed canonical operations through a static typed Tauri adapter. `operationId` must be present in the capability registry and `request` must be that operation's exact typed request object. Unreviewed or `FailClosed` inventory entries are rejected.
 
 Project file operations take `request: {request: <typed body>}`. Use
 `syndocal.query.project.file.authority.v1` with
@@ -300,17 +300,6 @@ It uses the isolated lifecycle executable and the same argument/cleanup boundary
 as `--controller-output`. The lane cannot be combined with other live lanes.
 Packet intervals alone do not establish the complete tick/frame/audio/UI,
 local priority Blackout, event publisher, physical-device or venue budgets.
-
-The separate opt-in `--controller-safety-pressure` lane retains real native
-requests through the existing renderer-registration boundary, fills all 64
-broker detail slots, and sends 10,000 additional R4 intents. It verifies local
-native S0 engage, received all-zero 512-channel ArtDMX, retained pending requests,
-claimed R4/R5 rejection after revocation and during Kill Switch, no diagnostic
-artifact, idempotent S0 replay/no-op and rejection of a target-valued payload.
-Each of its two cases uses a fresh isolated QA process, exact grants and an
-owned software-loopback sender/receiver. It cannot be combined with other live
-lanes. The recorded latency is backend-to-loopback evidence, not a physical
-button, Engine command-queue, complete realtime budget or venue test.
 
 The separate opt-in `--controller-event-pressure` lane starts a real MCP event
 subscription, retains 64 immutable pending reads, and publishes local fenced
@@ -603,7 +592,7 @@ Native export and durable journal acceptance require their own current evidence.
 
 External canonical authored mutations require Authored grants, Play requires Live,
 loop/Follow Abort require Runtime; Read grants cannot enter these mutations.
-R2-R5/S0 authorization observations carry redacted request/argument metadata in
+R2-R5 authorization observations carry redacted request/argument metadata in
 optional diagnostic audit fields; authorization success is not effect success.
 Durability, revocation and physical output require separate acceptance.
 

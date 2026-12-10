@@ -2521,8 +2521,6 @@ pub enum EngineError {
     QueueFull,
     #[error("persistence mutation submission authority is unavailable: {0}")]
     PersistenceMutationSubmissionAuthority(String),
-    #[error("safety blackout authority could not be reserved: {0}")]
-    SafetyBlackoutAuthority(String),
     #[error("{0}")]
     InvalidAllocatorCapacity(String),
 }
@@ -3958,35 +3956,6 @@ pub struct TimelineLoopRuntimePublicationCompletion {
     outcome: Arc<Mutex<Option<TimelineLoopRuntimeAck>>>,
 }
 
-/// Definitive result of the emergency lighting blackout latch. The operation
-/// has no target value, so it cannot be adapted into a toggle or release.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SafetyBlackoutEngageDisposition {
-    Applied,
-    NoOp,
-}
-
-#[derive(Debug)]
-pub struct SafetyBlackoutPublicationCompletion {
-    ack: mpsc::SyncSender<Result<(), String>>,
-    outcome: Arc<Mutex<Option<SafetyBlackoutEngageDisposition>>>,
-}
-
-/// Definitive result of the separately authorized emergency-blackout release.
-/// Release is deliberately not priority queued: engage always wins queue
-/// pressure, while release must traverse the ordinary ordered command lane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SafetyBlackoutReleaseDisposition {
-    Applied,
-    NoOp,
-}
-
-#[derive(Debug)]
-pub struct SafetyBlackoutReleasePublicationCompletion {
-    ack: mpsc::SyncSender<Result<(), String>>,
-    outcome: Arc<Mutex<Option<SafetyBlackoutReleaseDisposition>>>,
-}
-
 /// Ephemeral exact-source fence carried only by an already authorized Preview Take.
 /// It never participates in project persistence or ordinary clip launch.
 #[derive(Debug, Clone)]
@@ -4243,8 +4212,6 @@ define_engine_command! {
     SetNetworkDmxRoutesPublished {
         expected_outputs: Vec<DmxOutputConfig>,
         routes: Vec<protocol::network_dmx_routes::NetworkDmxRoute>,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
         ack: mpsc::SyncSender<Result<(), String>>,
     },
@@ -4254,8 +4221,6 @@ define_engine_command! {
     /// routes.
     EnableShowArtNetLoopbackRoutePublished {
         expected_disabled_output: DmxOutputConfig,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
         ack: mpsc::SyncSender<Result<(), String>>,
     },
@@ -4270,8 +4235,6 @@ define_engine_command! {
         independent: bool,
         legacy_u0_invariants: bool,
         expected_device: io::serial_dmx::VerifiedUsbSerialPortIdentity,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
         ack: mpsc::SyncSender<Result<(), String>>,
     },
@@ -4280,8 +4243,6 @@ define_engine_command! {
     StopShowSerialDmxSafetyBlackoutRoute {
         universe: u16,
         independent: bool,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
         ack: mpsc::SyncSender<Result<(), String>>,
     },
@@ -4292,8 +4253,6 @@ define_engine_command! {
     /// operation result; this command never has a retry or a compensating CAS.
     RetireManagedShowDmxAfterSafetyBlackout {
         scope: ManagedDmxRetirementScope,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expected_failure_epoch: u64,
         expires_at: Instant,
         operation: Arc<ManagedShowDmxFailStopOperationInner>,
@@ -4303,8 +4262,6 @@ define_engine_command! {
     /// staged route and sends exactly one immutable ArtDmx datagram itself.
     SendDsf2026ArtNetAcceptanceProbe {
         expected_disabled_output: DmxOutputConfig,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
         ack: mpsc::SyncSender<Result<(), Dsf2026ArtNetAcceptanceProbeError>>,
     },
@@ -4314,8 +4271,6 @@ define_engine_command! {
     EnableShowSpoutOutputsPublished {
         expected_background: VideoOutputSummary,
         expected_foreground: VideoOutputSummary,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
         ack: mpsc::SyncSender<Result<(), String>>,
     },
@@ -4379,21 +4334,6 @@ define_engine_command! {
         expires_at: Instant,
         admission: ProjectSnapshotLoadAdmission,
         ack: mpsc::SyncSender<Result<bool, String>>,
-    },
-    /// Priority-queued, safer-direction-only emergency blackout. Only the
-    /// separately authorized R4 release path may clear the runtime latch.
-    SafetyBlackoutEngagePublished {
-        expires_at: Instant,
-        completion: SafetyBlackoutPublicationCompletion,
-    },
-    /// R4-only release of the runtime emergency latch. The exact authority
-    /// pair is checked in the engine so stale consent can never clear a newer
-    /// engage.
-    SafetyBlackoutReleasePublished {
-        expected_epoch: u64,
-        expected_generation: u64,
-        expires_at: Instant,
-        completion: SafetyBlackoutReleasePublicationCompletion,
     },
     SetLightingMaster(f32),
     SetGroupSubmaster {
@@ -5681,10 +5621,8 @@ macro_rules! engine_command_video_presentation_relevance {
                 target,
                 protocol::control_plane_command::OutputControlTargetRoleV1::Lighting
             ),
-            // Video/all authored blackout and the independent emergency latch.
+            // Video/all authored blackout.
             EngineCommand::SetAllBlackout(_)
-            | EngineCommand::SafetyBlackoutEngagePublished { .. }
-            | EngineCommand::SafetyBlackoutReleasePublished { .. }
             | EngineCommand::SetVideoBlackout(_)
             | EngineCommand::SetVideoOutputBlackout { .. } => true,
             // Output add/remove/kind/endpoint/enabled/size/mapping/opacity/
@@ -6084,8 +6022,6 @@ impl EngineCommand {
                 | EngineCommand::SeekTimelineBeat { .. }
                 | EngineCommand::SyncTimelineTimecode { .. }
                 | EngineCommand::AbortTimelineFollow { .. }
-                | EngineCommand::SafetyBlackoutEngagePublished { .. }
-                | EngineCommand::SafetyBlackoutReleasePublished { .. }
                 | EngineCommand::AcknowledgeTimelineFollowSettlement { .. }
                 | EngineCommand::PulseVideoLayerIsfEvent { .. }
         )
@@ -6173,8 +6109,6 @@ impl EngineCommand {
                 | EngineCommand::Blackout(_)
                 | EngineCommand::SetAllBlackout(_)
                 | EngineCommand::SetOutputBlackoutPublished { .. }
-                | EngineCommand::SafetyBlackoutEngagePublished { .. }
-                | EngineCommand::SafetyBlackoutReleasePublished { .. }
                 | EngineCommand::SetLightingMaster(_)
                 | EngineCommand::SetGroupSubmaster { .. }
                 | EngineCommand::SetCueLiveModifier { .. }
@@ -6395,16 +6329,6 @@ impl EnginePersistenceMutationSubmission<'_> {
     }
 }
 
-/// Runtime-only authority for the safer-direction emergency latch. This is
-/// separate from authored `blackout`, survives project replacement, and is
-/// never serialized into a project file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SafetyBlackoutAuthority {
-    pub engaged: bool,
-    pub epoch: u64,
-    pub generation: u64,
-}
-
 /// Result classification for the fixed DSF2026 one-shot Art-Net probe.
 ///
 /// Socket creation and every rejected fence are provably pre-send. Once the
@@ -6432,17 +6356,12 @@ impl Dsf2026ArtNetAcceptanceProbeError {
 /// one caller consumes the one acknowledgement for one physical retirement.
 #[derive(Debug)]
 pub struct ManagedShowDmxFailStopReceipt {
-    safety: SafetyBlackoutAuthority,
     failure_epoch: u64,
     artnet_zero_accepted: bool,
     serial_status_revision: u64,
 }
 
 impl ManagedShowDmxFailStopReceipt {
-    pub fn safety_authority(&self) -> SafetyBlackoutAuthority {
-        self.safety
-    }
-
     pub fn failure_epoch(&self) -> u64 {
         self.failure_epoch
     }
@@ -6501,7 +6420,6 @@ impl ManagedShowDmxFailStopError {
 enum ManagedShowDmxFailStopAuthorityCheck {
     Exact,
     RejectedBeforeCommit(String),
-    InDoubtAfterCommit(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -6653,17 +6571,6 @@ impl ManagedShowDmxFailStopOperation {
             state = next;
         }
     }
-}
-
-/// A priority S0 request reserves the safety authority before it is made
-/// visible to the engine worker.  The reservation is intentionally runtime
-/// only: its only purpose is to prevent an ordinary route activation from
-/// publishing a live sender in the safety-drain-to-normal-command interval.
-#[derive(Debug, Clone, Copy)]
-struct SafetyBlackoutEnqueueReservation {
-    before: SafetyBlackoutAuthority,
-    disposition: SafetyBlackoutEngageDisposition,
-    authority: SafetyBlackoutAuthority,
 }
 
 /// One atomic-enough presentation capture for native output transports: the
@@ -6834,19 +6741,13 @@ struct EngineSharedTelemetry {
     /// Central non-persistent Timeline audio liveness authority shared by the
     /// public handle and the single engine worker.
     timeline_audio_live_fence: TimelineAudioLiveFence,
-    /// Serializes the exact linearization point for a priority S0 enqueue
-    /// against show-route publication.  A route may commit only while this
-    /// gate proves that no S0 request has already been enqueued.
-    safety_blackout_enqueue_gate: Mutex<()>,
-    /// Runtime-only physical authority shared with every Open DMX worker.
-    /// It is deliberately outside project persistence: an S0 reservation must
+    /// Runtime-only physical write gate of the U0 Open DMX cable. It is
+    /// deliberately outside project persistence: a stop or fault zero must
     /// linearize against BREAK/write_all, not merely an engine mailbox push.
     open_dmx_safety_write_gate: OpenDmxSafetyWriteGate,
-    safety_blackout: Mutex<SafetyBlackoutAuthority>,
-    safety_blackout_enqueue_reservations: Mutex<VecDeque<SafetyBlackoutEnqueueReservation>>,
     show_serial_dmx_route_status: ShowSerialDmxRouteStatusStore,
     /// USB-DMX cables for universes other than the U0 Unity mirror. Each has
-    /// its own device gate sharing `open_dmx_safety_write_gate`'s S0 latch.
+    /// its own device gate and zero latch.
     independent_usb_dmx: [IndependentUsbDmxSlotTelemetry; MAX_INDEPENDENT_USB_DMX_ROUTES],
 }
 
@@ -6862,14 +6763,7 @@ impl EngineSharedTelemetry {
             requested_live_audio_clear_generation: AtomicU64::new(0),
             live_audio_take_gate: Mutex::new(()),
             timeline_audio_live_fence: TimelineAudioLiveFence::default(),
-            safety_blackout_enqueue_gate: Mutex::new(()),
             open_dmx_safety_write_gate,
-            safety_blackout: Mutex::new(SafetyBlackoutAuthority {
-                engaged: false,
-                epoch: 1,
-                generation: 1,
-            }),
-            safety_blackout_enqueue_reservations: Mutex::new(VecDeque::new()),
             show_serial_dmx_route_status: ShowSerialDmxRouteStatusStore::new(),
             independent_usb_dmx,
         }
@@ -6918,284 +6812,6 @@ impl EngineSharedTelemetry {
         self.queue_push_failure_count.store(0, Ordering::Relaxed);
     }
 
-    fn safety_blackout_authority(&self) -> SafetyBlackoutAuthority {
-        *self
-            .safety_blackout
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    fn try_safety_blackout_authority(&self) -> Result<SafetyBlackoutAuthority, String> {
-        self.safety_blackout
-            .lock()
-            .map(|authority| *authority)
-            .map_err(|_| "Safety blackout authority lock was poisoned".to_string())
-    }
-
-    fn engage_safety_blackout(
-        &self,
-    ) -> Result<(SafetyBlackoutEngageDisposition, SafetyBlackoutAuthority), String> {
-        // Set the nonblocking physical direction latch before taking shared
-        // authority. A USB driver may be wedged in BREAK/MAB/write_all/flush;
-        // S0 must still preempt the engine and network routes without waiting
-        // for that physical mutex.
-        self.open_dmx_safety_write_gate.latch_blackout();
-        let mut authority = self
-            .safety_blackout
-            .lock()
-            .map_err(|_| "Safety blackout authority lock was poisoned".to_string())?;
-        if authority.engaged {
-            return Ok((SafetyBlackoutEngageDisposition::NoOp, *authority));
-        }
-        let (epoch, generation) =
-            protocol::control_plane_command::next_timeline_transport_authority(
-                authority.epoch,
-                authority.generation,
-            )
-            .ok_or_else(|| "Safety blackout authority is exhausted".to_string())?;
-        *authority = SafetyBlackoutAuthority {
-            engaged: true,
-            epoch,
-            generation,
-        };
-        Ok((SafetyBlackoutEngageDisposition::Applied, *authority))
-    }
-
-    /// Fault-only S0 transition for a USB worker that may be stuck holding
-    /// the physical write mutex. The logical authority and nonblocking gate
-    /// latch become engaged first; `physical_gate` says only whether the
-    /// mutex itself was subsequently observed within the bounded interval.
-    /// It is never a physical-zero or fixture-delivery acknowledgement.
-    fn engage_safety_blackout_for_usb_fault(
-        &self,
-        timeout: Duration,
-    ) -> Result<
-        (
-            SafetyBlackoutEngageDisposition,
-            SafetyBlackoutAuthority,
-            Result<(), String>,
-        ),
-        String,
-    > {
-        self.engage_safety_blackout_for_usb_device_fault(timeout, &self.open_dmx_safety_write_gate)
-    }
-
-    /// As `engage_safety_blackout_for_usb_fault`, with the bounded physical
-    /// observation taken on the faulting cable's own gate. The S0 latch is
-    /// shared by every cable gate.
-    fn engage_safety_blackout_for_usb_device_fault(
-        &self,
-        timeout: Duration,
-        physical_gate: &OpenDmxSafetyWriteGate,
-    ) -> Result<
-        (
-            SafetyBlackoutEngageDisposition,
-            SafetyBlackoutAuthority,
-            Result<(), String>,
-        ),
-        String,
-    > {
-        self.open_dmx_safety_write_gate.latch_blackout();
-        let mut authority = self
-            .safety_blackout
-            .lock()
-            .map_err(|_| "Safety blackout authority lock was poisoned".to_string())?;
-        // Hold logical authority while refreshing the latch so a concurrent
-        // release cannot clear it between the fault decision and this commit.
-        // Even if S0 was already engaged, mint a new authority generation:
-        // that fences any release which was authorized before this USB fault.
-        // A later explicit release must observe this fault generation first.
-        self.open_dmx_safety_write_gate.latch_blackout();
-        let (epoch, generation) =
-            protocol::control_plane_command::next_timeline_transport_authority(
-                authority.epoch,
-                authority.generation,
-            )
-            .ok_or_else(|| "Safety blackout authority is exhausted".to_string())?;
-        *authority = SafetyBlackoutAuthority {
-            engaged: true,
-            epoch,
-            generation,
-        };
-        let disposition = SafetyBlackoutEngageDisposition::Applied;
-        let committed = *authority;
-        drop(authority);
-        let physical_gate = physical_gate.engage_blackout_bounded(timeout);
-        Ok((disposition, committed, physical_gate))
-    }
-
-    /// Reserve the authoritative S0 epoch before its priority command is
-    /// queued.  The caller owns `safety_blackout_enqueue_gate`, so a route
-    /// publication cannot observe a clear authority after this returns.
-    fn reserve_safety_blackout_engage(&self) -> Result<SafetyBlackoutEnqueueReservation, String> {
-        self.open_dmx_safety_write_gate.latch_blackout();
-        let mut authority = self
-            .safety_blackout
-            .lock()
-            .map_err(|_| "Safety blackout authority lock was poisoned".to_string())?;
-        let before = *authority;
-        let (disposition, committed) = if authority.engaged {
-            (SafetyBlackoutEngageDisposition::NoOp, before)
-        } else {
-            let (epoch, generation) =
-                protocol::control_plane_command::next_timeline_transport_authority(
-                    authority.epoch,
-                    authority.generation,
-                )
-                .ok_or_else(|| "Safety blackout authority is exhausted".to_string())?;
-            *authority = SafetyBlackoutAuthority {
-                engaged: true,
-                epoch,
-                generation,
-            };
-            (SafetyBlackoutEngageDisposition::Applied, *authority)
-        };
-        Ok(SafetyBlackoutEnqueueReservation {
-            before,
-            disposition,
-            authority: committed,
-        })
-    }
-
-    fn stage_safety_blackout_enqueue_reservation(
-        &self,
-        reservation: SafetyBlackoutEnqueueReservation,
-    ) -> Result<(), String> {
-        self.safety_blackout_enqueue_reservations
-            .lock()
-            .map_err(|_| "Safety blackout enqueue reservations were poisoned".to_string())?
-            .push_back(reservation);
-        Ok(())
-    }
-
-    fn discard_safety_blackout_enqueue_reservation(
-        &self,
-        reservation: SafetyBlackoutEnqueueReservation,
-    ) -> Result<(), String> {
-        let removed = self
-            .safety_blackout_enqueue_reservations
-            .lock()
-            .map_err(|_| "Safety blackout enqueue reservations were poisoned".to_string())?
-            .pop_back()
-            .ok_or_else(|| "Safety blackout enqueue reservation was missing".to_string())?;
-        if removed.authority != reservation.authority
-            || removed.before != reservation.before
-            || removed.disposition != reservation.disposition
-        {
-            return Err("Safety blackout enqueue reservation order was corrupted".to_string());
-        }
-        Ok(())
-    }
-
-    fn take_safety_blackout_enqueue_reservation(
-        &self,
-    ) -> Result<Option<SafetyBlackoutEnqueueReservation>, String> {
-        self.safety_blackout_enqueue_reservations
-            .lock()
-            .map_err(|_| "Safety blackout enqueue reservations were poisoned".to_string())
-            .map(|mut reservations| reservations.pop_front())
-    }
-
-    fn has_pending_safety_blackout_enqueue(&self) -> Result<bool, String> {
-        self.safety_blackout_enqueue_reservations
-            .lock()
-            .map_err(|_| "Safety blackout enqueue reservations were poisoned".to_string())
-            .map(|reservations| !reservations.is_empty())
-    }
-
-    fn rollback_unqueued_safety_blackout_reservation(
-        &self,
-        reservation: SafetyBlackoutEnqueueReservation,
-    ) -> Result<(), String> {
-        if reservation.disposition != SafetyBlackoutEngageDisposition::Applied {
-            return Ok(());
-        }
-        let mut current = self
-            .safety_blackout
-            .lock()
-            .map_err(|_| "Safety blackout authority lock was poisoned".to_string())?;
-        if *current != reservation.authority {
-            return Err(
-                "Safety blackout authority changed while an unqueued reservation was rolled back"
-                    .to_string(),
-            );
-        }
-        *current = reservation.before;
-        self.open_dmx_safety_write_gate
-            .set_blackout_engaged(reservation.before.engaged)?;
-        Ok(())
-    }
-
-    fn release_safety_blackout(
-        &self,
-        expected_epoch: u64,
-        expected_generation: u64,
-    ) -> Result<
-        (
-            SafetyBlackoutReleaseDisposition,
-            SafetyBlackoutAuthority,
-            SafetyBlackoutAuthority,
-        ),
-        String,
-    > {
-        if self.show_serial_dmx_route_status().faulted {
-            return Err(
-                "Safety blackout release is rejected while the USB-DMX route fault remains latched; re-arm and verify the exact machine-local route before releasing S0"
-                    .to_string(),
-            );
-        }
-        if self.any_independent_usb_dmx_route_faulted() {
-            return Err(
-                "Safety blackout release is rejected while a USB-DMX cable fault remains latched; re-arm or stop that cable before releasing S0"
-                    .to_string(),
-            );
-        }
-        let mut authority = self
-            .safety_blackout
-            .lock()
-            .map_err(|_| "Safety blackout authority lock was poisoned".to_string())?;
-        if authority.epoch != expected_epoch || authority.generation != expected_generation {
-            return Err("Safety blackout authority is stale".to_string());
-        }
-        let before = *authority;
-        if !authority.engaged {
-            self.open_dmx_safety_write_gate
-                .set_blackout_engaged(false)?;
-            return Ok((SafetyBlackoutReleaseDisposition::NoOp, before, before));
-        }
-        let (epoch, generation) =
-            protocol::control_plane_command::next_timeline_transport_authority(
-                authority.epoch,
-                authority.generation,
-            )
-            .ok_or_else(|| "Safety blackout authority is exhausted".to_string())?;
-        *authority = SafetyBlackoutAuthority {
-            engaged: false,
-            epoch,
-            generation,
-        };
-        self.open_dmx_safety_write_gate
-            .set_blackout_engaged(false)?;
-        Ok((
-            SafetyBlackoutReleaseDisposition::Applied,
-            before,
-            *authority,
-        ))
-    }
-
-    fn restore_safety_blackout_authority(
-        &self,
-        authority: SafetyBlackoutAuthority,
-    ) -> Result<(), String> {
-        let mut current = self
-            .safety_blackout
-            .lock()
-            .map_err(|_| "Safety blackout authority lock was poisoned".to_string())?;
-        *current = authority;
-        self.open_dmx_safety_write_gate
-            .set_blackout_engaged(authority.engaged)?;
-        Ok(())
-    }
 }
 
 struct EngineWake {
@@ -7256,27 +6872,6 @@ impl EngineHandle {
             output,
             OutputOwnershipGate::for_role(MachineOutputRole::Both),
         )
-    }
-
-    pub fn safety_blackout_authority(&self) -> SafetyBlackoutAuthority {
-        self.shared_telemetry.safety_blackout_authority()
-    }
-
-    /// Strict S0 query for a native mutation admission boundary. A poisoned
-    /// authority lock cannot be interpreted as permission to replace a
-    /// machine-local physical interface.
-    pub fn try_safety_blackout_authority(&self) -> Result<SafetyBlackoutAuthority, String> {
-        self.shared_telemetry.try_safety_blackout_authority()
-    }
-
-    /// Read the lock-free physical Open DMX direction latch. This is separate
-    /// from logical S0 authority because a serial fault latches it before any
-    /// potentially contended status/authority publish.
-    pub fn open_dmx_safety_blackout_latched(&self) -> Result<bool, String> {
-        self.shared_telemetry
-            .open_dmx_safety_write_gate
-            .blackout_engaged()
-            .map_err(|error| format!("Open DMX S0 latch is unavailable: {error}"))
     }
 
     /// Return the central Timeline audio liveness authority shared with the
@@ -7783,15 +7378,11 @@ impl EngineHandle {
     pub fn enable_show_artnet_loopback_route_published(
         &self,
         expected_disabled_output: DmxOutputConfig,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
     ) -> Result<(), String> {
         let (ack, receiver) = mpsc::sync_channel(1);
         self.send(EngineCommand::EnableShowArtNetLoopbackRoutePublished {
             expected_disabled_output,
-            expected_safety_epoch,
-            expected_safety_generation,
             expires_at,
             ack,
         })
@@ -7811,15 +7402,13 @@ impl EngineHandle {
         }
     }
 
-    /// Start the fixed logical Open DMX U0 worker only while the supplied S0
-    /// authority is engaged. The acknowledgement means the exact device was
+    /// Start the fixed logical Open DMX U0 worker. The acknowledgement
+    /// means the exact device was
     /// opened and its initial all-zero BREAK/MAB/write_all/flush transaction
     /// completed; it is deliberately not a fixture acceptance result.
     pub fn enable_show_serial_dmx_safety_blackout_route(
         &self,
         expected_device: io::serial_dmx::VerifiedUsbSerialPortIdentity,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
     ) -> Result<(), String> {
         self.enable_usb_dmx_route_internal(
@@ -7827,8 +7416,6 @@ impl EngineHandle {
             false,
             SHOW_SERIAL_DMX_UNIVERSE,
             expected_device,
-            expected_safety_epoch,
-            expected_safety_generation,
             expires_at,
         )
     }
@@ -7838,15 +7425,11 @@ impl EngineHandle {
         &self,
         universe: u16,
         expected_device: io::serial_dmx::VerifiedUsbSerialPortIdentity,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
     ) -> Result<(), String> {
         self.enable_independent_usb_dmx_route_with_legacy_u0_policy(
             universe,
             expected_device,
-            expected_safety_epoch,
-            expected_safety_generation,
             expires_at,
             false,
         )
@@ -7858,8 +7441,6 @@ impl EngineHandle {
         &self,
         universe: u16,
         expected_device: io::serial_dmx::VerifiedUsbSerialPortIdentity,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
         legacy_u0_invariants: bool,
     ) -> Result<(), String> {
@@ -7868,8 +7449,6 @@ impl EngineHandle {
             legacy_u0_invariants,
             universe,
             expected_device,
-            expected_safety_epoch,
-            expected_safety_generation,
             expires_at,
         )
     }
@@ -7880,8 +7459,6 @@ impl EngineHandle {
         legacy_u0_invariants: bool,
         universe: u16,
         expected_device: io::serial_dmx::VerifiedUsbSerialPortIdentity,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
     ) -> Result<(), String> {
         let (ack, receiver) = mpsc::sync_channel(1);
@@ -7890,8 +7467,6 @@ impl EngineHandle {
             independent,
             legacy_u0_invariants,
             expected_device,
-            expected_safety_epoch,
-            expected_safety_generation,
             expires_at,
             ack,
         })
@@ -7904,50 +7479,30 @@ impl EngineHandle {
     /// Stop only the fixed runtime-only Open DMX worker.
     pub fn stop_show_serial_dmx_safety_blackout_route(
         &self,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
     ) -> Result<(), String> {
-        self.stop_usb_dmx_route_internal(
-            false,
-            SHOW_SERIAL_DMX_UNIVERSE,
-            expected_safety_epoch,
-            expected_safety_generation,
-            expires_at,
-        )
+        self.stop_usb_dmx_route_internal(false, SHOW_SERIAL_DMX_UNIVERSE, expires_at)
     }
 
-    /// Stop the USB-DMX cable of one universe under the exact engaged S0.
+    /// Stop the USB-DMX cable of one universe.
     pub fn stop_usb_dmx_universe_route(
         &self,
         universe: u16,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
     ) -> Result<(), String> {
-        self.stop_usb_dmx_route_internal(
-            true,
-            universe,
-            expected_safety_epoch,
-            expected_safety_generation,
-            expires_at,
-        )
+        self.stop_usb_dmx_route_internal(true, universe, expires_at)
     }
 
     fn stop_usb_dmx_route_internal(
         &self,
         independent: bool,
         universe: u16,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
     ) -> Result<(), String> {
         let (ack, receiver) = mpsc::sync_channel(1);
         self.send(EngineCommand::StopShowSerialDmxSafetyBlackoutRoute {
             universe,
             independent,
-            expected_safety_epoch,
-            expected_safety_generation,
             expires_at,
             ack,
         })
@@ -7964,13 +7519,11 @@ impl EngineHandle {
     /// externally configurable.
     pub fn begin_retire_managed_show_dmx_after_safety_blackout(
         &self,
-        expected_safety: SafetyBlackoutAuthority,
         expected_failure_epoch: u64,
         expires_at: Instant,
     ) -> Result<ManagedShowDmxFailStopOperation, ManagedShowDmxFailStopError> {
         self.begin_managed_dmx_retirement(
             ManagedDmxRetirementScope::ExactShow,
-            expected_safety,
             expected_failure_epoch,
             expires_at,
         )
@@ -7981,13 +7534,11 @@ impl EngineHandle {
     /// keeps its dedicated exact-topology and physical-zero proof.
     pub fn begin_retire_managed_dmx_after_safety_blackout(
         &self,
-        expected_safety: SafetyBlackoutAuthority,
         expected_failure_epoch: u64,
         expires_at: Instant,
     ) -> Result<ManagedDmxRetirementOperation, ManagedShowDmxFailStopError> {
         self.begin_managed_dmx_retirement(
             ManagedDmxRetirementScope::ConfiguredNetwork,
-            expected_safety,
             expected_failure_epoch,
             expires_at,
         ).map(ManagedDmxRetirementOperation)
@@ -7996,7 +7547,6 @@ impl EngineHandle {
     fn begin_managed_dmx_retirement(
         &self,
         scope: ManagedDmxRetirementScope,
-        expected_safety: SafetyBlackoutAuthority,
         expected_failure_epoch: u64,
         expires_at: Instant,
     ) -> Result<ManagedShowDmxFailStopOperation, ManagedShowDmxFailStopError> {
@@ -8007,8 +7557,6 @@ impl EngineHandle {
         if let Err(error) =
             self.send_safety(EngineCommand::RetireManagedShowDmxAfterSafetyBlackout {
                 scope,
-                expected_safety_epoch: expected_safety.epoch,
-                expected_safety_generation: expected_safety.generation,
                 expected_failure_epoch,
                 expires_at,
                 operation: inner,
@@ -8079,15 +7627,11 @@ impl EngineHandle {
     pub fn send_dsf2026_artnet_acceptance_probe(
         &self,
         expected_disabled_output: DmxOutputConfig,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
     ) -> Result<(), Dsf2026ArtNetAcceptanceProbeError> {
         let (ack, receiver) = mpsc::sync_channel(1);
         self.send(EngineCommand::SendDsf2026ArtNetAcceptanceProbe {
             expected_disabled_output,
-            expected_safety_epoch,
-            expected_safety_generation,
             expires_at,
             ack,
         })
@@ -8120,16 +7664,12 @@ impl EngineHandle {
         &self,
         expected_background: VideoOutputSummary,
         expected_foreground: VideoOutputSummary,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
     ) -> Result<(), String> {
         let (ack, receiver) = mpsc::sync_channel(1);
         self.send(EngineCommand::EnableShowSpoutOutputsPublished {
             expected_background,
             expected_foreground,
-            expected_safety_epoch,
-            expected_safety_generation,
             expires_at,
             ack,
         })
@@ -8627,52 +8167,6 @@ impl EngineHandle {
         let command = self
             .prepare_command_for_enqueue(command)
             .map_err(EngineError::InvalidAllocatorCapacity)?;
-        if matches!(command, EngineCommand::SafetyBlackoutEngagePublished { .. }) {
-            // Reserve the S0 authority before the command becomes observable
-            // in the priority queue.  `apply_show_artnet_loopback_route_enable_*`
-            // takes this same gate at its irreversible publication point, so
-            // an S0 that has successfully queued can never lose to a
-            // low-latency live DMX tick in the same engine turn.
-            let _enqueue_gate = self
-                .shared_telemetry
-                .safety_blackout_enqueue_gate
-                .lock()
-                .map_err(|_| {
-                    EngineError::SafetyBlackoutAuthority(
-                        "Safety blackout enqueue gate was poisoned".to_string(),
-                    )
-                })?;
-            let reservation = self
-                .shared_telemetry
-                .reserve_safety_blackout_engage()
-                .map_err(EngineError::SafetyBlackoutAuthority)?;
-            self.shared_telemetry
-                .stage_safety_blackout_enqueue_reservation(reservation)
-                .map_err(EngineError::SafetyBlackoutAuthority)?;
-            return match self.safety_queue.push(QueuedEngineCommand {
-                command,
-                queued_at: Instant::now(),
-            }) {
-                Ok(()) => {
-                    self.wake.notify_command();
-                    Ok(())
-                }
-                Err(_) => {
-                    let rollback = self
-                        .shared_telemetry
-                        .discard_safety_blackout_enqueue_reservation(reservation)
-                        .and_then(|()| {
-                            self.shared_telemetry
-                                .rollback_unqueued_safety_blackout_reservation(reservation)
-                        });
-                    self.shared_telemetry.record_queue_push_failure();
-                    match rollback {
-                        Ok(()) => Err(EngineError::QueueFull),
-                        Err(error) => Err(EngineError::SafetyBlackoutAuthority(error)),
-                    }
-                }
-            };
-        }
         match self.safety_queue.push(QueuedEngineCommand {
             command,
             queued_at: Instant::now(),
@@ -8689,7 +8183,7 @@ impl EngineHandle {
     }
 
     /// Update authored blackout targets atomically. Success follows snapshot
-    /// publication; emergency S0 is never engaged or released here.
+    /// publication.
     pub fn set_output_blackout_published(
         &self,
         target: protocol::control_plane_command::OutputControlTargetRoleV1,
@@ -8725,71 +8219,6 @@ impl EngineHandle {
             timeout,
             "output blackout",
         )
-    }
-
-    /// Engage emergency DMX blackout through the independent priority lane.
-    /// A successful return follows shared-snapshot publication and never
-    /// changes project persistence or history.
-    pub fn safety_blackout_engage_published(
-        &self,
-        expires_at: Instant,
-    ) -> Result<SafetyBlackoutEngageDisposition, String> {
-        let (ack, receiver) = mpsc::sync_channel(1);
-        let outcome = Arc::new(Mutex::new(None));
-        self.send_safety(EngineCommand::SafetyBlackoutEngagePublished {
-            expires_at,
-            completion: SafetyBlackoutPublicationCompletion {
-                ack,
-                outcome: Arc::clone(&outcome),
-            },
-        })
-        .map_err(|error| error.to_string())?;
-        receiver
-            .recv_timeout(Duration::from_secs(3))
-            .map_err(|error| format!("Safety blackout acknowledgement failed: {error}"))??;
-        let acknowledged = outcome
-            .lock()
-            .map_err(|_| "Safety blackout acknowledgement state was poisoned".to_string())?
-            .take()
-            .ok_or_else(|| "Safety blackout acknowledgement omitted its result".to_string());
-        acknowledged
-    }
-
-    /// Release emergency blackout only from the exact authority pair captured
-    /// by the caller's physical-consent fence. A successful return follows
-    /// shared-snapshot publication; failed publication restores the engaged
-    /// latch and its authority pair before returning an error.
-    pub fn safety_blackout_release_published(
-        &self,
-        expected_epoch: u64,
-        expected_generation: u64,
-        expires_at: Instant,
-    ) -> Result<SafetyBlackoutReleaseDisposition, String> {
-        let (ack, receiver) = mpsc::sync_channel(1);
-        let outcome = Arc::new(Mutex::new(None));
-        self.send(EngineCommand::SafetyBlackoutReleasePublished {
-            expected_epoch,
-            expected_generation,
-            expires_at,
-            completion: SafetyBlackoutReleasePublicationCompletion {
-                ack,
-                outcome: Arc::clone(&outcome),
-            },
-        })
-        .map_err(|error| error.to_string())?;
-        receiver
-            .recv_timeout(Duration::from_secs(3))
-            .map_err(|error| {
-                format!("Safety blackout release acknowledgement failed: {error}")
-            })??;
-        let acknowledged = outcome
-            .lock()
-            .map_err(|_| "Safety blackout release acknowledgement state was poisoned".to_string())?
-            .take()
-            .ok_or_else(|| {
-                "Safety blackout release acknowledgement omitted its result".to_string()
-            });
-        acknowledged
     }
 
     /// Allocate compatibility asset identities and reserve all explicit IDs
@@ -12800,8 +12229,6 @@ impl EngineHandle {
             | EngineCommand::Blackout(_)
             | EngineCommand::SetAllBlackout(_)
             | EngineCommand::SetOutputBlackoutPublished { .. }
-            | EngineCommand::SafetyBlackoutEngagePublished { .. }
-            | EngineCommand::SafetyBlackoutReleasePublished { .. }
             | EngineCommand::SetLightingMaster(_)
             | EngineCommand::SetGroupSubmaster { .. }
             | EngineCommand::SetBpm(_)
@@ -20749,14 +20176,6 @@ enum PendingCommandRollback {
         lighting: bool,
         video: bool,
     },
-    /// Safety blackout cannot be undone by a shared-snapshot publication
-    /// failure; the worker republishes the already-engaged latch.
-    SafetyBlackoutKeepApplied,
-    /// Clearing the emergency latch is the less-safe direction. If its
-    /// publication barrier fails, restore the exact engaged authority image.
-    RestoreSafetyBlackoutAuthority {
-        authority: SafetyBlackoutAuthority,
-    },
     ProjectSnapshotApplied,
     RestoreTouchSurface {
         touch_surface: TouchSurfaceSummary,
@@ -21251,7 +20670,6 @@ struct RuntimeShowSerialDmxRoute {
 struct ManagedShowDmxFailStopCompletionEvidence {
     usb_required: bool,
     completion_generation: u64,
-    safety: SafetyBlackoutAuthority,
     failure_epoch: u64,
     dmx_route_configuration_generation: u64,
     serial_status_revision: u64,
@@ -21544,9 +20962,6 @@ struct EngineRuntime {
     output_ownership_gate: OutputOwnershipGate,
     dmx_input_frames: HashMap<u16, RuntimeDmxInputFrame>,
     blackout: bool,
-    /// Runtime-only emergency latch. Project replacement and ordinary
-    /// `Blackout(false)` cannot release it.
-    safety_blackout_engaged: bool,
     clock: BpmClock,
     frame_counter: u64,
     queue_depth_abs_max: usize,
@@ -21986,7 +21401,6 @@ impl EngineRuntime {
             output_ownership_gate,
             dmx_input_frames: HashMap::new(),
             blackout: false,
-            safety_blackout_engaged: false,
             clock: BpmClock::new(120.0, Instant::now()),
             frame_counter: 0,
             queue_depth_abs_max: 0,
@@ -23856,8 +23270,6 @@ impl EngineRuntime {
                     | EngineCommand::DjLinkTimelineBeatJump { .. }
                     | EngineCommand::DjLinkRelease { .. }
                     | EngineCommand::SetOutputBlackoutPublished { .. }
-                    | EngineCommand::SafetyBlackoutEngagePublished { .. }
-                    | EngineCommand::SafetyBlackoutReleasePublished { .. }
                     | EngineCommand::UpsertNodeGraphPublished { .. }
                     | EngineCommand::SetNodeGraphEnabledPublished { .. }
                     | EngineCommand::RemoveNodeGraphPublished { .. }
@@ -25034,8 +24446,13 @@ impl EngineRuntime {
                     }
                 }
             }
-            EngineCommand::SetNetworkDmxRoutesPublished { expected_outputs, routes, expected_safety_epoch, expected_safety_generation, expires_at, ack } => {
-                let applied = self.apply_network_dmx_routes(&expected_outputs, &routes, expected_safety_epoch, expected_safety_generation, expires_at);
+            EngineCommand::SetNetworkDmxRoutesPublished {
+                expected_outputs,
+                routes,
+                expires_at,
+                ack,
+            } => {
+                let applied = self.apply_network_dmx_routes(&expected_outputs, &routes, expires_at);
                 let (result, rollback) = match applied {
                     Ok(rollback) => (Ok(()), PendingCommandRollback::RestoreNetworkDmxRoutes(rollback)),
                     Err(error) => (Err(error), PendingCommandRollback::KeepApplied),
@@ -25092,8 +24509,6 @@ impl EngineRuntime {
             }
             EngineCommand::EnableShowArtNetLoopbackRoutePublished {
                 expected_disabled_output,
-                expected_safety_epoch,
-                expected_safety_generation,
                 expires_at,
                 ack,
             } => {
@@ -25109,11 +24524,7 @@ impl EngineRuntime {
                             .to_string(),
                     )
                 } else {
-                    self.apply_show_artnet_loopback_route_enable(
-                        &expected_disabled_output,
-                        expected_safety_epoch,
-                        expected_safety_generation,
-                    )
+                    self.apply_show_artnet_loopback_route_enable(&expected_disabled_output)
                 };
                 self.pending_command_acks.push(PendingCommandAck {
                     ack: PendingCommandAckSender::Plain(ack),
@@ -25128,8 +24539,6 @@ impl EngineRuntime {
                 independent,
                 legacy_u0_invariants,
                 expected_device,
-                expected_safety_epoch,
-                expected_safety_generation,
                 expires_at,
                 ack,
             } => {
@@ -25139,18 +24548,12 @@ impl EngineRuntime {
                             .to_string(),
                     )
                 } else if !independent && universe == SHOW_SERIAL_DMX_UNIVERSE {
-                    self.apply_show_serial_dmx_safety_blackout_route_enable(
-                        &expected_device,
-                        expected_safety_epoch,
-                        expected_safety_generation,
-                    )
+                    self.apply_show_serial_dmx_safety_blackout_route_enable(&expected_device)
                 } else {
                     self.apply_independent_usb_dmx_route_enable_with_legacy_u0_policy(
                         legacy_u0_invariants,
                         universe,
                         &expected_device,
-                        expected_safety_epoch,
-                        expected_safety_generation,
                     )
                 };
                 // This is host-local runtime state only. Waiting for an
@@ -25161,31 +24564,20 @@ impl EngineRuntime {
             EngineCommand::StopShowSerialDmxSafetyBlackoutRoute {
                 universe,
                 independent,
-                expected_safety_epoch,
-                expected_safety_generation,
                 expires_at,
                 ack,
             } => {
                 let result = if Instant::now() > expires_at {
                     Err("Show serial DMX worker stop expired before engine execution".to_string())
                 } else if !independent && universe == SHOW_SERIAL_DMX_UNIVERSE {
-                    self.apply_show_serial_dmx_safety_blackout_route_stop(
-                        expected_safety_epoch,
-                        expected_safety_generation,
-                    )
+                    self.apply_show_serial_dmx_safety_blackout_route_stop()
                 } else {
-                    self.apply_independent_usb_dmx_route_stop(
-                        universe,
-                        expected_safety_epoch,
-                        expected_safety_generation,
-                    )
+                    self.apply_independent_usb_dmx_route_stop(universe)
                 };
                 let _ = ack.send(result);
             }
             EngineCommand::RetireManagedShowDmxAfterSafetyBlackout {
                 scope,
-                expected_safety_epoch,
-                expected_safety_generation,
                 expected_failure_epoch,
                 expires_at,
                 operation,
@@ -25204,8 +24596,6 @@ impl EngineRuntime {
                     }
                     let result = self.apply_managed_dmx_retirement_for_scope(
                         scope,
-                        expected_safety_epoch,
-                        expected_safety_generation,
                         expected_failure_epoch,
                         &operation,
                     );
@@ -25219,8 +24609,6 @@ impl EngineRuntime {
             }
             EngineCommand::SendDsf2026ArtNetAcceptanceProbe {
                 expected_disabled_output,
-                expected_safety_epoch,
-                expected_safety_generation,
                 expires_at,
                 ack,
             } => {
@@ -25229,11 +24617,7 @@ impl EngineRuntime {
                         "DSF2026 Art-Net acceptance probe expired before engine execution",
                     ))
                 } else {
-                    self.send_dsf2026_artnet_acceptance_probe(
-                        &expected_disabled_output,
-                        expected_safety_epoch,
-                        expected_safety_generation,
-                    )
+                    self.send_dsf2026_artnet_acceptance_probe(&expected_disabled_output)
                 };
                 // No project/runtime state is changed by the probe, so its
                 // acknowledgement must not wait for an unrelated snapshot
@@ -25244,8 +24628,6 @@ impl EngineRuntime {
             EngineCommand::EnableShowSpoutOutputsPublished {
                 expected_background,
                 expected_foreground,
-                expected_safety_epoch,
-                expected_safety_generation,
                 expires_at,
                 ack,
             } => {
@@ -25257,12 +24639,7 @@ impl EngineRuntime {
                 let result = if Instant::now() > expires_at {
                     Err("Show Spout output activation expired before engine execution".to_string())
                 } else {
-                    self.apply_show_spout_outputs_enable(
-                        &expected_background,
-                        &expected_foreground,
-                        expected_safety_epoch,
-                        expected_safety_generation,
-                    )
+                    self.apply_show_spout_outputs_enable(&expected_background, &expected_foreground)
                 };
                 self.pending_command_acks.push(PendingCommandAck {
                     ack: PendingCommandAckSender::Plain(ack),
@@ -25420,95 +24797,6 @@ impl EngineRuntime {
                         video: before.1,
                     },
                     publication_error: "Engine snapshot was busy; output blackout was not published",
-                });
-            }
-            EngineCommand::SafetyBlackoutEngagePublished {
-                expires_at,
-                completion,
-            } => {
-                // A public priority enqueue reserves the authority before it
-                // enters `safety_queue`; consume that exact receipt rather
-                // than attempting to advance the epoch a second time. Direct
-                // runtime tests retain the old unreserved behavior.
-                let reservation = self
-                    .shared_telemetry
-                    .take_safety_blackout_enqueue_reservation();
-                let result = match reservation {
-                    Ok(Some(reservation)) => {
-                        self.safety_blackout_engaged = reservation.authority.engaged;
-                        match completion.outcome.lock() {
-                            Ok(mut slot) => {
-                                *slot = Some(reservation.disposition);
-                                Ok(())
-                            }
-                            Err(_) => {
-                                Err("Safety blackout acknowledgement state was poisoned"
-                                    .to_string())
-                            }
-                        }
-                    }
-                    Ok(None) if Instant::now() > expires_at => {
-                        Err("Safety blackout expired before engine execution".to_string())
-                    }
-                    Ok(None) => match self.shared_telemetry.engage_safety_blackout() {
-                        Ok((disposition, authority)) => {
-                            self.safety_blackout_engaged = authority.engaged;
-                            match completion.outcome.lock() {
-                                Ok(mut slot) => {
-                                    *slot = Some(disposition);
-                                    Ok(())
-                                }
-                                Err(_) => Err("Safety blackout acknowledgement state was poisoned"
-                                    .to_string()),
-                            }
-                        }
-                        Err(error) => Err(error),
-                    },
-                    Err(error) => Err(error),
-                };
-                self.pending_command_acks.push(PendingCommandAck {
-                    ack: PendingCommandAckSender::Plain(completion.ack),
-                    result,
-                    rollback: PendingCommandRollback::SafetyBlackoutKeepApplied,
-                    publication_error:
-                        "Engine snapshot was busy; emergency blackout remains engaged",
-                });
-            }
-            EngineCommand::SafetyBlackoutReleasePublished {
-                expected_epoch,
-                expected_generation,
-                expires_at,
-                completion,
-            } => {
-                let mut rollback = PendingCommandRollback::KeepApplied;
-                let result = if Instant::now() > expires_at {
-                    Err("Safety blackout release expired before engine execution".to_string())
-                } else {
-                    match completion.outcome.lock() {
-                        Ok(mut slot) => match self
-                            .shared_telemetry
-                            .release_safety_blackout(expected_epoch, expected_generation)
-                        {
-                            Ok((disposition, before, after)) => {
-                                self.safety_blackout_engaged = after.engaged;
-                                *slot = Some(disposition);
-                                rollback = PendingCommandRollback::RestoreSafetyBlackoutAuthority {
-                                    authority: before,
-                                };
-                                Ok(())
-                            }
-                            Err(error) => Err(error),
-                        },
-                        Err(_) => Err("Safety blackout release acknowledgement state was poisoned"
-                            .to_string()),
-                    }
-                };
-                self.pending_command_acks.push(PendingCommandAck {
-                    ack: PendingCommandAckSender::Plain(completion.ack),
-                    result,
-                    rollback,
-                    publication_error:
-                        "Engine snapshot was busy; emergency blackout release was rolled back",
                 });
             }
             EngineCommand::SetLightingMaster(master) => {
@@ -31711,8 +30999,6 @@ impl EngineRuntime {
                 && matches!(
                     &pending.rollback,
                     PendingCommandRollback::ProjectSnapshotApplied
-                        | PendingCommandRollback::SafetyBlackoutKeepApplied
-                        | PendingCommandRollback::RestoreSafetyBlackoutAuthority { .. }
                         | PendingCommandRollback::RestoreFixtureGroupState { .. }
                         | PendingCommandRollback::RestoreFixturePatchBatch { .. }
                         | PendingCommandRollback::RestoreStageMapPresets { .. }
@@ -32198,25 +31484,10 @@ impl EngineRuntime {
                 }
             }
             PendingCommandRollback::KeepApplied
-            | PendingCommandRollback::SafetyBlackoutKeepApplied
             | PendingCommandRollback::ProjectSnapshotApplied => {}
             PendingCommandRollback::RestoreOutputBlackout { lighting, video } => {
                 self.blackout = lighting;
                 self.video_blackout = video;
-            }
-            PendingCommandRollback::RestoreSafetyBlackoutAuthority { authority } => {
-                if self
-                    .shared_telemetry
-                    .restore_safety_blackout_authority(authority)
-                    .is_ok()
-                {
-                    self.safety_blackout_engaged = authority.engaged;
-                } else {
-                    // Poisoned shared authority is already fail-closed: no
-                    // caller can acquire a fresh release fence. Preserve the
-                    // safer local latch as well.
-                    self.safety_blackout_engaged = true;
-                }
             }
             PendingCommandRollback::RestoreTouchSurface {
                 touch_surface,
@@ -34048,35 +33319,12 @@ impl EngineRuntime {
         self.advance_video_output_fades(now);
         self.expire_effect_transitions(now);
 
-        // S0 safety is sampled fail-closed for preview telemetry. Sender
-        // boundaries use the shared logical authority and atomic latch; they
-        // never wait on the USB physical mutex while a serial driver may be
-        // stuck in BREAK/MAB/write_all/flush.
-        let shared_telemetry = Arc::clone(&self.shared_telemetry);
-        let shared_safety_blackout_engaged = shared_telemetry
-            .safety_blackout
-            .lock()
-            .map(|authority| authority.engaged)
-            .unwrap_or(true)
-            || shared_telemetry
-                .open_dmx_safety_write_gate
-                .blackout_engaged()
-                .unwrap_or(true);
-        let effective_safety_blackout =
-            self.safety_blackout_engaged || shared_safety_blackout_engaged;
-        let mut frames_by_universe = if effective_safety_blackout {
-            self.dmx_preview_universes()
-                .into_iter()
-                .map(|universe| (universe, [0u8; 512]))
-                .collect()
-        } else {
-            self.render_dmx_preview_frames(now)
-        };
-        // Neither authored DMX blackout nor S0 may mix historical live values.
+        let mut frames_by_universe = self.render_dmx_preview_frames(now);
+        // Authored DMX blackout may not mix historical live values.
         if let Some(transition) = self
             .timeline_follow_transition
             .as_ref()
-            .filter(|_| !self.blackout && !effective_safety_blackout)
+            .filter(|_| !self.blackout)
         {
             let elapsed_ms = now
                 .saturating_duration_since(transition.started_at)
@@ -34102,32 +33350,17 @@ impl EngineRuntime {
         let frame = frames_by_universe
             .get(&self.output.universe)
             .copied()
-            .unwrap_or_else(|| {
-                if effective_safety_blackout {
-                    [0u8; 512]
-                } else {
-                    self.render_dmx_frame_for_universe(self.output.universe, now)
-                }
-            });
+            .unwrap_or_else(|| self.render_dmx_frame_for_universe(self.output.universe, now));
         // Capture the completed U0 buffer before any independent route drains
         // its local map. The USB route mirrors the same completed show U0 as
         // the fixed Art-Net route; it never rerenders fixture values.
         let mut show_serial_u0_frame = frames_by_universe
             .get(&SHOW_SERIAL_DMX_UNIVERSE)
             .copied()
-            .unwrap_or_else(|| {
-                if effective_safety_blackout {
-                    [0u8; 512]
-                } else {
-                    self.render_dmx_frame_for_universe(SHOW_SERIAL_DMX_UNIVERSE, now)
-                }
-            });
+            .unwrap_or_else(|| self.render_dmx_frame_for_universe(SHOW_SERIAL_DMX_UNIVERSE, now));
         enforce_show_serial_dmx_u0_invariants(&mut show_serial_u0_frame);
-        let independent_usb_dmx_frames = self.capture_independent_usb_dmx_frames(
-            &frames_by_universe,
-            effective_safety_blackout,
-            now,
-        );
+        let independent_usb_dmx_frames =
+            self.capture_independent_usb_dmx_frames(&frames_by_universe, now);
         self.last_frame = frame;
         self.last_frames_by_universe = frames_by_universe.clone();
 
@@ -34161,7 +33394,6 @@ impl EngineRuntime {
                 &frame,
                 now,
                 lighting_allowed,
-                &shared_telemetry,
             );
             let recovery = self.dmx_sender_recovery.clone();
             self.record_dmx_route_send_outcome(0, main_output.universe, outcome, &recovery, now);
@@ -34180,13 +33412,7 @@ impl EngineRuntime {
             let config = self.additional_dmx_outputs[index].config.clone();
             let frame = frames_by_universe
                 .remove(&config.universe)
-                .unwrap_or_else(|| {
-                    if effective_safety_blackout {
-                        [0u8; 512]
-                    } else {
-                        self.render_dmx_frame_for_universe(config.universe, now)
-                    }
-                });
+                .unwrap_or_else(|| self.render_dmx_frame_for_universe(config.universe, now));
             let route_index = index + 1;
             if !config.enabled {
                 let recovery = self.additional_dmx_outputs[index].recovery.clone();
@@ -34207,7 +33433,6 @@ impl EngineRuntime {
                 &frame,
                 now,
                 lighting_allowed,
-                &shared_telemetry,
             );
             let recovery = output.recovery.clone();
             self.record_dmx_route_send_outcome(
@@ -34230,8 +33455,8 @@ impl EngineRuntime {
                 // failed send clears `dmx_sender`, and any route mutation or
                 // extra output similarly breaks the simultaneous-mirror
                 // contract. Never enqueue another USB live frame after that
-                // point; fault keeps engine S0 while USB stays zero-only
-                // until an explicit fresh arm. Art-Net route/delivery truth
+                // point; the faulted cable stays zero-only until an
+                // explicit fresh arm. Art-Net route/delivery truth
                 // is independent and must be observed separately.
                 self.fault_show_serial_dmx_route(
                     "the exact enabled Art-Net 127.0.0.1:6454/U0 Unity mirror was absent, changed, or failed during the current tick",
@@ -34242,11 +33467,10 @@ impl EngineRuntime {
                         .show_serial_dmx_route
                         .as_mut()
                         .expect("presence was checked");
-                    send_dmx_frame_at_safety_boundary(
+                    send_dmx_frame_to_sender(
                         &mut route.sender,
                         SHOW_SERIAL_DMX_UNIVERSE,
                         &show_serial_u0_frame,
-                        &shared_telemetry,
                     )
                 };
                 if let Err(error) = send_result {
@@ -34256,21 +33480,26 @@ impl EngineRuntime {
                 } else {
                     let (artnet_mirror_live, artnet_mirror_detail) =
                         self.show_serial_dmx_artnet_mirror_status();
+                    let cable_zero = self
+                        .shared_telemetry
+                        .open_dmx_safety_write_gate
+                        .blackout_engaged()
+                        .unwrap_or(true);
                     self.shared_telemetry
                         .set_show_serial_dmx_route_status(ShowSerialDmxRouteStatus {
                             active: true,
-                            zero_frame_queued: effective_safety_blackout,
+                            zero_frame_queued: cable_zero,
                             zero_frame_physical_write_completed: self
                                 .shared_telemetry
                                 .show_serial_dmx_route_status()
                                 .zero_frame_physical_write_completed,
-                            live_frame_queued: !effective_safety_blackout,
+                            live_frame_queued: !cable_zero,
                             worker_shutdown_completed: false,
                             faulted: false,
                             artnet_mirror_live,
                             artnet_mirror_detail,
-                            detail: if effective_safety_blackout {
-                                "Open DMX worker is active with the latest S0 zero frame queued. Queue acceptance is not fixture or wire-delivery verification.".to_string()
+                            detail: if cable_zero {
+                                "Open DMX worker is active with a zero frame queued. Queue acceptance is not fixture or wire-delivery verification.".to_string()
                             } else {
                                 "Open DMX worker is active; the completed U0 mirror frame is queued at show cadence. Queue acceptance is not fixture or wire-delivery verification.".to_string()
                             },
@@ -34278,11 +33507,7 @@ impl EngineRuntime {
                 }
             }
         }
-        self.send_independent_usb_dmx_frames(
-            &independent_usb_dmx_frames,
-            lighting_allowed,
-            effective_safety_blackout,
-        );
+        self.send_independent_usb_dmx_frames(&independent_usb_dmx_frames, lighting_allowed);
         if self.last_dmx_output_count > 0 {
             if intentional_early_tick {
                 self.record_dmx_output_tick_kind(now, true);
@@ -34586,7 +33811,7 @@ impl EngineRuntime {
 
     fn render_dmx_frame_for_universe(&self, universe: u16, now: Instant) -> [u8; 512] {
         let mut frame = [0u8; 512];
-        if !(self.blackout || self.safety_blackout_engaged) {
+        if !self.blackout {
             self.render_dmx_frame(&mut frame, universe, now);
             let strict_show_artnet_u0 = universe == SHOW_ARTNET_LOOPBACK_UNIVERSE
                 && show_artnet_loopback_route_is_exact_enabled(&self.output);
@@ -52162,10 +51387,8 @@ impl EngineRuntime {
             dmx_outputs: self.dmx_output_snapshot(),
             lighting_master: self.lighting_master,
             submasters: self.submaster_snapshot(),
-            blackout: self.blackout || self.safety_blackout_engaged,
+            blackout: self.blackout,
             authored_blackout: self.blackout,
-            safety_blackout_engaged: self.safety_blackout_engaged
-                || self.shared_telemetry.safety_blackout_authority().engaged,
             clock: self.clock.snapshot(self.last_tick),
             stage_map: self.stage_map,
             stage_map_presets: self.stage_map_presets.clone(),
@@ -52288,11 +51511,8 @@ impl EngineRuntime {
             bpm: self.clock.project_bpm,
             ..ClockSnapshot::default()
         };
-        // Persist only the authored blackout bit. The emergency S0 latch is
-        // runtime-only and survives project replacement until an authorized
-        // R4 release explicitly clears it.
+        // Persist only the authored blackout bit.
         snapshot.blackout = self.blackout;
-        snapshot.safety_blackout_engaged = false;
         // Runtime clip selection/queue/playhead is intentionally skipped by
         // serde, and is also cleared for callers which inspect this in-memory
         // snapshot before serializing it.
@@ -52361,8 +51581,6 @@ impl EngineRuntime {
     fn apply_show_artnet_loopback_route_enable_with_sender_factory<F>(
         &mut self,
         expected_disabled_output: &DmxOutputConfig,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         mut create_sender: F,
     ) -> Result<(), String>
     where
@@ -52419,40 +51637,6 @@ impl EngineRuntime {
             ..expected_disabled_output.clone()
         };
         let sender = create_sender(&enabled_output, true)?;
-        // Safety engage uses a priority queue on another worker. Linearize
-        // the route commit against the priority-enqueue gate after opening
-        // but before publishing any live route. A successfully queued S0 has
-        // already reserved its authority epoch, while an S0 that arrives
-        // later cannot enqueue until this non-live commit has finished.
-        // Clone the Arc before taking the guards so they remain independent
-        // of the `self` borrow through the complete output/sender mutation.
-        let shared_telemetry = Arc::clone(&self.shared_telemetry);
-        let _safety_enqueue_gate = shared_telemetry
-            .safety_blackout_enqueue_gate
-            .lock()
-            .map_err(|_| {
-                "Safety blackout enqueue gate was poisoned before show Art-Net loopback activation"
-                    .to_string()
-            })?;
-        let safety = shared_telemetry.safety_blackout.lock().map_err(|_| {
-            "Safety blackout authority lock was poisoned before show Art-Net loopback activation"
-                .to_string()
-        })?;
-        if shared_telemetry.has_pending_safety_blackout_enqueue()? {
-            return Err(
-                "Show Art-Net loopback route activation was superseded by a queued emergency blackout"
-                    .to_string(),
-            );
-        }
-        if safety.engaged
-            || safety.epoch != expected_safety_epoch
-            || safety.generation != expected_safety_generation
-        {
-            return Err(
-                "Show Art-Net loopback route activation was superseded by an emergency blackout authority change"
-                    .to_string(),
-            );
-        }
         self.output = enabled_output;
         self.dmx_sender = sender;
         self.dmx_sender_recovery = DmxRouteRecovery::default();
@@ -52465,13 +51649,9 @@ impl EngineRuntime {
     fn apply_show_artnet_loopback_route_enable(
         &mut self,
         expected_disabled_output: &DmxOutputConfig,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
     ) -> Result<(), String> {
         self.apply_show_artnet_loopback_route_enable_with_sender_factory(
             expected_disabled_output,
-            expected_safety_epoch,
-            expected_safety_generation,
             create_verified_show_artnet_loopback_sender,
         )
     }
@@ -52479,13 +51659,9 @@ impl EngineRuntime {
     fn apply_show_serial_dmx_safety_blackout_route_enable(
         &mut self,
         expected_device: &io::serial_dmx::VerifiedUsbSerialPortIdentity,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
     ) -> Result<(), String> {
         self.apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
             expected_device,
-            expected_safety_epoch,
-            expected_safety_generation,
             create_verified_show_serial_dmx_sender_bounded,
         )
     }
@@ -52493,8 +51669,6 @@ impl EngineRuntime {
     fn apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory<F>(
         &mut self,
         expected_device: &io::serial_dmx::VerifiedUsbSerialPortIdentity,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         create_sender: F,
     ) -> Result<(), String>
     where
@@ -52530,9 +51704,8 @@ impl EngineRuntime {
         // A timed-out shutdown drops its JoinHandle to keep Stop bounded, but
         // the detached driver call may still resume later. Do not create a
         // second worker from `route = None`; authoritative status must prove
-        // the prior worker joined first. A completed fault may re-arm only
-        // under both already-latched S0 authorities, and only its fresh
-        // initial physical zero receipt clears the sticky fault below.
+        // the prior worker joined first. Only a fresh initial physical zero
+        // receipt clears a sticky fault below.
         let prior_status = self
             .shared_telemetry
             .try_show_serial_dmx_route_status_snapshot()
@@ -52541,34 +51714,8 @@ impl EngineRuntime {
                     "Show serial DMX worker activation was rejected because prior route status is unavailable: {error}"
                 )
             })?;
-        let (safety_authority_engaged, physical_s0_latched) = if prior_status.status.faulted {
-            let safety = self
-                .shared_telemetry
-                .try_safety_blackout_authority()
-                .map_err(|error| {
-                    format!(
-                        "Show serial DMX fault recovery was rejected because logical S0 authority is unavailable: {error}"
-                    )
-                })?;
-            let physical_s0_latched = self
-                .shared_telemetry
-                .open_dmx_safety_write_gate
-                .blackout_engaged()
-                .map_err(|error| {
-                    format!(
-                        "Show serial DMX fault recovery was rejected because physical S0 latch is unavailable: {error}"
-                    )
-                })?;
-            (safety.engaged, physical_s0_latched)
-        } else {
-            (false, false)
-        };
-        require_show_serial_dmx_enable_admission(
-            &prior_status.status,
-            safety_authority_engaged,
-            physical_s0_latched,
-        )
-        .map_err(|error| format!("Show serial DMX worker activation was rejected: {error}"))?;
+        require_show_serial_dmx_enable_admission(&prior_status.status)
+            .map_err(|error| format!("Show serial DMX worker activation was rejected: {error}"))?;
         // USB-DMX is the physical primary only while the fixed Unity Art-Net
         // mirror is live alongside it. Do not promote the USB worker to a
         // stand-alone show route if the exact local ArtDmx U0 sender is
@@ -52601,26 +51748,9 @@ impl EngineRuntime {
             &self.shared_telemetry.open_dmx_safety_write_gate,
         )?;
         let shared_telemetry = Arc::clone(&self.shared_telemetry);
-        let _safety_enqueue_gate = shared_telemetry
-            .safety_blackout_enqueue_gate
-            .lock()
-            .map_err(|_| {
-                "Safety blackout enqueue gate was poisoned before show serial DMX activation"
-                    .to_string()
-            })?;
-        let safety = shared_telemetry.safety_blackout.lock().map_err(|_| {
-            "Safety blackout authority lock was poisoned before show serial DMX activation"
-                .to_string()
-        })?;
-        if safety.epoch != expected_safety_epoch || safety.generation != expected_safety_generation
-        {
-            return Err("Show serial DMX worker requires the exact currently-observed S0 safety blackout authority".to_string());
-        }
-        drop(safety);
-        // Keep the physical direction zero-only even if a concurrent release
-        // reaches the shared authority while this bounded receipt waits. The
-        // sender is not retained until the real worker completes one zero
-        // BREAK/MAB/write_all/flush transaction.
+        // Keep the physical direction zero-only while this bounded receipt
+        // waits. The sender is not retained until the real worker completes
+        // one zero BREAK/MAB/write_all/flush transaction.
         let _zero_write_hold = match shared_telemetry
             .open_dmx_safety_write_gate
             .reserve_startup_zero_write_bounded(SHOW_SERIAL_DMX_ZERO_WRITE_TIMEOUT)
@@ -52628,13 +51758,13 @@ impl EngineRuntime {
             Ok(reservation) => reservation,
             Err(error) => {
                 let _ = shared_telemetry
-                    .engage_safety_blackout_for_usb_fault(SHOW_SERIAL_DMX_ZERO_WRITE_TIMEOUT);
-                self.safety_blackout_engaged = true;
+                    .open_dmx_safety_write_gate
+                    .engage_blackout_bounded(SHOW_SERIAL_DMX_ZERO_WRITE_TIMEOUT);
                 let shutdown_error = sender
                     .shutdown_open_dmx_bounded(SHOW_SERIAL_DMX_ZERO_WRITE_TIMEOUT)
                     .err();
                 let detail = format!(
-                    "Show serial DMX worker could not reserve the physical S0 zero write within the bounded interval: {error}. No physical zero transaction was queued or confirmed; a fixture may retain its last look. Engine S0 remains engaged; inspect the separate Art-Net mirror state before claiming Art-Net delivery. USB electrical safety is unverified. bounded shutdown fault={}",
+                    "Show serial DMX worker could not reserve the physical zero write within the bounded interval: {error}. No physical zero transaction was queued or confirmed; a fixture may retain its last look. Inspect the separate Art-Net mirror state before claiming Art-Net delivery. USB electrical safety is unverified. bounded shutdown fault={}",
                     shutdown_error.as_deref().unwrap_or("none"),
                 );
                 shared_telemetry.set_show_serial_dmx_route_status(ShowSerialDmxRouteStatus {
@@ -52648,7 +51778,6 @@ impl EngineRuntime {
                     artnet_mirror_detail: artnet_mirror_detail.clone(),
                     detail: detail.clone(),
                 });
-                self.safety_blackout_engaged = true;
                 self.last_error = Some(detail.clone());
                 return Err(detail);
             }
@@ -52661,7 +51790,7 @@ impl EngineRuntime {
                     &shared_telemetry,
                     &mut sender,
                     false,
-                    "could not prepare its initial S0 blackout receipt",
+                    "could not prepare its initial zero receipt",
                     error,
                 );
                 return Err(detail);
@@ -52674,7 +51803,7 @@ impl EngineRuntime {
                     &shared_telemetry,
                     &mut sender,
                     false,
-                    "could not queue its initial S0 blackout",
+                    "could not queue its initial zero frame",
                     error,
                 );
                 return Err(detail);
@@ -52687,11 +51816,17 @@ impl EngineRuntime {
                 &shared_telemetry,
                 &mut sender,
                 zero_queued,
-                "did not complete its initial physical S0 zero write",
+                "did not complete its initial physical zero write",
                 error,
             );
             return Err(detail);
         }
+        // The initial zero completed: this fresh worker may now carry the
+        // completed U0 mirror. Clearing the cable latch is the only exit from
+        // a previous fault or stop on this cable.
+        shared_telemetry
+            .open_dmx_safety_write_gate
+            .set_blackout_engaged(false)?;
         self.show_serial_dmx_route = Some(RuntimeShowSerialDmxRoute {
             sender: Some(sender),
         });
@@ -52706,14 +51841,14 @@ impl EngineRuntime {
             faulted: false,
             artnet_mirror_live,
             artnet_mirror_detail,
-            detail: "Open DMX worker started after its initial physical zero transaction. The existing safety blackout state is preserved; clear S0 admits the completed U0 mirror. This is not fixture or wire-delivery verification.".to_string(),
+            detail: "Open DMX worker started after its initial physical zero transaction; the completed U0 mirror follows. This is not fixture or wire-delivery verification.".to_string(),
         });
         Ok(())
     }
 
     /// An Open-DMX worker exists at this point, so every activation failure
     /// must consume it through the bounded shutdown path and leave an
-    /// observable sticky S0 fault.  In particular, receipt preparation and
+    /// observable sticky cable fault.  In particular, receipt preparation and
     /// queue admission are not allowed to fall through `?` into a default
     /// "stopped" status while a failed worker is still owned by this call.
     fn fail_show_serial_dmx_activation_after_worker_creation(
@@ -52725,13 +51860,13 @@ impl EngineRuntime {
         error: String,
     ) -> String {
         let _ = shared_telemetry
-            .engage_safety_blackout_for_usb_fault(SHOW_SERIAL_DMX_ZERO_WRITE_TIMEOUT);
+            .open_dmx_safety_write_gate
+            .engage_blackout_bounded(SHOW_SERIAL_DMX_ZERO_WRITE_TIMEOUT);
         let shutdown_error = sender
             .shutdown_open_dmx_bounded(SHOW_SERIAL_DMX_ZERO_WRITE_TIMEOUT)
             .err();
-        self.safety_blackout_engaged = true;
         let detail = format!(
-            "Show serial DMX worker {stage}: {error}. Initial S0 queue acceptance={zero_frame_queued}; physical zero completion=false; bounded shutdown fault={}. S0 remains engaged; a fixture may retain its last look, and USB electrical safety is unverified.",
+            "Show serial DMX worker {stage}: {error}. Initial zero queue acceptance={zero_frame_queued}; physical zero completion=false; bounded shutdown fault={}. The cable stays zero-only; a fixture may retain its last look, and USB electrical safety is unverified.",
             shutdown_error.as_deref().unwrap_or("none"),
         );
         let (artnet_mirror_live, artnet_mirror_detail) =
@@ -52757,8 +51892,6 @@ impl EngineRuntime {
     /// after the consumed operation crosses commit.
     fn managed_show_dmx_fail_stop_authority_preflight(
         &self,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expected_failure_epoch: u64,
     ) -> ManagedShowDmxFailStopAuthorityCheck {
         let ownership = self.output_ownership_gate.status();
@@ -52771,23 +51904,6 @@ impl EngineRuntime {
         {
             return ManagedShowDmxFailStopAuthorityCheck::RejectedBeforeCommit(
                 "Managed show DMX fail-stop requires the exact Failed/Standby local Both failure fence epoch"
-                    .to_string(),
-            );
-        }
-        let safety = match self.shared_telemetry.try_safety_blackout_authority() {
-            Ok(safety) => safety,
-            Err(error) => {
-                return ManagedShowDmxFailStopAuthorityCheck::InDoubtAfterCommit(format!(
-                    "Managed show DMX fail-stop cannot prove current S0 authority: {error}"
-                ));
-            }
-        };
-        if !safety.engaged
-            || safety.epoch != expected_safety_epoch
-            || safety.generation != expected_safety_generation
-        {
-            return ManagedShowDmxFailStopAuthorityCheck::RejectedBeforeCommit(
-                "Managed show DMX fail-stop requires its exact already-engaged S0 authority"
                     .to_string(),
             );
         }
@@ -52817,18 +51933,6 @@ impl EngineRuntime {
     /// a harmless retry/cancellation and must subsequently be all-deny
     /// retired by the command handler.
     fn managed_show_dmx_fail_stop_topology_preflight(&self, scope: ManagedDmxRetirementScope) -> Result<(), String> {
-        if !self
-            .shared_telemetry
-            .open_dmx_safety_write_gate
-            .blackout_engaged()
-            .map_err(|error| {
-                format!("Managed show DMX fail-stop cannot read physical S0 latch: {error}")
-            })?
-        {
-            return Err(
-                "Managed show DMX fail-stop requires the physical Open DMX S0 latch".to_string(),
-            );
-        }
         if (scope == ManagedDmxRetirementScope::ExactShow
             && (!self.additional_dmx_outputs.is_empty()
                 || !self.independent_usb_dmx_terminal_absent()))
@@ -52906,15 +52010,10 @@ impl EngineRuntime {
 
     fn exact_managed_show_dmx_fail_stop_completion(
         &self,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expected_failure_epoch: u64,
     ) -> Option<ManagedShowDmxFailStopCompletionEvidence> {
         let evidence = self.managed_show_dmx_fail_stop_completion?;
         if evidence.completion_generation == 0
-            || !evidence.safety.engaged
-            || evidence.safety.epoch != expected_safety_epoch
-            || evidence.safety.generation != expected_safety_generation
             || evidence.failure_epoch != expected_failure_epoch
             || evidence.dmx_route_configuration_generation
                 != self.dmx_route_configuration_generation
@@ -53015,7 +52114,7 @@ impl EngineRuntime {
 
     /// Retire any remaining runtime senders after an admitted transaction did
     /// not prove completion.  This is deliberately not a success path: it
-    /// preserves S0, records a fault if USB is still present, leaves the
+    /// records a fault if USB is still present, leaves the
     /// ownership gate Failed, and never recreates a route or returns a receipt.
     fn best_effort_retire_managed_show_dmx_after_fail_stop_error(&mut self, cause: &str) {
         self.clear_managed_show_dmx_fail_stop_completion();
@@ -53059,97 +52158,29 @@ impl EngineRuntime {
                 detail: prior_serial_status.detail,
             });
         self.last_error = Some(format!(
-            "Managed show DMX fail-stop is InDoubt: {cause}. S0 remains engaged; all runtime DMX senders were retired without a success receipt."
+            "Managed show DMX fail-stop is InDoubt: {cause}. All runtime DMX senders were retired without a success receipt."
         ));
     }
 
     fn apply_managed_show_dmx_fail_stop_with_transport(
         &mut self,
         scope: ManagedDmxRetirementScope,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expected_failure_epoch: u64,
         operation: &ManagedShowDmxFailStopOperationInner,
         send: &mut dyn FnMut(&[u8; 530]) -> Result<usize, String>,
     ) -> Result<ManagedShowDmxFailStopReceipt, ManagedShowDmxFailStopError> {
-        match self.managed_show_dmx_fail_stop_authority_preflight(
-            expected_safety_epoch,
-            expected_safety_generation,
-            expected_failure_epoch,
-        ) {
+        match self.managed_show_dmx_fail_stop_authority_preflight(expected_failure_epoch) {
             ManagedShowDmxFailStopAuthorityCheck::Exact => {}
             ManagedShowDmxFailStopAuthorityCheck::RejectedBeforeCommit(error) => {
                 return Err(ManagedShowDmxFailStopError::rejected(error));
             }
-            ManagedShowDmxFailStopAuthorityCheck::InDoubtAfterCommit(error) => {
-                if !operation.begin_commit() {
-                    return Err(ManagedShowDmxFailStopError::cancelled(
-                        "Managed show DMX fail-stop was cancelled before the physical commit boundary",
-                    ));
-                }
-                return Err(ManagedShowDmxFailStopError::in_doubt(error));
-            }
         }
-        // The S0 enqueue gate serializes the exact recheck and the one local
-        // ArtDmx acceptance boundary with a concurrent safety reservation.
-        let shared_telemetry = Arc::clone(&self.shared_telemetry);
-        let _safety_enqueue_gate = match shared_telemetry.safety_blackout_enqueue_gate.lock() {
-            Ok(gate) => gate,
-            Err(_) => {
-                if !operation.begin_commit() {
-                    return Err(ManagedShowDmxFailStopError::cancelled(
-                        "Managed show DMX fail-stop was cancelled before the physical commit boundary",
-                    ));
-                }
-                return Err(ManagedShowDmxFailStopError::in_doubt(
-                    "Managed show DMX fail-stop safety enqueue gate was poisoned before exact topology proof",
-                ));
-            }
-        };
-        let pending_safety_change = match shared_telemetry.has_pending_safety_blackout_enqueue() {
-            Ok(pending) => pending,
-            Err(error) => {
-                if !operation.begin_commit() {
-                    return Err(ManagedShowDmxFailStopError::cancelled(
-                        "Managed show DMX fail-stop was cancelled before the physical commit boundary",
-                    ));
-                }
-                return Err(ManagedShowDmxFailStopError::in_doubt(format!(
-                    "Managed show DMX fail-stop cannot prove queued S0 authority ordering: {error}"
-                )));
-            }
-        };
-        if pending_safety_change {
-            return Err(ManagedShowDmxFailStopError::rejected(
-                "Managed show DMX fail-stop was superseded by a queued safety authority change",
-            ));
-        }
-        match self.managed_show_dmx_fail_stop_authority_preflight(
-            expected_safety_epoch,
-            expected_safety_generation,
-            expected_failure_epoch,
-        ) {
-            ManagedShowDmxFailStopAuthorityCheck::Exact => {}
-            ManagedShowDmxFailStopAuthorityCheck::RejectedBeforeCommit(error) => {
-                return Err(ManagedShowDmxFailStopError::rejected(error));
-            }
-            ManagedShowDmxFailStopAuthorityCheck::InDoubtAfterCommit(error) => {
-                if !operation.begin_commit() {
-                    return Err(ManagedShowDmxFailStopError::cancelled(
-                        "Managed show DMX fail-stop was cancelled before the physical commit boundary",
-                    ));
-                }
-                return Err(ManagedShowDmxFailStopError::in_doubt(error));
-            }
-        }
-        if let Some(completed) = self.exact_managed_show_dmx_fail_stop_completion(
-            expected_safety_epoch,
-            expected_safety_generation,
-            expected_failure_epoch,
-        ) {
+        if let Some(completed) =
+            self.exact_managed_show_dmx_fail_stop_completion(expected_failure_epoch)
+        {
             // This is a duplicate of an already-completed terminal
-            // transaction, not a missing-worker topology. Do not mint a new
-            // S0 generation or overwrite the non-faulted terminal status; the
+            // transaction, not a missing-worker topology. Do not overwrite the
+            // non-faulted terminal status; the
             // operation receives no second receipt or physical action.
             return Err(ManagedShowDmxFailStopError::rejected(format!(
                 "Managed show DMX fail-stop was already completed for exact terminal generation {}; replay is rejected without a second physical action",
@@ -53206,16 +52237,8 @@ impl EngineRuntime {
             if !errors.is_empty() { return Err(ManagedShowDmxFailStopError::in_doubt(errors.join("; "))); }
         }
 
-        // The normal USB stop owns the same gate while it revalidates S0 and
-        // reserves the bounded physical-zero write.  Release our Art-Net
-        // linearization guard first: the serial routine performs the final
-        // exact S0 check itself, so a concurrent release fails closed rather
-        // than deadlocking this one irreversible transaction.
-        drop(_safety_enqueue_gate);
-
         // Independent cables stop with their own physical zero receipt.
-        let cable_errors = self
-            .stop_all_independent_usb_dmx_routes(expected_safety_epoch, expected_safety_generation);
+        let cable_errors = self.stop_all_independent_usb_dmx_routes();
         if !cable_errors.is_empty() {
             return Err(ManagedShowDmxFailStopError::in_doubt(format!(
                 "Managed show DMX fail-stop USB-DMX cable retirement did not complete: {}",
@@ -53224,15 +52247,12 @@ impl EngineRuntime {
         }
 
         if usb_required {
-            self.apply_show_serial_dmx_safety_blackout_route_stop(
-                expected_safety_epoch,
-                expected_safety_generation,
-            )
-            .map_err(|error| {
-                ManagedShowDmxFailStopError::in_doubt(format!(
+            self.apply_show_serial_dmx_safety_blackout_route_stop()
+                .map_err(|error| {
+                    ManagedShowDmxFailStopError::in_doubt(format!(
                 "Managed show DMX fail-stop USB physical-zero retirement did not complete: {error}",
             ))
-            })?;
+                })?;
         }
         let serial = self
             .shared_telemetry
@@ -53257,11 +52277,7 @@ impl EngineRuntime {
         if !usb_required
             && (serial.revision != initial_serial_revision
                 || !matches!(
-                    self.managed_show_dmx_fail_stop_authority_preflight(
-                        expected_safety_epoch,
-                        expected_safety_generation,
-                        expected_failure_epoch
-                    ),
+                    self.managed_show_dmx_fail_stop_authority_preflight(expected_failure_epoch),
                     ManagedShowDmxFailStopAuthorityCheck::Exact
                 ))
         {
@@ -53338,39 +52354,37 @@ impl EngineRuntime {
                     "Managed show DMX fail-stop completion generation was exhausted; terminal proof cannot be reused",
                 )
             })?;
-        let safety = SafetyBlackoutAuthority {
-            engaged: true,
-            epoch: expected_safety_epoch,
-            generation: expected_safety_generation,
-        };
         self.managed_show_dmx_fail_stop_completion_generation = completion_generation;
         self.managed_show_dmx_fail_stop_completion =
             Some(ManagedShowDmxFailStopCompletionEvidence {
                 usb_required,
                 completion_generation,
-                safety,
                 failure_epoch: expected_failure_epoch,
                 dmx_route_configuration_generation: self.dmx_route_configuration_generation,
                 serial_status_revision: serial.revision,
             });
         Ok(ManagedShowDmxFailStopReceipt {
-            safety,
             failure_epoch: expected_failure_epoch,
             artnet_zero_accepted: artnet_zero_required,
             serial_status_revision: serial.revision,
         })
     }
 
-    fn apply_managed_show_dmx_fail_stop(&mut self, safety_epoch: u64, safety_generation: u64, failure_epoch: u64,
-        operation: &ManagedShowDmxFailStopOperationInner) -> Result<ManagedShowDmxFailStopReceipt, ManagedShowDmxFailStopError> {
-        self.apply_managed_show_dmx_fail_stop_for_scope(ManagedDmxRetirementScope::ExactShow, safety_epoch, safety_generation, failure_epoch, operation)
+    fn apply_managed_show_dmx_fail_stop(
+        &mut self,
+        failure_epoch: u64,
+        operation: &ManagedShowDmxFailStopOperationInner,
+    ) -> Result<ManagedShowDmxFailStopReceipt, ManagedShowDmxFailStopError> {
+        self.apply_managed_show_dmx_fail_stop_for_scope(
+            ManagedDmxRetirementScope::ExactShow,
+            failure_epoch,
+            operation,
+        )
     }
 
     fn apply_managed_show_dmx_fail_stop_for_scope(
         &mut self,
         scope: ManagedDmxRetirementScope,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expected_failure_epoch: u64,
         operation: &ManagedShowDmxFailStopOperationInner,
     ) -> Result<ManagedShowDmxFailStopReceipt, ManagedShowDmxFailStopError> {
@@ -53399,8 +52413,6 @@ impl EngineRuntime {
             };
             return self.apply_managed_show_dmx_fail_stop_with_transport(
                 scope,
-                expected_safety_epoch,
-                expected_safety_generation,
                 expected_failure_epoch,
                 operation,
                 &mut send,
@@ -53446,8 +52458,6 @@ impl EngineRuntime {
         };
         self.apply_managed_show_dmx_fail_stop_with_transport(
             scope,
-            expected_safety_epoch,
-            expected_safety_generation,
             expected_failure_epoch,
             operation,
             &mut send,
@@ -53457,36 +52467,21 @@ impl EngineRuntime {
     #[cfg(test)]
     fn apply_managed_show_dmx_fail_stop_with_test_artnet_transport(
         &mut self,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expected_failure_epoch: u64,
         operation: &ManagedShowDmxFailStopOperationInner,
         send: &mut dyn FnMut(&[u8; 530]) -> Result<usize, String>,
     ) -> Result<ManagedShowDmxFailStopReceipt, ManagedShowDmxFailStopError> {
         self.apply_managed_show_dmx_fail_stop_with_transport(
             ManagedDmxRetirementScope::ExactShow,
-            expected_safety_epoch,
-            expected_safety_generation,
             expected_failure_epoch,
             operation,
             send,
         )
     }
 
-    fn apply_show_serial_dmx_safety_blackout_route_stop(
-        &mut self,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
-    ) -> Result<(), String> {
+    fn apply_show_serial_dmx_safety_blackout_route_stop(&mut self) -> Result<(), String> {
         if self.show_serial_dmx_route.is_none() {
             return Err("Show serial DMX worker is not active".to_string());
-        }
-        let safety = self.shared_telemetry.safety_blackout_authority();
-        if !safety.engaged
-            || safety.epoch != expected_safety_epoch
-            || safety.generation != expected_safety_generation
-        {
-            return Err("Show serial DMX worker stop requires the exact currently-engaged S0 safety blackout authority".to_string());
         }
         let (artnet_mirror_live, artnet_mirror_detail) =
             self.show_serial_dmx_artnet_mirror_status();
@@ -53496,17 +52491,9 @@ impl EngineRuntime {
         self.shared_telemetry
             .open_dmx_safety_write_gate
             .latch_blackout();
-        // Block concurrent live enqueueing, then reserve the physical
-        // zero-only direction independently of a concurrent normal release.
-        // The worker must complete a real zero transaction before shutdown;
-        // it is not enough merely to replace its bounded queue entry.
-        let _enqueue_gate = self
-            .shared_telemetry
-            .safety_blackout_enqueue_gate
-            .lock()
-            .map_err(|_| {
-                "Safety blackout enqueue gate was poisoned before show serial DMX stop".to_string()
-            })?;
+        // Reserve the physical zero-only direction. The worker must complete
+        // a real zero transaction before shutdown; it is not enough merely to
+        // replace its bounded queue entry.
         // Take the sender before waiting for the physical gate. If the driver
         // is wedged, every exit below first calls shutdown_bounded so Drop can
         // never fall back to an unbounded JoinHandle::join.
@@ -53528,9 +52515,8 @@ impl EngineRuntime {
                 let shutdown_error = sender
                     .shutdown_open_dmx_bounded(SHOW_SERIAL_DMX_ZERO_WRITE_TIMEOUT)
                     .err();
-                self.safety_blackout_engaged = true;
                 let detail = format!(
-                    "Open DMX worker stop could not acquire the physical S0 gate within the bounded interval: {gate_error}. No physical zero transaction was queued or confirmed; a fixture may retain its last look. Engine S0 remains engaged; inspect the separate Art-Net mirror state before claiming Art-Net delivery. USB electrical safety is unverified. bounded shutdown fault={}",
+                    "Open DMX worker stop could not acquire the physical gate within the bounded interval: {gate_error}. No physical zero transaction was queued or confirmed; a fixture may retain its last look. Inspect the separate Art-Net mirror state before claiming Art-Net delivery. USB electrical safety is unverified. bounded shutdown fault={}",
                     shutdown_error.as_deref().unwrap_or("none"),
                 );
                 self.shared_telemetry
@@ -53575,12 +52561,11 @@ impl EngineRuntime {
                         faulted: false,
                         artnet_mirror_live,
                         artnet_mirror_detail: artnet_mirror_detail.clone(),
-                        detail: "Open DMX worker stopped after an S0 zero BREAK/MAB/write_all/flush transaction completed. This is not fixture or wire-delivery verification.".to_string(),
+                        detail: "Open DMX worker stopped after a zero BREAK/MAB/write_all/flush transaction completed. This is not fixture or wire-delivery verification.".to_string(),
                     });
                 Ok(())
             }
             (zero_completion, stop_result) => {
-                self.safety_blackout_engaged = true;
                 let zero_detail = zero_completion.err().unwrap_or_default();
                 let stop_detail = stop_result.err().unwrap_or_default();
                 self.shared_telemetry
@@ -53593,7 +52578,7 @@ impl EngineRuntime {
                         faulted: true,
                         artnet_mirror_live,
                         artnet_mirror_detail,
-                        detail: format!("Open DMX worker stop faulted without a confirmed physical S0 zero completion; a fixture may retain its last look. Engine S0 remains engaged; inspect the separate Art-Net mirror state before claiming Art-Net delivery. USB electrical safety is unverified. zero receipt: {zero_detail}; bounded shutdown: {stop_detail}"),
+                        detail: format!("Open DMX worker stop faulted without a confirmed physical zero completion; a fixture may retain its last look. Inspect the separate Art-Net mirror state before claiming Art-Net delivery. USB electrical safety is unverified. zero receipt: {zero_detail}; bounded shutdown: {stop_detail}"),
                     });
                 self.last_error = Some(format!("Show serial DMX bounded stop fault: zero receipt: {zero_detail}; bounded shutdown: {stop_detail}"));
                 Err(format!("Show serial DMX bounded stop failed safely: zero receipt: {zero_detail}; bounded shutdown: {stop_detail}"))
@@ -53601,22 +52586,17 @@ impl EngineRuntime {
         }
     }
 
-    /// Any USB worker fault is an S0-only transition. A missing/replaced or
-    /// disconnected interface cannot leave the completed show frame live on
-    /// another output route while the machine-local mirror is ambiguous.
+    /// A USB worker fault latches this cable to zero, attempts one bounded
+    /// zero write and marks the route faulted. Other routes are untouched.
     fn fault_show_serial_dmx_route(&mut self, cause: &str) {
         self.clear_managed_show_dmx_fail_stop_completion();
         // This is intentionally before every status/authority mutex. A
         // status observer may be slow or contended while the worker is
         // selecting its next frame, so the lock-free physical direction must
-        // become S0-only at fault entry rather than after diagnostics publish.
+        // become zero-only at fault entry rather than after diagnostics publish.
         self.shared_telemetry
             .open_dmx_safety_write_gate
             .latch_blackout();
-        // Make the fault sticky before releasing the authority mutex inside
-        // the bounded physical-gate attempt. A concurrent explicit Release
-        // Blackout must not clear the atomic S0 latch between fault detection
-        // and the final status below.
         let (artnet_mirror_live, artnet_mirror_detail) =
             self.show_serial_dmx_artnet_mirror_status();
         self.shared_telemetry
@@ -53630,77 +52610,38 @@ impl EngineRuntime {
                 artnet_mirror_live,
                 artnet_mirror_detail: artnet_mirror_detail.clone(),
                 detail: format!(
-                    "USB-DMX worker fault is engaging S0: {cause}. Physical zero delivery is not yet confirmed."
+                    "USB-DMX worker fault is zeroing this cable: {cause}. Physical zero delivery is not yet confirmed."
                 ),
             });
-        let safety_result = self
+        let gate_result = self
             .shared_telemetry
-            .engage_safety_blackout_for_usb_fault(SHOW_SERIAL_DMX_ZERO_WRITE_TIMEOUT);
-        self.safety_blackout_engaged = true;
+            .open_dmx_safety_write_gate
+            .engage_blackout_bounded(SHOW_SERIAL_DMX_ZERO_WRITE_TIMEOUT);
         let mut zero_queued = false;
         let mut zero_physical_write_completed = false;
         let mut zero_write_error = None;
         let mut shutdown_error = None;
-        let (authority_detail, physical_gate_confirmed) = match safety_result {
-            Ok((_, authority, Ok(()))) if authority.engaged => {
-                ("S0 logical authority and physical gate are engaged", true)
-            }
-            Ok((_, authority, Err(error))) if authority.engaged => {
-                zero_write_error = Some(format!(
-                    "physical S0 gate did not become available: {error}; no physical zero transaction was attempted"
-                ));
-                (
-                    "S0 logical authority is latched; physical gate is unconfirmed",
-                    false,
-                )
-            }
-            Ok((_, _, Err(error))) => {
-                zero_write_error = Some(format!(
-                    "physical S0 gate did not become available: {error}; no physical zero transaction was attempted"
-                ));
-                (
-                    "S0 authority was not confirmed; the local output latch remains fail-closed",
-                    false,
-                )
-            }
-            Ok((_, _, Ok(()))) => {
-                zero_write_error = Some(
-                    "S0 authority was not engaged; no physical zero transaction was attempted"
-                        .to_string(),
-                );
-                (
-                    "S0 authority was not confirmed; the local output latch remains fail-closed",
-                    false,
-                )
-            }
+        let physical_gate_confirmed = match gate_result {
+            Ok(()) => true,
             Err(error) => {
                 zero_write_error = Some(format!(
-                    "S0 authority transition failed: {error}; no physical zero transaction was attempted"
+                    "physical gate did not become available: {error}; no physical zero transaction was attempted"
                 ));
-                (
-                    "S0 authority lock failed; the local output latch remains fail-closed",
-                    false,
-                )
+                false
             }
         };
         if let Some(mut route) = self.show_serial_dmx_route.take() {
             if let Some(mut sender) = route.sender.take() {
                 if physical_gate_confirmed {
                     let zero_result = (|| -> Result<(), String> {
-                        let _enqueue_gate = self
-                            .shared_telemetry
-                            .safety_blackout_enqueue_gate
-                            .lock()
-                            .map_err(|_| {
-                                "Safety blackout enqueue gate was poisoned during USB-DMX fault"
-                                    .to_string()
-                            })?;
                         let _zero_write_hold = self
                             .shared_telemetry
                             .open_dmx_safety_write_gate
                             .reserve_zero_write_bounded(SHOW_SERIAL_DMX_ZERO_WRITE_TIMEOUT)
                             .map_err(|error| {
-                                format!("USB-DMX fault could not reserve bounded S0 zero write: {error}")
+                                format!(
+                                    "USB-DMX fault could not reserve bounded zero write: {error}"
+                                )
                             })?;
                         let receipt = sender.open_dmx_zero_write_receipt()?;
                         sender.send_dmx_frame(SHOW_SERIAL_DMX_UNIVERSE, &[0u8; 512])?;
@@ -53728,7 +52669,7 @@ impl EngineRuntime {
         }
         let worker_shutdown_completed = shutdown_error.is_none();
         let detail = format!(
-            "USB-DMX worker faulted: {cause}. {authority_detail}; zero queued={zero_queued}; physical zero completion={zero_physical_write_completed}; zero receipt fault={}; bounded shutdown fault={}. A fixture may retain its last look when physical zero completion is false; engine S0 remains engaged. Inspect the separate Art-Net mirror state before claiming Art-Net delivery. USB electrical safety is unverified. No fixture or wire delivery was verified.",
+            "USB-DMX worker faulted: {cause}. zero queued={zero_queued}; physical zero completion={zero_physical_write_completed}; zero receipt fault={}; bounded shutdown fault={}. A fixture may retain its last look when physical zero completion is false; the cable stays zero-only until it is started again. Inspect the separate Art-Net mirror state before claiming Art-Net delivery. USB electrical safety is unverified. No fixture or wire delivery was verified.",
             zero_write_error.unwrap_or_else(|| "none".to_string()),
             shutdown_error.as_deref().unwrap_or("none"),
         );
@@ -53757,8 +52698,6 @@ impl EngineRuntime {
     fn send_dsf2026_artnet_acceptance_probe_with_transport<F>(
         &mut self,
         expected_disabled_output: &DmxOutputConfig,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         send: F,
     ) -> Result<(), Dsf2026ArtNetAcceptanceProbeError>
     where
@@ -53804,41 +52743,6 @@ impl EngineRuntime {
         {
             return Err(reject_pre_send(
                 "DSF2026 Art-Net acceptance probe requires the exact active local Both lighting authority",
-            ));
-        }
-
-        // This is the same S0 linearization boundary as live DMX writes and
-        // show-route publication. Retain it across the last route/input
-        // observation and send_to so a successfully queued blackout always
-        // wins before any non-zero probe packet can leave this process.
-        let shared_telemetry = Arc::clone(&self.shared_telemetry);
-        let _safety_enqueue_gate = shared_telemetry
-            .safety_blackout_enqueue_gate
-            .lock()
-            .map_err(|_| {
-                Dsf2026ArtNetAcceptanceProbeError::pre_send(
-                    "Safety blackout enqueue gate was poisoned before DSF2026 Art-Net acceptance probe",
-                )
-            })?;
-        let safety = shared_telemetry.safety_blackout.lock().map_err(|_| {
-            Dsf2026ArtNetAcceptanceProbeError::pre_send(
-                "Safety blackout authority lock was poisoned before DSF2026 Art-Net acceptance probe",
-            )
-        })?;
-        if shared_telemetry
-            .has_pending_safety_blackout_enqueue()
-            .map_err(Dsf2026ArtNetAcceptanceProbeError::pre_send)?
-        {
-            return Err(reject_pre_send(
-                "DSF2026 Art-Net acceptance probe was superseded by a queued emergency blackout",
-            ));
-        }
-        if safety.engaged
-            || safety.epoch != expected_safety_epoch
-            || safety.generation != expected_safety_generation
-        {
-            return Err(reject_pre_send(
-                "DSF2026 Art-Net acceptance probe was superseded by an emergency blackout authority change",
             ));
         }
 
@@ -53890,8 +52794,6 @@ impl EngineRuntime {
     fn send_dsf2026_artnet_acceptance_probe(
         &mut self,
         expected_disabled_output: &DmxOutputConfig,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
     ) -> Result<(), Dsf2026ArtNetAcceptanceProbeError> {
         // Binding the fixed loopback socket has no external output effect;
         // only the later send_to is an irreversible acceptance boundary.
@@ -53903,8 +52805,6 @@ impl EngineRuntime {
         let _ = socket.set_write_timeout(Some(Duration::from_millis(2)));
         self.send_dsf2026_artnet_acceptance_probe_with_transport(
             expected_disabled_output,
-            expected_safety_epoch,
-            expected_safety_generation,
             |packet| {
                 socket
                     .send_to(
@@ -53920,8 +52820,6 @@ impl EngineRuntime {
         &mut self,
         expected_background: &VideoOutputSummary,
         expected_foreground: &VideoOutputSummary,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
     ) -> Result<(), String> {
         if !show_spout_pair_is_exact(expected_background, expected_foreground) {
             return Err(
@@ -53946,34 +52844,6 @@ impl EngineRuntime {
         {
             return Err(
                 "Show Spout output activation requires the current local Both video authority"
-                    .to_string(),
-            );
-        }
-
-        // Use the same priority safety serialization as the loopback route:
-        // no physical show pair can become visible after a safety enqueue won.
-        let shared_telemetry = Arc::clone(&self.shared_telemetry);
-        let _safety_enqueue_gate = shared_telemetry
-            .safety_blackout_enqueue_gate
-            .lock()
-            .map_err(|_| {
-                "Safety blackout enqueue gate was poisoned before show Spout activation".to_string()
-            })?;
-        let safety = shared_telemetry.safety_blackout.lock().map_err(|_| {
-            "Safety blackout authority lock was poisoned before show Spout activation".to_string()
-        })?;
-        if shared_telemetry.has_pending_safety_blackout_enqueue()? {
-            return Err(
-                "Show Spout output activation was superseded by a queued emergency blackout"
-                    .to_string(),
-            );
-        }
-        if safety.engaged
-            || safety.epoch != expected_safety_epoch
-            || safety.generation != expected_safety_generation
-        {
-            return Err(
-                "Show Spout output activation was superseded by an emergency blackout authority change"
                     .to_string(),
             );
         }
@@ -68981,7 +67851,6 @@ fn send_output_frame_with_recovery(
     frame: &[u8; 512],
     now: Instant,
     lighting_allowed: bool,
-    shared_telemetry: &EngineSharedTelemetry,
 ) -> DmxRouteSendOutcome {
     if !lighting_allowed {
         *sender = None;
@@ -69004,13 +67873,8 @@ fn send_output_frame_with_recovery(
     }
     if sender.is_none() {
         recovery.reconnect_attempts = recovery.reconnect_attempts.saturating_add(1);
-        // Reconnect/open may perform slow OS I/O. It deliberately stays
-        // outside the S0 physical-send boundary; the created Open DMX worker
-        // receives the already-shared physical gate before it can emit.
-        match create_dmx_sender_with_safety_write_gate(
-            config,
-            &shared_telemetry.open_dmx_safety_write_gate,
-        ) {
+        // A generic configured route owns its own physical write gate.
+        match create_dmx_sender_with_safety_write_gate(config, &OpenDmxSafetyWriteGate::new()) {
             Ok(created) => *sender = Some(created),
             Err(error) => {
                 recovery.record_failure(error.clone(), now);
@@ -69030,7 +67894,7 @@ fn send_output_frame_with_recovery(
     } else {
         frame
     };
-    let result = send_dmx_frame_at_safety_boundary(sender, universe, frame, shared_telemetry);
+    let result = send_dmx_frame_to_sender(sender, universe, frame);
     match result {
         Ok(bytes) => {
             recovery.record_success();
@@ -69050,36 +67914,11 @@ fn send_output_frame_with_recovery(
     }
 }
 
-/// Linearize synchronous Art-Net/sACN/USB-Pro sends and Open-DMX enqueueing
-/// with the S0 authority, without ever waiting on the USB physical-write
-/// mutex. The Open-DMX worker rechecks the atomic S0 latch around its later
-/// BREAK/write_all transaction. Keeping network sends off the USB mutex lets
-/// Art-Net and the engine's S0 state continue if a serial driver wedges.
-fn send_dmx_frame_at_safety_boundary(
+fn send_dmx_frame_to_sender(
     sender: &mut Option<DmxSender>,
     universe: u16,
-    requested: &[u8; 512],
-    shared_telemetry: &EngineSharedTelemetry,
+    frame: &[u8; 512],
 ) -> Result<usize, String> {
-    let _enqueue_gate = shared_telemetry
-        .safety_blackout_enqueue_gate
-        .lock()
-        .map_err(|_| "Safety blackout enqueue gate was poisoned".to_string())?;
-    let authority = shared_telemetry
-        .safety_blackout
-        .lock()
-        .map_err(|_| "Safety blackout authority lock was poisoned".to_string())?;
-    let zero = [0u8; 512];
-    let frame = if authority.engaged
-        || shared_telemetry
-            .open_dmx_safety_write_gate
-            .blackout_engaged()
-            .unwrap_or(true)
-    {
-        &zero
-    } else {
-        requested
-    };
     match sender.as_mut() {
         Some(sender) => sender.send_dmx_frame(universe, frame),
         None => Err("DMX sender is not initialized".to_string()),
@@ -69092,7 +67931,9 @@ fn create_enabled_dmx_sender(
     open_dmx_safety_write_gate: &OpenDmxSafetyWriteGate,
 ) -> Result<Option<DmxSender>, String> {
     if output.enabled && lighting_allowed {
-        create_dmx_sender_with_safety_write_gate(output, open_dmx_safety_write_gate).map(Some)
+        // A generic configured route never shares the U0 cable's zero latch.
+        create_dmx_sender_with_safety_write_gate(output, &open_dmx_safety_write_gate.device_gate())
+            .map(Some)
     } else {
         Ok(None)
     }
@@ -69252,7 +68093,7 @@ where
         }
         Err(mpsc::RecvTimeoutError::Timeout) => {
             eprintln!(
-                "Show serial DMX sender open exceeded {}ms; retaining S0 and reaping late result",
+                "Show serial DMX sender open exceeded {}ms; reaping the late result",
                 timeout.as_millis()
             );
             let reaper = thread::Builder::new()
@@ -69286,17 +68127,17 @@ where
                 });
             if let Err(error) = reaper {
                 return Err(format!(
-                    "Show serial DMX sender open exceeded {}ms and its cleanup reaper could not start: {error}; S0 remains engaged",
+                    "Show serial DMX sender open exceeded {}ms and its cleanup reaper could not start: {error}; the cable stays stopped",
                     timeout.as_millis()
                 ));
             }
             Err(format!(
-                "Show serial DMX sender open exceeded {}ms; S0 remains engaged and the late physical result is being reaped; restart Syndocal before retrying",
+                "Show serial DMX sender open exceeded {}ms; the cable stays stopped while the late physical result is reaped; restart Syndocal before retrying",
                 timeout.as_millis()
             ))
         }
         Err(mpsc::RecvTimeoutError::Disconnected) => Err(
-            "Show serial DMX bounded sender-open worker disconnected without a cleanup result; S0 remains engaged"
+            "Show serial DMX bounded sender-open worker disconnected without a cleanup result; the cable stays stopped"
                 .to_string(),
         ),
     }
@@ -71075,7 +69916,7 @@ mod tests {
     }
 
     #[test]
-    fn published_clear_ack_requires_snapshot_publication_but_never_rolls_back_safety() {
+    fn published_clear_ack_requires_snapshot_publication() {
         let (mut runtime, base) = auto_vj_test_runtime(19);
         runtime.live_audio_generation = Some(1);
         runtime.live_audio_spectrum = Some(AudioSpectrumPoint {
@@ -83642,176 +82483,6 @@ mod tests {
     }
 
     #[test]
-    fn safety_blackout_is_priority_latched_idempotent_and_never_persisted() {
-        let mut runtime = EngineRuntime::new(DmxOutputConfig {
-            enabled: false,
-            universe: 0,
-            ..DmxOutputConfig::default()
-        });
-        runtime.blackout = false;
-        runtime.last_frame[0] = 123;
-        let before = runtime.build_persistence_snapshot();
-        assert!(!before.blackout);
-
-        let published = RwLock::new(runtime.build_snapshot(0));
-        let (ack, receiver) = mpsc::sync_channel(1);
-        let outcome = Arc::new(Mutex::new(None));
-        runtime.apply_command(EngineCommand::SafetyBlackoutEngagePublished {
-            expires_at: Instant::now() + Duration::from_secs(1),
-            completion: SafetyBlackoutPublicationCompletion {
-                ack,
-                outcome: Arc::clone(&outcome),
-            },
-        });
-        runtime.publish_pending_command_acks(0, &published);
-        receiver.recv().unwrap().unwrap();
-        assert_eq!(
-            outcome.lock().unwrap().take(),
-            Some(SafetyBlackoutEngageDisposition::Applied)
-        );
-        assert!(runtime.build_snapshot(0).blackout);
-        assert_eq!(
-            runtime.render_dmx_frame_for_universe(0, Instant::now()),
-            [0; 512]
-        );
-        assert_eq!(runtime.build_persistence_snapshot(), before);
-
-        // Neither an ordinary clear nor a project replacement can release the
-        // emergency runtime latch.
-        runtime.apply_command(EngineCommand::Blackout(false));
-        runtime.load_project_snapshot(before.clone());
-        assert!(runtime.build_snapshot(0).blackout);
-        assert!(!runtime.build_persistence_snapshot().blackout);
-
-        let (retry_ack, retry_receiver) = mpsc::sync_channel(1);
-        let retry_outcome = Arc::new(Mutex::new(None));
-        runtime.apply_command(EngineCommand::SafetyBlackoutEngagePublished {
-            expires_at: Instant::now() + Duration::from_secs(1),
-            completion: SafetyBlackoutPublicationCompletion {
-                ack: retry_ack,
-                outcome: Arc::clone(&retry_outcome),
-            },
-        });
-        runtime.publish_pending_command_acks(0, &published);
-        retry_receiver.recv().unwrap().unwrap();
-        assert_eq!(
-            retry_outcome.lock().unwrap().take(),
-            Some(SafetyBlackoutEngageDisposition::NoOp)
-        );
-
-        let engaged_authority = runtime.shared_telemetry.safety_blackout_authority();
-        assert!(engaged_authority.engaged);
-
-        // A stale release cannot clear the latch or consume a successor.
-        let (stale_ack, stale_receiver) = mpsc::sync_channel(1);
-        let stale_outcome = Arc::new(Mutex::new(None));
-        runtime.apply_command(EngineCommand::SafetyBlackoutReleasePublished {
-            expected_epoch: engaged_authority.epoch,
-            expected_generation: engaged_authority.generation + 1,
-            expires_at: Instant::now() + Duration::from_secs(1),
-            completion: SafetyBlackoutReleasePublicationCompletion {
-                ack: stale_ack,
-                outcome: Arc::clone(&stale_outcome),
-            },
-        });
-        runtime.publish_pending_command_acks(0, &published);
-        assert!(stale_receiver.recv().unwrap().is_err());
-        assert_eq!(*stale_outcome.lock().unwrap(), None);
-        assert_eq!(
-            runtime.shared_telemetry.safety_blackout_authority(),
-            engaged_authority
-        );
-        assert!(runtime.build_snapshot(0).blackout);
-
-        // Release is the less-safe direction. A publication failure restores
-        // both the latch and its exact authority pair before acknowledging.
-        let (failed_ack, failed_receiver) = mpsc::sync_channel(1);
-        let failed_outcome = Arc::new(Mutex::new(None));
-        runtime.apply_command(EngineCommand::SafetyBlackoutReleasePublished {
-            expected_epoch: engaged_authority.epoch,
-            expected_generation: engaged_authority.generation,
-            expires_at: Instant::now() + Duration::from_secs(1),
-            completion: SafetyBlackoutReleasePublicationCompletion {
-                ack: failed_ack,
-                outcome: Arc::clone(&failed_outcome),
-            },
-        });
-        runtime.fail_next_pending_publication = true;
-        runtime.publish_pending_command_acks(0, &published);
-        assert!(failed_receiver.recv().unwrap().is_err());
-        assert_eq!(
-            failed_outcome.lock().unwrap().take(),
-            Some(SafetyBlackoutReleaseDisposition::Applied)
-        );
-        assert_eq!(
-            runtime.shared_telemetry.safety_blackout_authority(),
-            engaged_authority
-        );
-        assert!(runtime.build_snapshot(0).blackout);
-        assert!(!runtime.build_persistence_snapshot().blackout);
-
-        let (release_ack, release_receiver) = mpsc::sync_channel(1);
-        let release_outcome = Arc::new(Mutex::new(None));
-        runtime.apply_command(EngineCommand::SafetyBlackoutReleasePublished {
-            expected_epoch: engaged_authority.epoch,
-            expected_generation: engaged_authority.generation,
-            expires_at: Instant::now() + Duration::from_secs(1),
-            completion: SafetyBlackoutReleasePublicationCompletion {
-                ack: release_ack,
-                outcome: Arc::clone(&release_outcome),
-            },
-        });
-        runtime.publish_pending_command_acks(0, &published);
-        release_receiver.recv().unwrap().unwrap();
-        assert_eq!(
-            release_outcome.lock().unwrap().take(),
-            Some(SafetyBlackoutReleaseDisposition::Applied)
-        );
-        let released_authority = runtime.shared_telemetry.safety_blackout_authority();
-        assert!(!released_authority.engaged);
-        assert_ne!(released_authority, engaged_authority);
-        assert!(!runtime.build_snapshot(0).blackout);
-        assert!(!runtime.build_persistence_snapshot().blackout);
-
-        assert!(!EngineCommand::SafetyBlackoutEngagePublished {
-            expires_at: Instant::now(),
-            completion: SafetyBlackoutPublicationCompletion {
-                ack: mpsc::sync_channel(1).0,
-                outcome: Arc::new(Mutex::new(None)),
-            },
-        }
-        .mutates_persistence_snapshot());
-        assert!(EngineCommand::SafetyBlackoutEngagePublished {
-            expires_at: Instant::now(),
-            completion: SafetyBlackoutPublicationCompletion {
-                ack: mpsc::sync_channel(1).0,
-                outcome: Arc::new(Mutex::new(None)),
-            },
-        }
-        .requests_low_latency_dmx_tick());
-        assert!(!EngineCommand::SafetyBlackoutReleasePublished {
-            expected_epoch: released_authority.epoch,
-            expected_generation: released_authority.generation,
-            expires_at: Instant::now(),
-            completion: SafetyBlackoutReleasePublicationCompletion {
-                ack: mpsc::sync_channel(1).0,
-                outcome: Arc::new(Mutex::new(None)),
-            },
-        }
-        .mutates_persistence_snapshot());
-        assert!(EngineCommand::SafetyBlackoutReleasePublished {
-            expected_epoch: released_authority.epoch,
-            expected_generation: released_authority.generation,
-            expires_at: Instant::now(),
-            completion: SafetyBlackoutReleasePublicationCompletion {
-                ack: mpsc::sync_channel(1).0,
-                outcome: Arc::new(Mutex::new(None)),
-            },
-        }
-        .requests_low_latency_dmx_tick());
-    }
-
-    #[test]
     fn programmer_blind_non_active_scene_commit_preserves_live_output_and_active_cue() {
         let engine = EngineHandle::start_for_tests(DmxOutputConfig {
             enabled: false,
@@ -89150,18 +87821,7 @@ mod tests {
         assert!(dj_error.to_ascii_lowercase().contains("full"));
         assert_eq!(handle.snapshot().timeline, before_dj.timeline);
         assert_eq!(shared_telemetry.queue_push_failure_count(), 2);
-        let (safety_ack, _) = mpsc::sync_channel(1);
-        handle
-            .send_safety(EngineCommand::SafetyBlackoutEngagePublished {
-                expires_at: Instant::now() + Duration::from_secs(1),
-                completion: SafetyBlackoutPublicationCompletion {
-                    ack: safety_ack,
-                    outcome: Arc::new(Mutex::new(None)),
-                },
-            })
-            .unwrap();
         assert_eq!(handle.queue.len(), 1);
-        assert_eq!(handle.safety_queue.len(), 1);
         assert_eq!(shared_telemetry.queue_push_failure_count(), 2);
 
         let mut runtime = EngineRuntime::new_with_shared_telemetry(
@@ -89331,7 +87991,6 @@ mod tests {
         };
         let mut sender = None;
         let mut recovery = DmxRouteRecovery::default();
-        let telemetry = EngineSharedTelemetry::new();
         let now = Instant::now();
         let frame = [0_u8; 512];
 
@@ -89343,7 +88002,6 @@ mod tests {
             &frame,
             now,
             true,
-            &telemetry,
         );
         assert!(first.attempted);
         assert!(first.result.is_err());
@@ -89357,7 +88015,6 @@ mod tests {
             &frame,
             now + Duration::from_millis(100),
             true,
-            &telemetry,
         );
         assert!(!waiting.attempted);
         assert_eq!(recovery.reconnect_attempts, 1);
@@ -89370,7 +88027,6 @@ mod tests {
             &frame,
             now + Duration::from_millis(251),
             true,
-            &telemetry,
         );
         assert!(retry.attempted);
         assert!(retry.result.is_err());
@@ -121083,49 +119739,6 @@ mod tests {
     }
 
     #[test]
-    fn dj_link_does_not_inherit_a_blocking_priority_safety_publication_batch() {
-        let engine = EngineHandle::start_for_tests(DmxOutputConfig {
-            enabled: false,
-            ..DmxOutputConfig::default()
-        });
-        let mut before = engine.snapshot().timeline;
-        for _ in 0..20 {
-            if !before.layers.is_empty() {
-                break;
-            }
-            std::thread::sleep(DMX_TICK_INTERVAL);
-            before = engine.snapshot().timeline;
-        }
-        let read_guard = engine.snapshot.read().unwrap();
-        let (safety_ack, safety_receiver) = mpsc::sync_channel(1);
-        let safety_outcome = Arc::new(Mutex::new(None));
-        engine
-            .send_safety(EngineCommand::SafetyBlackoutEngagePublished {
-                expires_at: Instant::now() + Duration::from_secs(1),
-                completion: SafetyBlackoutPublicationCompletion {
-                    ack: safety_ack,
-                    outcome: Arc::clone(&safety_outcome),
-                },
-            })
-            .unwrap();
-
-        let error = engine
-            .dj_link_release_with_timeout(before.id, Duration::from_millis(25))
-            .expect_err("DJ Link must cancel while priority publication owns the barrier");
-        assert!(error.contains("timed out"), "unexpected DJ result: {error}");
-        drop(read_guard);
-        assert_eq!(
-            safety_receiver.recv_timeout(Duration::from_secs(1)),
-            Ok(Ok(()))
-        );
-        assert_eq!(
-            safety_outcome.lock().unwrap().take(),
-            Some(SafetyBlackoutEngageDisposition::Applied)
-        );
-        assert_eq!(engine.snapshot().timeline, before);
-    }
-
-    #[test]
     fn dj_link_publication_failure_rolls_back_release_to_exact_snapshot() {
         let engine = dj_link_transaction_test_engine();
         engine
@@ -141312,8 +139925,9 @@ mod tests {
         let mut runtime = EngineRuntime::new(staged_show_artnet_loopback_output());
         seed_show_spout_v2_compositions(&mut runtime);
         let before = runtime.build_snapshot(0);
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
-        assert!(runtime.apply_show_spout_outputs_enable(&background, &retired, safety.epoch, safety.generation).is_err());
+        assert!(runtime
+            .apply_show_spout_outputs_enable(&background, &retired)
+            .is_err());
         assert_eq!(runtime.build_snapshot(0).video, before.video);
         let mut swapped_background = background.clone();
         swapped_background.width = SHOW_SPOUT_FOREGROUND_WIDTH;
@@ -141328,15 +139942,9 @@ mod tests {
         let mut runtime = EngineRuntime::new(staged_show_artnet_loopback_output());
         seed_show_spout_v2_compositions(&mut runtime);
         let (background, foreground) = show_spout_v2_pair();
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
 
         runtime
-            .apply_show_spout_outputs_enable(
-                &background,
-                &foreground,
-                safety.epoch,
-                safety.generation,
-            )
+            .apply_show_spout_outputs_enable(&background, &foreground)
             .expect("the exact pair is atomically accepted");
         assert_eq!(
             runtime
@@ -141347,12 +139955,7 @@ mod tests {
             vec![background.clone(), foreground.clone()]
         );
         runtime
-            .apply_show_spout_outputs_enable(
-                &background,
-                &foreground,
-                safety.epoch,
-                safety.generation,
-            )
+            .apply_show_spout_outputs_enable(&background, &foreground)
             .expect("the exact already-published pair is a no-op");
 
         let before = runtime.build_snapshot(0);
@@ -141374,12 +139977,7 @@ mod tests {
         let mut wrong_resolution = foreground.clone();
         wrong_resolution.width = 1280;
         assert!(runtime
-            .apply_show_spout_outputs_enable(
-                &background,
-                &wrong_resolution,
-                safety.epoch,
-                safety.generation,
-            )
+            .apply_show_spout_outputs_enable(&background, &wrong_resolution,)
             .is_err());
         assert_eq!(
             runtime.build_snapshot(0).video.outputs,
@@ -141391,12 +139989,7 @@ mod tests {
         let mut wrong_main_foreground = foreground.clone();
         wrong_main_foreground.composition_id = SHOW_SPOUT_MAIN_COMPOSITION_ID;
         assert!(runtime
-            .apply_show_spout_outputs_enable(
-                &wrong_main_background,
-                &wrong_main_foreground,
-                safety.epoch,
-                safety.generation,
-            )
+            .apply_show_spout_outputs_enable(&wrong_main_background, &wrong_main_foreground,)
             .is_err());
         assert_eq!(
             runtime.build_snapshot(0).video.outputs,
@@ -141415,12 +140008,7 @@ mod tests {
             )));
         let generic_before = generic.build_snapshot(0);
         assert!(generic
-            .apply_show_spout_outputs_enable(
-                &background,
-                &foreground,
-                safety.epoch,
-                safety.generation,
-            )
+            .apply_show_spout_outputs_enable(&background, &foreground,)
             .is_err());
         assert_eq!(generic.build_snapshot(0), generic_before);
     }
@@ -141469,15 +140057,9 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let before_fades = fade_shape(&runtime);
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
 
         runtime
-            .apply_show_spout_outputs_enable(
-                &background,
-                &foreground,
-                safety.epoch,
-                safety.generation,
-            )
+            .apply_show_spout_outputs_enable(&background, &foreground)
             .expect("the exact disabled pair is reactivated in place");
         assert_eq!(
             runtime
@@ -141513,14 +140095,8 @@ mod tests {
         let mut runtime = EngineRuntime::new(staged_show_artnet_loopback_output());
         seed_show_spout_v2_compositions(&mut runtime);
         let (background, foreground) = show_spout_v2_pair();
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
         runtime
-            .apply_show_spout_outputs_enable(
-                &background,
-                &foreground,
-                safety.epoch,
-                safety.generation,
-            )
+            .apply_show_spout_outputs_enable(&background, &foreground)
             .unwrap();
         let before = runtime.build_snapshot(0);
 
@@ -141648,14 +140224,8 @@ mod tests {
         let mut runtime = EngineRuntime::new(staged_show_artnet_loopback_output());
         seed_show_spout_v2_compositions(&mut runtime);
         let (background, foreground) = show_spout_v2_pair();
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
         runtime
-            .apply_show_spout_outputs_enable(
-                &background,
-                &foreground,
-                safety.epoch,
-                safety.generation,
-            )
+            .apply_show_spout_outputs_enable(&background, &foreground)
             .unwrap();
         let before = runtime.build_snapshot(0);
         let published = RwLock::new(before.clone());
@@ -141712,14 +140282,8 @@ mod tests {
         let mut runtime = EngineRuntime::new(staged_show_artnet_loopback_output());
         seed_show_spout_v2_compositions(&mut runtime);
         let (background, foreground) = show_spout_v2_pair();
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
         runtime
-            .apply_show_spout_outputs_enable(
-                &background,
-                &foreground,
-                safety.epoch,
-                safety.generation,
-            )
+            .apply_show_spout_outputs_enable(&background, &foreground)
             .unwrap();
         runtime
             .video_outputs
@@ -141746,14 +140310,8 @@ mod tests {
         let mut runtime = EngineRuntime::new(staged_show_artnet_loopback_output());
         seed_show_spout_v2_compositions(&mut runtime);
         let (background, foreground) = show_spout_v2_pair();
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
         runtime
-            .apply_show_spout_outputs_enable(
-                &background,
-                &foreground,
-                safety.epoch,
-                safety.generation,
-            )
+            .apply_show_spout_outputs_enable(&background, &foreground)
             .unwrap();
         runtime
             .video_outputs
@@ -141781,14 +140339,11 @@ mod tests {
         let mut runtime = EngineRuntime::new(staged_show_artnet_loopback_output());
         seed_show_spout_v2_compositions(&mut runtime);
         let (background, foreground) = show_spout_v2_pair();
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
         let before = runtime.build_snapshot(0);
         let (ack, receiver) = mpsc::sync_channel(1);
         runtime.apply_command(EngineCommand::EnableShowSpoutOutputsPublished {
             expected_background: background,
             expected_foreground: foreground,
-            expected_safety_epoch: safety.epoch,
-            expected_safety_generation: safety.generation,
             expires_at: Instant::now() + Duration::from_secs(1),
             ack,
         });
@@ -141855,31 +140410,25 @@ mod tests {
     fn dsf2026_probe_engine_boundary_sends_one_exact_u0_packet_without_route_mutation() {
         let staged = staged_show_artnet_loopback_output();
         let mut runtime = EngineRuntime::new(staged.clone());
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
         let before = runtime.build_snapshot(0);
         let sends = AtomicUsize::new(0);
 
         runtime
-            .send_dsf2026_artnet_acceptance_probe_with_transport(
-                &staged,
-                safety.epoch,
-                safety.generation,
-                |packet| {
-                    sends.fetch_add(1, Ordering::SeqCst);
-                    assert_eq!(packet.len(), 530);
-                    assert_eq!(&packet[..8], b"Art-Net\0");
-                    assert_eq!(&packet[8..10], &[0x00, 0x50]);
-                    assert_eq!(&packet[14..16], &[0, 0]);
-                    assert_eq!(&packet[16..18], &[0x02, 0x00]);
-                    assert_eq!(packet[18], 255);
-                    assert_eq!(packet[22], 255);
-                    assert_eq!(packet[18 + SHOW_ARTNET_LOOPBACK_UNUSED_CHANNEL_INDEX], 0);
-                    assert!(packet[18..].iter().enumerate().all(|(index, value)| {
-                        matches!((index, value), (0, 255) | (4, 255) | (_, 0))
-                    }));
-                    Ok(packet.len())
-                },
-            )
+            .send_dsf2026_artnet_acceptance_probe_with_transport(&staged, |packet| {
+                sends.fetch_add(1, Ordering::SeqCst);
+                assert_eq!(packet.len(), 530);
+                assert_eq!(&packet[..8], b"Art-Net\0");
+                assert_eq!(&packet[8..10], &[0x00, 0x50]);
+                assert_eq!(&packet[14..16], &[0, 0]);
+                assert_eq!(&packet[16..18], &[0x02, 0x00]);
+                assert_eq!(packet[18], 255);
+                assert_eq!(packet[22], 255);
+                assert_eq!(packet[18 + SHOW_ARTNET_LOOPBACK_UNUSED_CHANNEL_INDEX], 0);
+                assert!(packet[18..].iter().enumerate().all(|(index, value)| {
+                    matches!((index, value), (0, 255) | (4, 255) | (_, 0))
+                }));
+                Ok(packet.len())
+            })
             .expect("the exact staged engine boundary must send once");
 
         assert_eq!(sends.load(Ordering::SeqCst), 1);
@@ -141893,90 +140442,18 @@ mod tests {
         let staged = staged_show_artnet_loopback_output();
         for send_result in [Err("injected send failure".to_string()), Ok(529)] {
             let mut runtime = EngineRuntime::new(staged.clone());
-            let safety = runtime.shared_telemetry.safety_blackout_authority();
             let sends = AtomicUsize::new(0);
-            let result = runtime.send_dsf2026_artnet_acceptance_probe_with_transport(
-                &staged,
-                safety.epoch,
-                safety.generation,
-                |_| {
+            let result =
+                runtime.send_dsf2026_artnet_acceptance_probe_with_transport(&staged, |_| {
                     sends.fetch_add(1, Ordering::SeqCst);
                     send_result.clone()
-                },
-            );
+                });
             assert!(matches!(
                 result,
                 Err(Dsf2026ArtNetAcceptanceProbeError::InDoubt(_))
             ));
             assert_eq!(sends.load(Ordering::SeqCst), 1);
         }
-    }
-
-    #[test]
-    fn dsf2026_probe_engine_boundary_rejects_u0_merge_and_queued_s0_with_zero_sends() {
-        let staged = staged_show_artnet_loopback_output();
-        let mut runtime = EngineRuntime::new(staged.clone());
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
-        runtime.dmx_input_frames.insert(
-            SHOW_ARTNET_LOOPBACK_UNIVERSE,
-            RuntimeDmxInputFrame {
-                values: Box::new([1; 512]),
-                merge_mode: DmxMergeMode::Ltp,
-            },
-        );
-        let sends = AtomicUsize::new(0);
-        let result = runtime.send_dsf2026_artnet_acceptance_probe_with_transport(
-            &staged,
-            safety.epoch,
-            safety.generation,
-            |_| {
-                sends.fetch_add(1, Ordering::SeqCst);
-                Ok(530)
-            },
-        );
-        assert!(matches!(
-            result,
-            Err(Dsf2026ArtNetAcceptanceProbeError::PreSend(_))
-        ));
-        assert_eq!(sends.load(Ordering::SeqCst), 0);
-
-        let shared = Arc::new(EngineSharedTelemetry::new());
-        let mut s0_runtime =
-            EngineRuntime::new_with_shared_telemetry(staged.clone(), Arc::clone(&shared));
-        let mut handle = allocator_test_handle(Arc::new(RwLock::new(EngineSnapshot::default())));
-        handle.shared_telemetry = Arc::clone(&shared);
-        let before_s0 = s0_runtime.shared_telemetry.safety_blackout_authority();
-        let enqueue_handle = handle.clone();
-        let emergency = thread::spawn(move || {
-            enqueue_handle.safety_blackout_engage_published(Instant::now() + Duration::from_secs(1))
-        });
-        let deadline = Instant::now() + Duration::from_millis(250);
-        while handle.safety_queue.is_empty() && Instant::now() < deadline {
-            thread::yield_now();
-        }
-        assert_eq!(handle.safety_queue.len(), 1);
-        let s0_sends = AtomicUsize::new(0);
-        let result = s0_runtime.send_dsf2026_artnet_acceptance_probe_with_transport(
-            &staged,
-            before_s0.epoch,
-            before_s0.generation,
-            |_| {
-                s0_sends.fetch_add(1, Ordering::SeqCst);
-                Ok(530)
-            },
-        );
-        assert!(matches!(
-            result,
-            Err(Dsf2026ArtNetAcceptanceProbeError::PreSend(_))
-        ));
-        assert_eq!(s0_sends.load(Ordering::SeqCst), 0);
-        let snapshot = RwLock::new(s0_runtime.build_snapshot(0));
-        s0_runtime.consume_commands(&handle.safety_queue);
-        s0_runtime.publish_pending_command_acks(0, &snapshot);
-        assert_eq!(
-            emergency.join().expect("S0 enqueue thread panicked"),
-            Ok(SafetyBlackoutEngageDisposition::Applied),
-        );
     }
 
     #[test]
@@ -142000,7 +140477,6 @@ mod tests {
         frame[0] = 255; // DMX ch1 -> payload[0], Mega PAR red.
         frame[4] = 255; // DMX ch5 -> payload[4], Mega PAR dimmer.
         frame[SHOW_ARTNET_LOOPBACK_UNUSED_CHANNEL_INDEX] = 255;
-        let shared = EngineSharedTelemetry::new();
         let outcome = send_output_frame_with_recovery(
             &mut sender,
             &mut recovery,
@@ -142009,7 +140485,6 @@ mod tests {
             &frame,
             Instant::now(),
             true,
-            &shared,
         );
         assert_eq!(outcome.result.expect("ArtDmx write"), 530);
         let mut bytes = [0u8; 600];
@@ -142026,15 +140501,12 @@ mod tests {
     fn show_artnet_loopback_route_enable_is_exact_atomic_and_sender_bound() {
         let staged = staged_show_artnet_loopback_output();
         let mut runtime = EngineRuntime::new(staged.clone());
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
         let generation_before = runtime.dmx_route_configuration_generation;
         let mut sender_inputs = Vec::new();
 
         runtime
             .apply_show_artnet_loopback_route_enable_with_sender_factory(
                 &staged,
-                safety.epoch,
-                safety.generation,
                 |output, allowed| {
                     sender_inputs.push((output.clone(), allowed));
                     Ok(None)
@@ -142074,8 +140546,6 @@ mod tests {
         assert!(rejected
             .apply_show_artnet_loopback_route_enable_with_sender_factory(
                 &wrong_route,
-                safety.epoch,
-                safety.generation,
                 |_, _| panic!("a rejected route must not reach Art-Net sender creation"),
             )
             .is_err());
@@ -142091,12 +140561,9 @@ mod tests {
         });
         let already_enabled_before = already_enabled.build_snapshot(0);
         assert!(already_enabled
-            .apply_show_artnet_loopback_route_enable_with_sender_factory(
-                &staged,
-                safety.epoch,
-                safety.generation,
-                |_, _| panic!("an already enabled route must not reach Art-Net sender creation"),
-            )
+            .apply_show_artnet_loopback_route_enable_with_sender_factory(&staged, |_, _| panic!(
+                "an already enabled route must not reach Art-Net sender creation"
+            ),)
             .is_err());
         assert_eq!(already_enabled.build_snapshot(0), already_enabled_before);
 
@@ -142113,12 +140580,9 @@ mod tests {
             });
         let multiple_routes_before = multiple_routes.build_snapshot(0);
         assert!(multiple_routes
-            .apply_show_artnet_loopback_route_enable_with_sender_factory(
-                &staged,
-                safety.epoch,
-                safety.generation,
-                |_, _| panic!("multiple authored routes must not reach serial sender creation"),
-            )
+            .apply_show_artnet_loopback_route_enable_with_sender_factory(&staged, |_, _| panic!(
+                "multiple authored routes must not reach serial sender creation"
+            ),)
             .is_err());
         assert_eq!(multiple_routes.build_snapshot(0), multiple_routes_before);
 
@@ -142126,12 +140590,9 @@ mod tests {
         let unavailable_sender_before = unavailable_sender.build_snapshot(0);
         let unavailable_sender_generation = unavailable_sender.dmx_route_configuration_generation;
         assert!(unavailable_sender
-            .apply_show_artnet_loopback_route_enable_with_sender_factory(
-                &staged,
-                safety.epoch,
-                safety.generation,
-                |_, _| Err("Art-Net loopback socket is unavailable".to_string()),
-            )
+            .apply_show_artnet_loopback_route_enable_with_sender_factory(&staged, |_, _| Err(
+                "Art-Net loopback socket is unavailable".to_string()
+            ),)
             .is_err());
         assert_eq!(
             unavailable_sender.build_snapshot(0),
@@ -142145,8 +140606,6 @@ mod tests {
         let (ack, receiver) = mpsc::sync_channel(1);
         rejected.apply_command(EngineCommand::EnableShowArtNetLoopbackRoutePublished {
             expected_disabled_output: rejected.output.clone(),
-            expected_safety_epoch: safety.epoch,
-            expected_safety_generation: safety.generation,
             expires_at: Instant::now() - Duration::from_millis(1),
             ack,
         });
@@ -142170,19 +140629,13 @@ mod tests {
         );
         let before = runtime.build_snapshot(0);
         let generation_before = runtime.dmx_route_configuration_generation;
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
         let mut factory_calls = 0;
 
         let error = runtime
-            .apply_show_artnet_loopback_route_enable_with_sender_factory(
-                &staged,
-                safety.epoch,
-                safety.generation,
-                |_, _| {
-                    factory_calls += 1;
-                    Ok(None)
-                },
-            )
+            .apply_show_artnet_loopback_route_enable_with_sender_factory(&staged, |_, _| {
+                factory_calls += 1;
+                Ok(None)
+            })
             .expect_err("a preexisting U0 input must block activation");
 
         assert_eq!(error, SHOW_ARTNET_LOOPBACK_U0_INPUT_ACTIVATION_ERROR);
@@ -142209,14 +140662,8 @@ mod tests {
     fn strict_show_artnet_route_rejects_u0_input_htp_and_ltp_without_mutating_frame() {
         let staged = staged_show_artnet_loopback_output();
         let mut runtime = EngineRuntime::new(staged.clone());
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
         runtime
-            .apply_show_artnet_loopback_route_enable_with_sender_factory(
-                &staged,
-                safety.epoch,
-                safety.generation,
-                |_, _| Ok(None),
-            )
+            .apply_show_artnet_loopback_route_enable_with_sender_factory(&staged, |_, _| Ok(None))
             .expect("the exact route must be enabled before input rejection");
         runtime.apply_command(EngineCommand::PatchFixture {
             fixture_id: 1,
@@ -142259,14 +140706,8 @@ mod tests {
     fn strict_show_artnet_route_render_backstop_ignores_stale_u0_input_and_clear_recovers() {
         let staged = staged_show_artnet_loopback_output();
         let mut runtime = EngineRuntime::new(staged.clone());
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
         runtime
-            .apply_show_artnet_loopback_route_enable_with_sender_factory(
-                &staged,
-                safety.epoch,
-                safety.generation,
-                |_, _| Ok(None),
-            )
+            .apply_show_artnet_loopback_route_enable_with_sender_factory(&staged, |_, _| Ok(None))
             .expect("the exact route must be enabled before stale-input backstop");
         runtime.apply_command(EngineCommand::PatchFixture {
             fixture_id: 1,
@@ -142307,14 +140748,8 @@ mod tests {
     fn strict_show_artnet_route_preserves_u1_input_merge() {
         let staged = staged_show_artnet_loopback_output();
         let mut runtime = EngineRuntime::new(staged.clone());
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
         runtime
-            .apply_show_artnet_loopback_route_enable_with_sender_factory(
-                &staged,
-                safety.epoch,
-                safety.generation,
-                |_, _| Ok(None),
-            )
+            .apply_show_artnet_loopback_route_enable_with_sender_factory(&staged, |_, _| Ok(None))
             .expect("the exact route must be enabled before U1 merge");
         let mut request = sample_patch_request("U1 merge frame", 1);
         request.universe = 1;
@@ -142364,15 +140799,12 @@ mod tests {
     fn show_artnet_loopback_route_publication_failure_drops_sender_and_restores_staged_route() {
         let staged = staged_show_artnet_loopback_output();
         let mut runtime = EngineRuntime::new(staged.clone());
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
         let before = runtime.build_snapshot(0);
         let generation_before = runtime.dmx_route_configuration_generation;
         let (ack, receiver) = mpsc::sync_channel(1);
 
         runtime.apply_command(EngineCommand::EnableShowArtNetLoopbackRoutePublished {
             expected_disabled_output: staged.clone(),
-            expected_safety_epoch: safety.epoch,
-            expected_safety_generation: safety.generation,
             expires_at: Instant::now() + Duration::from_secs(1),
             ack,
         });
@@ -142413,221 +140845,4 @@ mod tests {
         assert_eq!(*published.read().unwrap(), before);
     }
 
-    #[test]
-    fn show_artnet_loopback_route_enable_linearizes_after_priority_blackout() {
-        let staged = staged_show_artnet_loopback_output();
-        let mut runtime = EngineRuntime::new(staged.clone());
-        let safety = runtime.shared_telemetry.safety_blackout_authority();
-        let before = runtime.build_snapshot(0);
-        let generation = runtime.dmx_route_configuration_generation;
-        let telemetry = Arc::clone(&runtime.shared_telemetry);
-
-        let result = runtime.apply_show_artnet_loopback_route_enable_with_sender_factory(
-            &staged,
-            safety.epoch,
-            safety.generation,
-            |_, _| {
-                // This is the same mutex transition used by the priority S0
-                // command. It deterministically interleaves after the handle opens
-                // but before the route can become live.
-                telemetry
-                    .engage_safety_blackout()
-                    .expect("priority safety blackout must engage");
-                Ok(None)
-            },
-        );
-
-        assert!(result.is_err());
-        assert!(runtime.shared_telemetry.safety_blackout_authority().engaged);
-        let after = runtime.build_snapshot(0);
-        assert!(after.safety_blackout_engaged);
-        assert_eq!(after.blackout, before.blackout);
-        let mut comparable_after = after;
-        comparable_after.safety_blackout_engaged = false;
-        assert_eq!(
-            comparable_after,
-            before,
-            "only the externally visible safety latch may change when route activation rolls back"
-        );
-        assert_eq!(runtime.dmx_route_configuration_generation, generation);
-        assert!(runtime.dmx_sender.is_none());
-    }
-
-    #[test]
-    fn show_artnet_loopback_route_rejects_an_actual_priority_s0_enqueue_before_any_live_tick() {
-        let staged = staged_show_artnet_loopback_output();
-        let shared_telemetry = Arc::new(EngineSharedTelemetry::new());
-        let mut runtime =
-            EngineRuntime::new_with_shared_telemetry(staged.clone(), Arc::clone(&shared_telemetry));
-        let mut handle = allocator_test_handle(Arc::new(RwLock::new(EngineSnapshot::default())));
-        handle.shared_telemetry = Arc::clone(&shared_telemetry);
-        let safety_before = runtime.shared_telemetry.safety_blackout_authority();
-        let enqueue_handle = handle.clone();
-
-        // This is the real public S0 enqueue path, not a direct mutation of
-        // the shared authority mutex. The handle has no worker, so the test
-        // can deterministically hold its priority queue between the worker's
-        // first safety drain and the normal selected-interface route command.
-        let emergency = thread::spawn(move || {
-            enqueue_handle.safety_blackout_engage_published(Instant::now() + Duration::from_secs(1))
-        });
-
-        let route_result = runtime.apply_show_artnet_loopback_route_enable_with_sender_factory(
-            &staged,
-            safety_before.epoch,
-            safety_before.generation,
-            |_, _| {
-                let deadline = Instant::now() + Duration::from_millis(250);
-                while handle.safety_queue.is_empty() && Instant::now() < deadline {
-                    thread::yield_now();
-                }
-                assert_eq!(
-                    handle.safety_queue.len(),
-                    1,
-                    "the actual S0 command must be enqueued before route publication",
-                );
-                Ok(None)
-            },
-        );
-
-        assert!(route_result.is_err());
-        assert!(
-            runtime.shared_telemetry.safety_blackout_authority().engaged,
-            "enqueue itself must reserve the authoritative safety epoch",
-        );
-        assert!(!runtime.output.enabled);
-        assert!(runtime.dmx_sender.is_none());
-
-        // A low-latency tick cannot emit a live frame while the priority S0
-        // remains queued: the route was never committed and therefore no
-        // sender exists to write to physical DMX.
-        let snapshot = RwLock::new(runtime.build_snapshot(0));
-        runtime.tick(handle.safety_queue.len(), &snapshot);
-        let post_tick = runtime.build_snapshot(handle.safety_queue.len());
-        assert_eq!(post_tick.telemetry.total_dmx_send_success_count, 0);
-        assert_eq!(post_tick.telemetry.last_dmx_send_success_count, 0);
-
-        runtime.consume_commands(&handle.safety_queue);
-        runtime.publish_pending_command_acks(0, &snapshot);
-        assert_eq!(
-            emergency.join().expect("S0 enqueue thread panicked"),
-            Ok(SafetyBlackoutEngageDisposition::Applied),
-        );
-        assert!(runtime.safety_blackout_engaged);
-    }
-
-    #[test]
-    fn show_artnet_loopback_route_queued_s0_forces_zero_before_the_worker_consumes_priority() {
-        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-        receiver
-            .set_read_timeout(Some(Duration::from_secs(1)))
-            .unwrap();
-        let staged = staged_show_artnet_loopback_output();
-        let shared_telemetry = Arc::new(EngineSharedTelemetry::new());
-        let mut runtime =
-            EngineRuntime::new_with_shared_telemetry(staged.clone(), Arc::clone(&shared_telemetry));
-        let mut handle = allocator_test_handle(Arc::new(RwLock::new(EngineSnapshot::default())));
-        handle.shared_telemetry = Arc::clone(&shared_telemetry);
-        let safety_before = runtime.shared_telemetry.safety_blackout_authority();
-
-        // Commit the exact logical loopback route first. The injected sender
-        // uses a private test port; production can only use 127.0.0.1:6454.
-        // It proves that the next tick reaches a real ArtDmx boundary rather
-        // than merely zeroing a preview buffer.
-        let loopback_port = receiver.local_addr().unwrap().port();
-        runtime
-            .apply_show_artnet_loopback_route_enable_with_sender_factory(
-                &staged,
-                safety_before.epoch,
-                safety_before.generation,
-                |_, _| {
-                    ArtNetSender::new("127.0.0.1", loopback_port)
-                        .map(DmxSender::ArtNet)
-                        .map(Some)
-                        .map_err(|error| error.to_string())
-                },
-            )
-            .expect("the exact route must commit before the S0 interleave");
-        runtime.apply_command(EngineCommand::PatchFixture {
-            fixture_id: 1,
-            request: PatchFixtureRequest {
-                profile_path: "memory://s0-live-frame.gdtf".to_string(),
-                mode_name: Some("Standard".to_string()),
-                label: "S0 live-frame proof fixture".to_string(),
-                universe: 0,
-                address: 1,
-                group_ids: Vec::new(),
-                position: Vec3::default(),
-                rotation: Default::default(),
-            },
-            profile: sample_profile(),
-        });
-        runtime.apply_command(EngineCommand::SetAttribute {
-            fixture_id: 1,
-            attribute: "Dimmer".to_string(),
-            value: u16::MAX,
-        });
-
-        let snapshot = RwLock::new(runtime.build_snapshot(0));
-        runtime.tick(0, &snapshot);
-        let mut buffer = [0u8; 600];
-        let (received, _) = receiver
-            .recv_from(&mut buffer)
-            .expect("the committed route must emit the test live frame first");
-        let live_packet = parse_art_dmx_packet(&buffer[..received]).unwrap();
-        assert!(
-            live_packet.data.iter().any(|value| *value != 0),
-            "the pre-S0 route must be observably live"
-        );
-
-        let enqueue_handle = handle.clone();
-        let emergency = thread::spawn(move || {
-            enqueue_handle.safety_blackout_engage_published(Instant::now() + Duration::from_secs(1))
-        });
-        let deadline = Instant::now() + Duration::from_millis(250);
-        while handle.safety_queue.is_empty() && Instant::now() < deadline {
-            thread::yield_now();
-        }
-        assert_eq!(handle.safety_queue.len(), 1, "the real S0 must be queued");
-        assert!(runtime.shared_telemetry.safety_blackout_authority().engaged);
-        assert!(
-            runtime
-                .shared_telemetry
-                .open_dmx_safety_write_gate
-                .blackout_engaged()
-                .expect("the actual priority S0 enqueue must reserve the physical Open DMX gate"),
-            "the physical worker gate must turn safer before priority consumption"
-        );
-        assert!(
-            !runtime.safety_blackout_engaged,
-            "the priority command has not reached the worker-local latch"
-        );
-
-        // The queued S0 has not been consumed, so this is the former gap:
-        // shared authority is engaged while the local runtime latch is false.
-        // The tick must still emit only an all-zero blackout frame at the real
-        // sender boundary; no live DMX values may escape.
-        runtime.tick(handle.safety_queue.len(), &snapshot);
-        let (received, _) = receiver
-            .recv_from(&mut buffer)
-            .expect("the safety tick must write the blackout frame");
-        let blackout_packet = parse_art_dmx_packet(&buffer[..received]).unwrap();
-        assert!(
-            blackout_packet.data.iter().all(|value| *value == 0),
-            "a queued S0 must prevent every live DMX byte before worker consumption"
-        );
-        assert!(runtime.last_frame.iter().all(|value| *value == 0));
-        assert!(runtime
-            .last_frames_by_universe
-            .values()
-            .all(|frame| frame.iter().all(|value| *value == 0)));
-
-        runtime.consume_commands(&handle.safety_queue);
-        runtime.publish_pending_command_acks(0, &snapshot);
-        assert_eq!(
-            emergency.join().expect("S0 enqueue thread panicked"),
-            Ok(SafetyBlackoutEngageDisposition::Applied),
-        );
-        assert!(runtime.safety_blackout_engaged);
-    }
 }

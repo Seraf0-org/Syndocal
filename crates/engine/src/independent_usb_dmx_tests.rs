@@ -55,18 +55,26 @@ fn runtime_with_fixtures_on_u1_u2(shared: &Arc<EngineSharedTelemetry>) -> Engine
     runtime
 }
 
+fn cable_b_gate_latched(shared: &EngineSharedTelemetry) -> bool {
+    shared
+        .independent_usb_dmx
+        .iter()
+        .find(|slot| slot.universe() == Some(2))
+        .expect("cable B keeps its slot")
+        .gate
+        .blackout_engaged()
+        .unwrap()
+}
+
 fn start_cable(
     runtime: &mut EngineRuntime,
     universe: u16,
     identity: &io::serial_dmx::VerifiedUsbSerialPortIdentity,
     port: io::serial_dmx::OpenDmxTestSerialPort,
 ) -> Result<(), String> {
-    let safety = runtime.shared_telemetry.safety_blackout_authority();
     runtime.apply_independent_usb_dmx_route_enable_with_sender_factory(
         universe,
         identity,
-        safety.epoch,
-        safety.generation,
         move |_identity, gate| {
             EnttecOpenDmxSender::from_test_serial_port(port, gate.clone(), || {})
                 .map(DmxSender::EnttecOpenDmx)
@@ -122,8 +130,6 @@ fn slot_status(shared: &EngineSharedTelemetry, universe: u16) -> ShowSerialDmxRo
 fn independent_cables_start_zero_first_and_each_send_their_own_universe() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
-    let (_, armed) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let (port_a, cable_a) = io::serial_dmx::OpenDmxTestSerialPort::new();
     let (port_b, cable_b) = io::serial_dmx::OpenDmxTestSerialPort::new();
     start_cable(&mut runtime, 1, &usb_identity("COM5", "CABLE-A"), port_a).unwrap();
@@ -144,56 +150,38 @@ fn independent_cables_start_zero_first_and_each_send_their_own_universe() {
     );
 
     let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
-    let (_, _, released) = shared
-        .release_safety_blackout(armed.epoch, armed.generation)
-        .unwrap();
-    runtime.safety_blackout_engaged = released.engaged;
     let a = last_payload_after(&mut runtime, &snapshot, &cable_a, 2);
     let b = last_payload_after(&mut runtime, &snapshot, &cable_b, 2);
     assert_eq!(a[1], 255, "cable A carries Universe 1");
     assert_eq!(b[1], 128, "cable B carries Universe 2");
     assert!(slot_status(&shared, 1).live_frame_queued);
 
-    // A normal stop under S0 writes one confirmed zero and frees the slot.
-    let (_, s0) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
-    runtime
-        .apply_independent_usb_dmx_route_stop(2, s0.epoch, s0.generation)
-        .unwrap();
+    // A normal stop writes one confirmed zero and frees the slot.
+    runtime.apply_independent_usb_dmx_route_stop(2).unwrap();
     let stopped = slot_status(&shared, 2);
     assert!(!stopped.active && stopped.zero_frame_physical_write_completed && !stopped.faulted);
-    assert!(
-        payloads(&cable_b).last().unwrap()[1..]
-            .iter()
-            .all(|value| *value == 0)
-    );
-    runtime
-        .apply_independent_usb_dmx_route_stop(1, s0.epoch, s0.generation)
-        .unwrap();
+    assert!(payloads(&cable_b).last().unwrap()[1..]
+        .iter()
+        .all(|value| *value == 0));
+    runtime.apply_independent_usb_dmx_route_stop(1).unwrap();
     assert!(runtime.independent_usb_dmx_routes_absent());
 }
 
 #[test]
-fn a_cable_fault_engages_s0_for_every_cable_and_blocks_release_until_it_is_stopped() {
+fn a_cable_fault_zeros_only_that_cable_and_the_healthy_cable_stays_live() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
-    let (_, armed) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let (port_a, cable_a) = io::serial_dmx::OpenDmxTestSerialPort::new();
     let (port_b, cable_b) = io::serial_dmx::OpenDmxTestSerialPort::new();
     start_cable(&mut runtime, 1, &usb_identity("COM5", "CABLE-A"), port_a).unwrap();
     start_cable(&mut runtime, 2, &usb_identity("COM6", "CABLE-B"), port_b).unwrap();
     let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
-    let (_, _, released) = shared
-        .release_safety_blackout(armed.epoch, armed.generation)
-        .unwrap();
-    runtime.safety_blackout_engaged = released.engaged;
     assert_eq!(
         last_payload_after(&mut runtime, &snapshot, &cable_a, 2)[1],
         255
     );
 
-    // Cable B's driver fails: B faults, S0 engages, cable A turns to zero.
+    // Cable B's driver fails: only B faults; cable A keeps its live frame.
     cable_b.fail_next_write().unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut tick = 100;
@@ -203,63 +191,44 @@ fn a_cable_fault_engages_s0_for_every_cable_and_blocks_release_until_it_is_stopp
         thread::sleep(Duration::from_millis(2));
     }
     assert!(slot_status(&shared, 2).faulted);
-    let s0 = shared.safety_blackout_authority();
-    assert!(s0.engaged && runtime.safety_blackout_engaged);
-    let written_a = payloads(&cable_a).len();
-    let a = last_payload_after(&mut runtime, &snapshot, &cable_a, written_a + 1);
     assert!(
-        a[1..].iter().all(|value| *value == 0),
-        "S0 zeros the healthy cable too"
+        cable_b_gate_latched(&shared),
+        "the faulted cable stays zero-only"
+    );
+    let written_a = payloads(&cable_a).len();
+    assert_eq!(
+        last_payload_after(&mut runtime, &snapshot, &cable_a, written_a + 1)[1],
+        255,
+        "a fault on cable B never zeros cable A"
     );
     assert!(
         slot_status(&shared, 1).active,
         "the healthy cable keeps running"
     );
-    let release = shared.release_safety_blackout(s0.epoch, s0.generation);
-    assert!(release.unwrap_err().contains("cable fault remains latched"));
 
-    // The joined faulted cable is taken out of service under S0; then S0
-    // may be released and cable A is live again.
-    runtime
-        .apply_independent_usb_dmx_route_stop(2, s0.epoch, s0.generation)
-        .unwrap();
+    // The joined faulted cable is taken out of service; cable A stays live.
+    runtime.apply_independent_usb_dmx_route_stop(2).unwrap();
     assert!(!slot_status(&shared, 2).faulted);
-    let (_, _, released) = shared
-        .release_safety_blackout(s0.epoch, s0.generation)
-        .unwrap();
-    runtime.safety_blackout_engaged = released.engaged;
     let written_a = payloads(&cable_a).len();
     assert_eq!(
         last_payload_after(&mut runtime, &snapshot, &cable_a, written_a + 1)[1],
         255
     );
-    let s0 = shared.engage_safety_blackout().unwrap().1;
-    runtime
-        .apply_independent_usb_dmx_route_stop(1, s0.epoch, s0.generation)
-        .unwrap();
+    runtime.apply_independent_usb_dmx_route_stop(1).unwrap();
 }
 
 #[test]
 fn independent_cables_reject_invalid_universe_a_busy_universe_and_a_cable_already_in_use() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
-    shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let cable_a = usb_identity("COM5", "CABLE-A");
     let never = |_: &io::serial_dmx::VerifiedUsbSerialPortIdentity,
                  _: &OpenDmxSafetyWriteGate|
      -> Result<DmxSender, String> {
         panic!("no sender may open for a rejected activation")
     };
-    let safety = shared.safety_blackout_authority();
     let zero = runtime
-        .apply_independent_usb_dmx_route_enable_with_sender_factory(
-            32768,
-            &cable_a,
-            safety.epoch,
-            safety.generation,
-            never,
-        )
+        .apply_independent_usb_dmx_route_enable_with_sender_factory(32768, &cable_a, never)
         .unwrap_err();
     assert!(zero.contains("must be 0..=32767"));
 
@@ -269,33 +238,21 @@ fn independent_cables_reject_invalid_universe_a_busy_universe_and_a_cable_alread
         .apply_independent_usb_dmx_route_enable_with_sender_factory(
             1,
             &usb_identity("COM6", "CABLE-B"),
-            safety.epoch,
-            safety.generation,
             never,
         )
         .unwrap_err();
     assert!(busy.contains("already active"));
     let same_cable = runtime
-        .apply_independent_usb_dmx_route_enable_with_sender_factory(
-            2,
-            &cable_a,
-            safety.epoch,
-            safety.generation,
-            never,
-        )
+        .apply_independent_usb_dmx_route_enable_with_sender_factory(2, &cable_a, never)
         .unwrap_err();
     assert!(same_cable.contains("already drives another universe"));
-    runtime
-        .apply_independent_usb_dmx_route_stop(1, safety.epoch, safety.generation)
-        .unwrap();
+    runtime.apply_independent_usb_dmx_route_stop(1).unwrap();
 }
 
 #[test]
 fn ownership_loss_faults_independent_cables_through_the_bounded_path() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
-    shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let (port_a, cable_a) = io::serial_dmx::OpenDmxTestSerialPort::new();
     start_cable(&mut runtime, 1, &usb_identity("COM5", "CABLE-A"), port_a).unwrap();
     runtime.drop_all_dmx_senders();
@@ -311,15 +268,12 @@ fn ownership_loss_faults_independent_cables_through_the_bounded_path() {
             .iter()
             .all(|value| *value == 0)
     );
-    assert!(shared.safety_blackout_authority().engaged);
 }
 
 #[test]
 fn configured_network_retirement_stops_independent_cables_with_a_physical_zero() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
-    let (_, safety) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let (port_a, cable_a) = io::serial_dmx::OpenDmxTestSerialPort::new();
     start_cable(&mut runtime, 1, &usb_identity("COM5", "CABLE-A"), port_a).unwrap();
     let _lease = runtime
@@ -331,8 +285,6 @@ fn configured_network_retirement_stops_independent_cables_with_a_physical_zero()
     runtime
         .apply_managed_dmx_retirement_for_scope(
             ManagedDmxRetirementScope::ConfiguredNetwork,
-            safety.epoch,
-            safety.generation,
             epoch,
             &operation,
         )
@@ -346,15 +298,12 @@ fn configured_network_retirement_stops_independent_cables_with_a_physical_zero()
             .iter()
             .all(|value| *value == 0)
     );
-    assert!(shared.safety_blackout_authority().engaged);
 }
 
 #[test]
 fn exact_show_fail_stop_refuses_independent_cables_and_the_cleanup_faults_them() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
-    let (_, safety) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let (port_a, _cable_a) = io::serial_dmx::OpenDmxTestSerialPort::new();
     start_cable(&mut runtime, 1, &usb_identity("COM5", "CABLE-A"), port_a).unwrap();
     let _lease = runtime
@@ -365,8 +314,6 @@ fn exact_show_fail_stop_refuses_independent_cables_and_the_cleanup_faults_them()
     assert!(operation.admit());
     let result = runtime.apply_managed_dmx_retirement_for_scope(
         ManagedDmxRetirementScope::ExactShow,
-        safety.epoch,
-        safety.generation,
         epoch,
         &operation,
     );
@@ -384,8 +331,6 @@ fn exact_show_fail_stop_refuses_independent_cables_and_the_cleanup_faults_them()
 fn a_cable_taken_out_of_service_after_a_failed_first_zero_can_be_armed_again() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
-    shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let (broken_port, broken) = io::serial_dmx::OpenDmxTestSerialPort::new();
     broken.fail_next_write().unwrap();
     let error = start_cable(
@@ -398,12 +343,10 @@ fn a_cable_taken_out_of_service_after_a_failed_first_zero_can_be_armed_again() {
     assert!(error.contains("Universe 1"), "{error}");
     let faulted = slot_status(&shared, 1);
     assert!(faulted.faulted && !faulted.active);
-    let s0 = shared.safety_blackout_authority();
-    assert!(s0.engaged);
 
     runtime
-        .apply_independent_usb_dmx_route_stop(1, s0.epoch, s0.generation)
-        .expect("a joined faulted cable can be taken out of service under S0");
+        .apply_independent_usb_dmx_route_stop(1)
+        .expect("a joined faulted cable can be taken out of service");
     let out_of_service = slot_status(&shared, 1);
     assert!(!out_of_service.faulted && !out_of_service.zero_frame_queued);
 
@@ -412,25 +355,16 @@ fn a_cable_taken_out_of_service_after_a_failed_first_zero_can_be_armed_again() {
         .expect("the universe can be armed again from zero");
     assert!(slot_status(&shared, 1).active);
     assert!(payloads(&cable)[0][1..].iter().all(|value| *value == 0));
-    let s0 = shared.safety_blackout_authority();
-    runtime
-        .apply_independent_usb_dmx_route_stop(1, s0.epoch, s0.generation)
-        .unwrap();
+    runtime.apply_independent_usb_dmx_route_stop(1).unwrap();
 }
 
 #[test]
 fn starting_a_second_cable_never_zeros_a_live_first_cable() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
-    let (_, armed) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let (port_a, cable_a) = io::serial_dmx::OpenDmxTestSerialPort::new();
     start_cable(&mut runtime, 1, &usb_identity("COM5", "CABLE-A"), port_a).unwrap();
     let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
-    let (_, _, released) = shared
-        .release_safety_blackout(armed.epoch, armed.generation)
-        .unwrap();
-    runtime.safety_blackout_engaged = released.engaged;
     assert_eq!(
         last_payload_after(&mut runtime, &snapshot, &cable_a, 2)[1],
         255
@@ -454,11 +388,9 @@ fn starting_a_second_cable_never_zeros_a_live_first_cable() {
             .skip(1)
             .all(|frame| frame[1] == 255)
     );
-    let (_, s0) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     for universe in [1, 2] {
         runtime
-            .apply_independent_usb_dmx_route_stop(universe, s0.epoch, s0.generation)
+            .apply_independent_usb_dmx_route_stop(universe)
             .unwrap();
     }
 }
@@ -467,14 +399,11 @@ fn starting_a_second_cable_never_zeros_a_live_first_cable() {
 fn a_faulted_cable_is_not_absent_for_a_managed_retirement_proof() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
-    shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let (port_a, _cable_a) = io::serial_dmx::OpenDmxTestSerialPort::new();
     start_cable(&mut runtime, 1, &usb_identity("COM5", "CABLE-A"), port_a).unwrap();
     runtime.fault_independent_usb_dmx_route(0, "test fault");
     assert!(runtime.independent_usb_dmx_routes_absent());
     assert!(!runtime.independent_usb_dmx_terminal_absent());
-    let safety = shared.safety_blackout_authority();
     let _lease = runtime
         .output_ownership_gate
         .begin_failure_fence("faulted cable retirement test");
@@ -483,8 +412,6 @@ fn a_faulted_cable_is_not_absent_for_a_managed_retirement_proof() {
     assert!(operation.admit());
     let result = runtime.apply_managed_dmx_retirement_for_scope(
         ManagedDmxRetirementScope::ConfiguredNetwork,
-        safety.epoch,
-        safety.generation,
         epoch,
         &operation,
     );
@@ -498,8 +425,6 @@ fn a_faulted_cable_is_not_absent_for_a_managed_retirement_proof() {
 fn one_cable_never_serves_universe_zero_and_another_universe() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
-    let (_, s0) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let never =
         |_: &io::serial_dmx::VerifiedUsbSerialPortIdentity,
          _: &OpenDmxSafetyWriteGate|
@@ -510,13 +435,7 @@ fn one_cable_never_serves_universe_zero_and_another_universe() {
     runtime.show_serial_dmx_route = Some(RuntimeShowSerialDmxRoute { sender: None });
     runtime.show_serial_dmx_route_device = Some(cable_a.clone());
     let error = runtime
-        .apply_independent_usb_dmx_route_enable_with_sender_factory(
-            1,
-            &cable_a,
-            s0.epoch,
-            s0.generation,
-            never,
-        )
+        .apply_independent_usb_dmx_route_enable_with_sender_factory(1, &cable_a, never)
         .unwrap_err();
     assert!(error.contains("already drives another universe"), "{error}");
     runtime.show_serial_dmx_route = None;
@@ -526,17 +445,10 @@ fn one_cable_never_serves_universe_zero_and_another_universe() {
     let (port_b, _cable_b) = io::serial_dmx::OpenDmxTestSerialPort::new();
     start_cable(&mut runtime, 1, &cable_b, port_b).unwrap();
     let error = runtime
-        .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
-            &cable_b,
-            s0.epoch,
-            s0.generation,
-            never,
-        )
+        .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(&cable_b, never)
         .unwrap_err();
     assert!(error.contains("already drives another universe"), "{error}");
-    runtime
-        .apply_independent_usb_dmx_route_stop(1, s0.epoch, s0.generation)
-        .unwrap();
+    runtime.apply_independent_usb_dmx_route_stop(1).unwrap();
 }
 
 fn patch_u0(runtime: &mut EngineRuntime) {
@@ -572,8 +484,6 @@ fn independent_u0_is_zero_first_live_without_loopback_and_generically_retired() 
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
     runtime.output = protocol::network_dmx_routes::empty_network_dmx_output();
     patch_u0(&mut runtime);
-    let (_, armed) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let (port, observation) = io::serial_dmx::OpenDmxTestSerialPort::new();
     start_cable(
         &mut runtime,
@@ -588,10 +498,6 @@ fn independent_u0_is_zero_first_live_without_loopback_and_generically_retired() 
             .all(|value| *value == 0)
     );
     let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
-    let (_, _, released) = shared
-        .release_safety_blackout(armed.epoch, armed.generation)
-        .unwrap();
-    runtime.safety_blackout_engaged = released.engaged;
     let live = last_payload_after(&mut runtime, &snapshot, &observation, 2);
     assert_eq!(live[1], 173);
     assert_eq!(
@@ -599,8 +505,6 @@ fn independent_u0_is_zero_first_live_without_loopback_and_generically_retired() 
         "new independent U0 carries all 512 channels"
     );
     assert!(runtime.dmx_sender.is_none());
-    let (_, safety) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let _lease = runtime
         .output_ownership_gate
         .begin_failure_fence("U0 independent retirement");
@@ -609,8 +513,6 @@ fn independent_u0_is_zero_first_live_without_loopback_and_generically_retired() 
     runtime
         .apply_managed_dmx_retirement_for_scope(
             ManagedDmxRetirementScope::ConfiguredNetwork,
-            safety.epoch,
-            safety.generation,
             runtime.output_ownership_gate.status().epoch,
             &operation,
         )
@@ -643,15 +545,11 @@ fn legacy_explicit_loopback_and_usb_u0_migrate_with_identical_frames_and_endpoin
         let saved = runtime.build_persistence_snapshot();
         let prepared = prepare_project_snapshot_persistence(saved).unwrap();
         network_configs.push(prepared.dmx_outputs.clone());
-        let (_, armed) = shared.engage_safety_blackout().unwrap();
-        runtime.safety_blackout_engaged = true;
         let (port, observation) = io::serial_dmx::OpenDmxTestSerialPort::new();
         if legacy {
             runtime
                 .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
                     &identity,
-                    armed.epoch,
-                    armed.generation,
                     move |_, gate| {
                         EnttecOpenDmxSender::from_test_serial_port(port, gate.clone(), || {})
                             .map(DmxSender::EnttecOpenDmx)
@@ -665,8 +563,6 @@ fn legacy_explicit_loopback_and_usb_u0_migrate_with_identical_frames_and_endpoin
                     true,
                     0,
                     &identity,
-                    armed.epoch,
-                    armed.generation,
                     move |_, gate| {
                         EnttecOpenDmxSender::from_test_serial_port(port, gate.clone(), || {})
                             .map(DmxSender::EnttecOpenDmx)
@@ -676,22 +572,14 @@ fn legacy_explicit_loopback_and_usb_u0_migrate_with_identical_frames_and_endpoin
                 .unwrap();
         }
         let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
-        let (_, _, released) = shared
-            .release_safety_blackout(armed.epoch, armed.generation)
-            .unwrap();
-        runtime.safety_blackout_engaged = released.engaged;
         live_frames.push(last_payload_after(&mut runtime, &snapshot, &observation, 2));
-        let (_, stop) = shared.engage_safety_blackout().unwrap();
-        runtime.safety_blackout_engaged = true;
         if legacy {
             runtime
-                .apply_show_serial_dmx_safety_blackout_route_stop(stop.epoch, stop.generation)
+                .apply_show_serial_dmx_safety_blackout_route_stop()
                 .unwrap();
             assert!(runtime.configured_dmx_legacy_usb_absence_verified());
         } else {
-            runtime
-                .apply_independent_usb_dmx_route_stop(0, stop.epoch, stop.generation)
-                .unwrap();
+            runtime.apply_independent_usb_dmx_route_stop(0).unwrap();
         }
     }
     assert_eq!(network_configs[0], network_configs[1]);
@@ -712,8 +600,6 @@ fn legacy_explicit_loopback_and_usb_u0_migrate_with_identical_frames_and_endpoin
 fn independent_usb_and_legacy_worker_share_four_cable_total_limit() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
-    let (_, safety) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     for universe in 0..4 {
         let (port, _) = io::serial_dmx::OpenDmxTestSerialPort::new();
         start_cable(
@@ -735,8 +621,6 @@ fn independent_usb_and_legacy_worker_share_four_cable_total_limit() {
             .apply_independent_usb_dmx_route_enable_with_sender_factory(
                 4,
                 &usb_identity("COM9", "FIFTH"),
-                safety.epoch,
-                safety.generation,
                 never
             )
             .unwrap_err()
@@ -746,8 +630,6 @@ fn independent_usb_and_legacy_worker_share_four_cable_total_limit() {
         runtime
             .apply_show_serial_dmx_safety_blackout_route_enable_with_sender_factory(
                 &usb_identity("COM9", "FIFTH"),
-                safety.epoch,
-                safety.generation,
                 never
             )
             .unwrap_err()
@@ -755,7 +637,7 @@ fn independent_usb_and_legacy_worker_share_four_cable_total_limit() {
     );
     for universe in 0..4 {
         runtime
-            .apply_independent_usb_dmx_route_stop(universe, safety.epoch, safety.generation)
+            .apply_independent_usb_dmx_route_stop(universe)
             .unwrap();
     }
 }
@@ -770,7 +652,6 @@ fn independent_u0_usb_and_nonzero_network_route_send_distinct_universes() {
     receiver
         .set_read_timeout(Some(Duration::from_secs(1)))
         .unwrap();
-    let safety = shared.safety_blackout_authority();
     runtime
         .apply_network_dmx_routes(
             &runtime.dmx_output_snapshot(),
@@ -781,20 +662,12 @@ fn independent_u0_usb_and_nonzero_network_route_send_distinct_universes() {
                 port: receiver.local_addr().unwrap().port(),
                 universe: 1,
             }],
-            safety.epoch,
-            safety.generation,
             Instant::now() + Duration::from_secs(1),
         )
         .unwrap();
-    let (_, armed) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let (port, observation) = io::serial_dmx::OpenDmxTestSerialPort::new();
     start_cable(&mut runtime, 0, &usb_identity("COM8", "MIXED-U0"), port).unwrap();
     let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
-    let (_, _, released) = shared
-        .release_safety_blackout(armed.epoch, armed.generation)
-        .unwrap();
-    runtime.safety_blackout_engaged = released.engaged;
     assert_eq!(
         last_payload_after(&mut runtime, &snapshot, &observation, 2)[1],
         173
@@ -803,8 +676,6 @@ fn independent_u0_usb_and_nonzero_network_route_send_distinct_universes() {
     assert_eq!(receiver.recv(&mut packet).unwrap(), 530);
     assert_eq!(u16::from_le_bytes([packet[14], packet[15]]), 1);
     assert_eq!(packet[18], 255);
-    let (_, stop) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let _lease = runtime
         .output_ownership_gate
         .begin_failure_fence("mixed route retirement");
@@ -813,8 +684,6 @@ fn independent_u0_usb_and_nonzero_network_route_send_distinct_universes() {
     runtime
         .apply_managed_dmx_retirement_for_scope(
             ManagedDmxRetirementScope::ConfiguredNetwork,
-            stop.epoch,
-            stop.generation,
             runtime.output_ownership_gate.status().epoch,
             &operation,
         )
@@ -850,12 +719,9 @@ fn unresolved_legacy_worker_history_never_opens_an_independent_cable() {
             }
         }
         let mut opened = 0;
-        let safety = shared.safety_blackout_authority();
         let result = runtime.apply_independent_usb_dmx_route_enable_with_sender_factory(
             0,
             &usb_identity("COM8", "MIGRATION-BLOCKED"),
-            safety.epoch,
-            safety.generation,
             |_, _| {
                 opened += 1;
                 Err("must not open".into())
@@ -871,14 +737,11 @@ fn unresolved_legacy_worker_history_never_opens_an_independent_cable() {
 fn migrated_policy_is_rejected_for_nonzero_universes_before_device_open() {
     let shared = Arc::new(EngineSharedTelemetry::new());
     let mut runtime = runtime_with_fixtures_on_u1_u2(&shared);
-    let safety = shared.safety_blackout_authority();
     let mut opened = 0;
     let result = runtime.apply_independent_usb_dmx_route_enable_with_sender_factory_and_policy(
         true,
         1,
         &usb_identity("COM8", "BAD-POLICY"),
-        safety.epoch,
-        safety.generation,
         |_, _| {
             opened += 1;
             Err("must not open".into())
@@ -898,8 +761,6 @@ fn new_independent_u0_does_not_inherit_explicit_loopback_channel_policy() {
     runtime.output.enabled = true;
     runtime.dmx_sender = Some(DmxSender::TestExactArtNetRoute);
     patch_u0(&mut runtime);
-    let (_, armed) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
     let (port, observation) = io::serial_dmx::OpenDmxTestSerialPort::new();
     start_cable(
         &mut runtime,
@@ -909,19 +770,11 @@ fn new_independent_u0_does_not_inherit_explicit_loopback_channel_policy() {
     )
     .unwrap();
     let snapshot = Arc::new(RwLock::new(runtime.build_snapshot(0)));
-    let (_, _, released) = shared
-        .release_safety_blackout(armed.epoch, armed.generation)
-        .unwrap();
-    runtime.safety_blackout_engaged = released.engaged;
     let live = last_payload_after(&mut runtime, &snapshot, &observation, 2);
     assert_eq!(live[1], 173);
     assert_eq!(
         live[500], 211,
         "the network's route-local clamp must not alter the shared universe buffer"
     );
-    let (_, stop) = shared.engage_safety_blackout().unwrap();
-    runtime.safety_blackout_engaged = true;
-    runtime
-        .apply_independent_usb_dmx_route_stop(0, stop.epoch, stop.generation)
-        .unwrap();
+    runtime.apply_independent_usb_dmx_route_stop(0).unwrap();
 }

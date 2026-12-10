@@ -153,4 +153,46 @@ mod tests {
         assert!(state.receipts.iter().any(|receipt| receipt.key == pinned.key));
         assert_eq!(state.receipts.len(), MAX_DURABLE_OUTPUT_LEASE_RECEIPTS);
     }
+
+    #[test]
+    fn journal_with_a_retired_blackout_release_terminal_still_loads() {
+        let mut raw: serde_json::Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/output-receipt-retention.json"
+        ))
+        .unwrap();
+        let mut retired = raw["managed_exact_both_output_control_terminals"][0].clone();
+        retired["response"]["receipt"]["operation_id"] =
+            serde_json::Value::from("syndocal.output.blackout.release.v2");
+        for list in [
+            "managed_exact_both_output_control_terminals",
+            "managed_exact_both_output_control_pending_terminals",
+        ] {
+            raw[list].as_array_mut().unwrap().push(retired.clone());
+        }
+        let undropped = serde_json::from_value::<PersistedOutputLeaseReceiptState>(raw.clone())
+            .map_err(|error| error.to_string())
+            .and_then(|mut state| {
+                migrate_output_lease_receipt_state_to_current(&mut state)?;
+                validate_output_lease_receipt_state(&state)
+            });
+        assert!(
+            undropped.is_err(),
+            "a retired-operation terminal must not validate as-is"
+        );
+
+        drop_retired_output_control_terminals(&mut raw);
+        let mut state: PersistedOutputLeaseReceiptState = serde_json::from_value(raw).unwrap();
+        migrate_output_lease_receipt_state_to_current(&mut state).unwrap();
+        validate_output_lease_receipt_state(&state).unwrap();
+        assert_eq!(state.managed_exact_both_output_control_terminals.len(), 1);
+        assert!(state
+            .managed_exact_both_output_control_pending_terminals
+            .is_empty());
+        let kept =
+            serde_json::to_value(&state.managed_exact_both_output_control_terminals[0]).unwrap();
+        assert_eq!(
+            kept["response"]["receipt"]["operation_id"],
+            protocol::control_plane_command::OUTPUT_BLACKOUT_SET_OPERATION_ID
+        );
+    }
 }

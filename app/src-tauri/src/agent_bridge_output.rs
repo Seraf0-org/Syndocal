@@ -213,7 +213,7 @@ pub(crate) fn execute_video_blackout(
     Ok(
         json!({"ok":true,"project":{"project_epoch":bundle.project_epoch,"project_revision":bundle.project_revision,
         "checkpoint_hash":bundle.checkpoint_hash},"video":{"blackout":bundle.snapshot.video.blackout,
-        "authored_blackout":bundle.snapshot.video.blackout,"safety_blackout_engaged":bundle.snapshot.safety_blackout_engaged},
+        "authored_blackout":bundle.snapshot.video.blackout},
         "receipt":receipt,"verification":"committed_project_state"}),
     )
 }

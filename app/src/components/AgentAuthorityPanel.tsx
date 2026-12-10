@@ -1,8 +1,8 @@
 import { For, Show, createSignal, onMount } from "solid-js";
 import type { FrontendTauriInvoke } from "../tauriInvokeCommands";
 
-type Capability = "read" | "runtime" | "live" | "authored" | "output" | "file" | "safety_blackout_engage";
-type Risk = "R0" | "R1" | "R2" | "R3" | "R4" | "R5" | "S0";
+type Capability = "read" | "runtime" | "live" | "authored" | "output" | "file";
+type Risk = "R0" | "R1" | "R2" | "R3" | "R4" | "R5";
 
 type AgentGrant = {
   adapter: string;
@@ -52,8 +52,8 @@ type Props = {
   invokeCommand: FrontendTauriInvoke;
 };
 
-const capabilities: Capability[] = ["read", "runtime", "live", "authored", "output", "file", "safety_blackout_engage"];
-const risks: Risk[] = ["R0", "R1", "R2", "R3", "R4", "R5", "S0"];
+const capabilities: Capability[] = ["read", "runtime", "live", "authored", "output", "file"];
+const risks: Risk[] = ["R0", "R1", "R2", "R3", "R4", "R5"];
 
 const parseInteger = (value: string, fallback = 0) => {
   const parsed = Number(value);

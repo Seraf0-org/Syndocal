@@ -31,16 +31,12 @@ impl EngineHandle {
         &self,
         expected_outputs: Vec<DmxOutputConfig>,
         routes: Vec<NetworkDmxRoute>,
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
     ) -> Result<(), String> {
         let (ack, receiver) = mpsc::sync_channel(1);
         self.send(EngineCommand::SetNetworkDmxRoutesPublished {
             expected_outputs,
             routes,
-            expected_safety_epoch,
-            expected_safety_generation,
             expires_at,
             ack,
         })
@@ -55,8 +51,6 @@ impl EngineRuntime {
         &mut self,
         expected_outputs: &[DmxOutputConfig],
         routes: &[NetworkDmxRoute],
-        expected_safety_epoch: u64,
-        expected_safety_generation: u64,
         expires_at: Instant,
     ) -> Result<NetworkDmxRoutesRollback, String> {
         validate_network_dmx_routes(routes)?;
@@ -104,23 +98,8 @@ impl EngineRuntime {
             }
             candidates.push(candidate);
         }
-        let shared = Arc::clone(&self.shared_telemetry);
-        let _enqueue = shared
-            .safety_blackout_enqueue_gate
-            .lock()
-            .map_err(|_| "Safety enqueue gate poisoned")?;
-        let safety = shared
-            .safety_blackout
-            .lock()
-            .map_err(|_| "Safety authority poisoned")?;
-        if Instant::now() > expires_at
-            || shared.has_pending_safety_blackout_enqueue()?
-            || safety.epoch != expected_safety_epoch
-            || safety.generation != expected_safety_generation
-        {
-            return Err(
-                "Network DMX route configuration expired or safety authority changed".into(),
-            );
+        if Instant::now() > expires_at {
+            return Err("Network DMX route configuration expired".into());
         }
         let generation = self.dmx_route_configuration_generation;
         let last_error = self.last_error.clone();

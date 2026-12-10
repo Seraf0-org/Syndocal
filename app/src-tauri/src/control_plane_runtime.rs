@@ -11,10 +11,7 @@ use std::{
 };
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use engine::{
-    SafetyBlackoutEngageDisposition, TimelineLoopRuntimeDisposition,
-    TimelineTransportSetPlayingDisposition,
-};
+use engine::{TimelineLoopRuntimeDisposition, TimelineTransportSetPlayingDisposition};
 use protocol::control_plane_command::{
     OutputControlActionV2, OutputControlAuthorityBundleV1, OutputControlCommandRequestV2,
     OutputControlErrorCodeV2, OutputControlFenceV1, OutputControlLeaseResultV2,
@@ -23,17 +20,14 @@ use protocol::control_plane_command::{
     OutputLeaseReceiptChangeV2, OutputLeaseReceiptOutcomeV2, OutputLeaseReceiptPhaseV2,
     RuntimeCommandAuthorityBundleV1, RuntimeCommandErrorCodeV1, RuntimeCommandErrorV1,
     RuntimeCommandReceiptOutcomeV1, RuntimeCommandReceiptV1, RuntimeCommandRejectionV1,
-    RuntimeCommandRequestV1, RuntimeCommandResponseV1, SafetyBlackoutEngageOutcomeV1,
-    SafetyBlackoutEngageReceiptV1, SafetyBlackoutEngageRejectionV1, SafetyBlackoutEngageRequestV1,
-    SafetyBlackoutEngageResponseV1, TimelineFollowAbortAuthorityBundleV1,
+    RuntimeCommandRequestV1, RuntimeCommandResponseV1, TimelineFollowAbortAuthorityBundleV1,
     TimelineFollowAbortRuntimeFenceV1, TimelineFollowAbortRuntimeReceiptV1,
     TimelineFollowAbortRuntimeRejectionV1, TimelineFollowAbortRuntimeRequestV1,
     TimelineFollowAbortRuntimeResponseV1, TimelineLoopRuntimeAuthorityBundleV1,
     TimelineLoopRuntimeFenceV1, TimelineLoopRuntimeReceiptOutcomeV1, TimelineLoopRuntimeReceiptV1,
     TimelineLoopRuntimeRejectionV1, TimelineLoopRuntimeRequestV1, TimelineLoopRuntimeResponseV1,
     TimelineTransportRuntimeFenceV1, MAX_SAFE_JAVASCRIPT_INTEGER,
-    OUTPUT_CONTROL_AUTHORITY_QUERY_OPERATION_ID, SAFETY_BLACKOUT_ENGAGE_OPERATION_ID,
-    SAFETY_BLACKOUT_ENGAGE_SHAPE_DOMAIN_V1, TIMELINE_FOLLOW_ABORT_OPERATION_ID,
+    OUTPUT_CONTROL_AUTHORITY_QUERY_OPERATION_ID, TIMELINE_FOLLOW_ABORT_OPERATION_ID,
     TIMELINE_FOLLOW_ABORT_RUNTIME_DOMAIN_V1, TIMELINE_FOLLOW_ABORT_SHAPE_DOMAIN_V1,
     TIMELINE_LOOP_RUNTIME_DOMAIN_V1, TIMELINE_LOOP_RUNTIME_OPERATION_ID,
     TIMELINE_LOOP_RUNTIME_SHAPE_DOMAIN_V1, TIMELINE_TRANSPORT_RUNTIME_DOMAIN_V1,
@@ -70,11 +64,10 @@ const MAX_TOTAL_AUTHORITIES: usize = 1_024;
 const MAX_LANES: usize = 1_024;
 const TOKEN_BUCKET_BURST: f64 = 8.0;
 const TOKEN_BUCKET_PER_SECOND: f64 = 4.0;
-const SAFETY_BLACKOUT_DOMAIN: &str = "safety.blackout.engage";
 /// Immutable for the lifetime of the process: entries are append-only and
 /// never evicted or rewritten. Persistent cross-process audit is added by the
 /// sidecar tranche; this bound prevents an in-process memory sink.
-const MAX_SAFETY_AUDIT_RECORDS: usize = 65_536;
+const MAX_OUTPUT_CONTROL_AUDIT_RECORDS: usize = 65_536;
 
 /// Native-only execution origin, selected by the local command or the authenticated,
 /// immutable bridge executor. It is never part of a renderer/wire request.
@@ -1055,16 +1048,7 @@ fn execute_output_control_authorized(
                 &final_authorize,
             )
         }
-        OutputControlActionV2::ReleaseBlackout { .. } => {
-            super::release_safety_blackout_with_output_control_fence(
-                state,
-                &request.expected_fence,
-                &lease_request,
-                lease_now_ms,
-                Some(managed_terminal_identity),
-            )
-        }
-        OutputControlActionV2::Arm { role, .. } => {
+       OutputControlActionV2::Arm { role, .. } => {
             let target = match role {
                 protocol::control_plane_command::OutputControlTargetRoleV1::Lighting => {
                     protocol::MachineOutputRole::Lighting
@@ -1372,8 +1356,7 @@ fn execute_output_control_authorized(
     };
     if matches!(
         &request.action,
-        OutputControlActionV2::ReleaseBlackout { .. }
-            | OutputControlActionV2::SetBlackout { .. }
+        OutputControlActionV2::SetBlackout { .. }
             | OutputControlActionV2::SetDisplayWindowOpen { .. }
             | OutputControlActionV2::EnableShowSpoutOutputs { .. }
     ) && record_durable_managed_exact_both_output_control_terminal(
@@ -1418,15 +1401,12 @@ pub(crate) fn exact_output_control_fence_matches(
     fence: &OutputControlFenceV1,
 ) -> bool {
     let output = state.engine.output_ownership_status();
-    let safety = state.engine.safety_blackout_authority();
     coordinator.epoch == fence.project_epoch
         && coordinator.revision == fence.project_revision
         && coordinator.checkpoint_hash == fence.project_checkpoint_hash
         && coordinator.publication_generation == fence.project_publication_generation
         && output.epoch.checked_add(1) == Some(fence.output_epoch)
         && output.generation.checked_add(1) == Some(fence.output_generation)
-        && safety.epoch == fence.safety_blackout_epoch
-        && safety.generation == fence.safety_blackout_generation
 }
 
 /// Final AddDisplay owner ABA check. Callers hold the owner-rotation guard, so
@@ -1474,8 +1454,6 @@ pub(crate) struct CommittedOutputControlFenceValues<'a> {
     pub(crate) project_publication_generation: u64,
     pub(crate) output_epoch: u64,
     pub(crate) output_generation: u64,
-    pub(crate) safety_blackout_epoch: u64,
-    pub(crate) safety_blackout_generation: u64,
 }
 
 pub(crate) fn committed_output_control_fence(
@@ -1489,8 +1467,6 @@ pub(crate) fn committed_output_control_fence(
         project_publication_generation,
         output_epoch,
         output_generation,
-        safety_blackout_epoch,
-        safety_blackout_generation,
     } = values;
     let fence = OutputControlFenceV1 {
         process_incarnation: basis.process_incarnation,
@@ -1501,8 +1477,6 @@ pub(crate) fn committed_output_control_fence(
         project_publication_generation,
         output_epoch,
         output_generation,
-        safety_blackout_epoch,
-        safety_blackout_generation,
     };
     debug_assert!(fence.validate().is_ok());
     fence
@@ -1560,7 +1534,6 @@ fn validate_output_action_current(
             super::validate_current_show_spout_outputs_reset_action(state)
         }
         OutputControlActionV2::Arm { .. }
-        | OutputControlActionV2::ReleaseBlackout { .. }
         | OutputControlActionV2::SetBlackout { .. }
         | OutputControlActionV2::SetLightingMaster { .. }
         | OutputControlActionV2::SetGroupSubmaster { .. }
@@ -1772,8 +1745,6 @@ fn classify_output_control_operation_error(error: &str) -> OutputControlErrorCod
     if error.contains("Output control fence changed before")
         || error.contains("Output role reservation was superseded by")
         || error.contains("route changed before final publication")
-        || error.contains("superseded by an emergency blackout authority change")
-        || error.contains("superseded by an S0 safety blackout authority change")
         || error.contains("machine-local device changed before final activation")
     {
         return OutputControlErrorCodeV2::StaleFence;
@@ -2710,7 +2681,6 @@ pub(crate) fn output_control_lease_result_from_registry_receipt(
         | OutputControlActionV2::SendDsf2026ArtNetAcceptanceProbe { .. }
         | OutputControlActionV2::AcknowledgeDsf2026ArtNetAcceptanceProbeInDoubt { .. }
         | OutputControlActionV2::EnableShowSpoutOutputs { .. }
-        | OutputControlActionV2::ReleaseBlackout { .. }
         | OutputControlActionV2::SetBlackout { .. }
         | OutputControlActionV2::TakeOverStandby { .. }
         | OutputControlActionV2::AddDisplay { .. }
@@ -2931,50 +2901,10 @@ struct PrincipalDomainKey {
     domain: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct SafetyReceiptKey {
-    principal: String,
-    window_label: String,
-    owner_incarnation: u64,
-    operation_id: String,
-    request_id: u64,
-}
-
 #[derive(Debug, Clone)]
-struct SafetyTerminalRecord {
-    shape_sha256: String,
-    response: SafetyBlackoutEngageResponseV1,
+struct ReceiptTombstoneRecord {
     expires_at: Instant,
     last_used: u64,
-}
-
-#[derive(Debug, Clone)]
-struct SafetyTombstoneRecord {
-    expires_at: Instant,
-    last_used: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SafetyAuditRecord {
-    sequence: u64,
-    principal: String,
-    window_label: String,
-    owner_incarnation: u64,
-    operation_id: String,
-    request_id: u64,
-    shape_sha256: String,
-}
-
-#[derive(Debug, Default)]
-struct SafetyBlackoutControlPlaneInner {
-    receipts: HashMap<SafetyReceiptKey, SafetyTerminalRecord>,
-    tombstones: HashMap<SafetyReceiptKey, SafetyTombstoneRecord>,
-    lanes: HashMap<SafetyReceiptKey, Arc<Mutex<()>>>,
-    token_buckets: HashMap<PrincipalDomainKey, TokenBucket>,
-    inflight: HashSet<PrincipalDomainKey>,
-    audit: Vec<SafetyAuditRecord>,
-    sequence: u64,
-    audit_sequence: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3039,7 +2969,7 @@ struct OutputControlAuditRecord {
 #[derive(Debug, Default)]
 struct OutputControlPlaneInner {
     receipts: HashMap<OutputControlReceiptKey, OutputControlTerminalRecord>,
-    tombstones: HashMap<OutputControlReceiptKey, SafetyTombstoneRecord>,
+    tombstones: HashMap<OutputControlReceiptKey, ReceiptTombstoneRecord>,
     lanes: HashMap<OutputControlReceiptKey, Arc<Mutex<()>>>,
     common_request_identities:
         HashMap<OutputControlRequestIdentityKey, OutputControlRequestIdentityRecord>,
@@ -3175,7 +3105,6 @@ pub(crate) struct RuntimeControlPlaneState {
     inner: Mutex<RuntimeControlPlaneInner>,
     timeline_loop: Mutex<TimelineLoopControlPlaneInner>,
     follow_abort: Mutex<FollowAbortControlPlaneInner>,
-    safety_blackout: Mutex<SafetyBlackoutControlPlaneInner>,
     output_control: Mutex<OutputControlPlaneInner>,
 }
 
@@ -3185,28 +3114,41 @@ impl Default for RuntimeControlPlaneState {
             inner: Mutex::new(RuntimeControlPlaneInner::default()),
             timeline_loop: Mutex::new(TimelineLoopControlPlaneInner::default()),
             follow_abort: Mutex::new(FollowAbortControlPlaneInner::default()),
-            safety_blackout: Mutex::new(SafetyBlackoutControlPlaneInner::default()),
             output_control: Mutex::new(OutputControlPlaneInner::default()),
         }
     }
 }
 
 impl RuntimeControlPlaneState {
-    pub(crate) fn diagnostic_audit(&self,safety_before:Option<u64>,output_before:Option<u64>)->Result<Vec<super::diagnostic_audit::Page>,String> {
-        use super::diagnostic_audit::{page,Row};
-        let safety={let inner=super::diagnostic_audit_capture::read_lock(&self.safety_blackout,"safety")?;
-            page("safety",inner.audit.iter(),safety_before,|r|r.sequence,|r,id|{
-                let actor=format!("{}:{}:{}",r.principal,r.window_label,r.owner_incarnation);
-                let mut row=Row::new(id,"admitted",Some(&actor),Some(&r.operation_id),Some(r.request_id));
-                row.shape_sha256=Some(r.shape_sha256.clone());row
-            })?};
-        let output={let inner=super::diagnostic_audit_capture::read_lock(&self.output_control,"output")?;
-            page("output_control",inner.audit.iter(),output_before,|r|r.sequence,|r,id|{
-                let actor=format!("{}:{}:{}",r.principal,r.window_label,r.owner_incarnation);
-                let mut row=Row::new(id,"admitted",Some(&actor),Some(&r.operation_id),Some(r.request_id));
-                row.shape_sha256=Some(r.shape_sha256.clone());row.argument_sha256=Some(r.argument_fingerprint.clone());row
-            })?};
-        Ok(vec![safety,output])
+    pub(crate) fn diagnostic_audit(
+        &self,
+        output_before: Option<u64>,
+    ) -> Result<super::diagnostic_audit::Page, String> {
+        use super::diagnostic_audit::{page, Row};
+        let output = {
+            let inner = super::diagnostic_audit_capture::read_lock(&self.output_control, "output")?;
+            page(
+                "output_control",
+                inner.audit.iter(),
+                output_before,
+                |r| r.sequence,
+                |r, id| {
+                    let actor =
+                        format!("{}:{}:{}", r.principal, r.window_label, r.owner_incarnation);
+                    let mut row = Row::new(
+                        id,
+                        "admitted",
+                        Some(&actor),
+                        Some(&r.operation_id),
+                        Some(r.request_id),
+                    );
+                    row.shape_sha256 = Some(r.shape_sha256.clone());
+                    row.argument_sha256 = Some(r.argument_fingerprint.clone());
+                    row
+                },
+            )?
+        };
+        Ok(output)
     }
 }
 
@@ -3224,12 +3166,6 @@ enum TimelineLoopLaneReservation {
 
 enum FollowAbortLaneReservation {
     Terminal(TimelineFollowAbortRuntimeResponseV1),
-    Rejected(RuntimeCommandErrorCodeV1),
-    Lane(Arc<Mutex<()>>),
-}
-
-enum SafetyBlackoutLaneReservation {
-    Terminal(SafetyBlackoutEngageResponseV1),
     Rejected(RuntimeCommandErrorCodeV1),
     Lane(Arc<Mutex<()>>),
 }
@@ -3922,160 +3858,6 @@ impl RuntimeControlPlaneState {
         }
     }
 
-    fn reserve_safety_blackout_lane(
-        &self,
-        key: &SafetyReceiptKey,
-        shape_sha256: &str,
-        now: Instant,
-    ) -> SafetyBlackoutLaneReservation {
-        let mut inner = match self.safety_blackout.lock() {
-            Ok(inner) => inner,
-            Err(_) => {
-                return SafetyBlackoutLaneReservation::Rejected(RuntimeCommandErrorCodeV1::Internal)
-            }
-        };
-        purge_safety_blackout_expired(&mut inner, now);
-        let last_used = next_safety_blackout_sequence(&mut inner);
-        if let Some(record) = inner.receipts.get_mut(key) {
-            record.last_used = last_used;
-            return if record.shape_sha256 == shape_sha256 {
-                SafetyBlackoutLaneReservation::Terminal(record.response.clone())
-            } else {
-                SafetyBlackoutLaneReservation::Rejected(RuntimeCommandErrorCodeV1::Conflict)
-            };
-        }
-        if let Some(tombstone) = inner.tombstones.get_mut(key) {
-            tombstone.last_used = last_used;
-            return SafetyBlackoutLaneReservation::Rejected(RuntimeCommandErrorCodeV1::Conflict);
-        }
-        if let Some(lane) = inner.lanes.get(key) {
-            return SafetyBlackoutLaneReservation::Lane(Arc::clone(lane));
-        }
-        if inner.lanes.len() >= MAX_LANES {
-            return SafetyBlackoutLaneReservation::Rejected(RuntimeCommandErrorCodeV1::Overloaded);
-        }
-        let lane = Arc::new(Mutex::new(()));
-        inner.lanes.insert(key.clone(), Arc::clone(&lane));
-        SafetyBlackoutLaneReservation::Lane(lane)
-    }
-
-    fn recheck_safety_blackout_terminal(
-        &self,
-        key: &SafetyReceiptKey,
-        shape_sha256: &str,
-        now: Instant,
-    ) -> Option<SafetyBlackoutLaneReservation> {
-        let mut inner = self.safety_blackout.lock().ok()?;
-        purge_safety_blackout_expired(&mut inner, now);
-        let last_used = next_safety_blackout_sequence(&mut inner);
-        if let Some(record) = inner.receipts.get_mut(key) {
-            record.last_used = last_used;
-            return Some(if record.shape_sha256 == shape_sha256 {
-                SafetyBlackoutLaneReservation::Terminal(record.response.clone())
-            } else {
-                SafetyBlackoutLaneReservation::Rejected(RuntimeCommandErrorCodeV1::Conflict)
-            });
-        }
-        if let Some(tombstone) = inner.tombstones.get_mut(key) {
-            tombstone.last_used = last_used;
-            return Some(SafetyBlackoutLaneReservation::Rejected(
-                RuntimeCommandErrorCodeV1::Conflict,
-            ));
-        }
-        None
-    }
-
-    /// Atomically consume one S0 rate token, claim the principal's single
-    /// in-flight safety slot, and append the immutable accepted-attempt audit
-    /// record before the engine command is sent.
-    fn admit_and_audit_safety_blackout(
-        &self,
-        binding: &CallerBinding,
-        key: &SafetyReceiptKey,
-        shape_sha256: &str,
-        now: Instant,
-    ) -> Result<(PrincipalDomainKey, u64), RuntimeCommandErrorCodeV1> {
-        let mut inner = self
-            .safety_blackout
-            .lock()
-            .map_err(|_| RuntimeCommandErrorCodeV1::Internal)?;
-        purge_safety_blackout_expired(&mut inner, now);
-        if inner.audit.len() >= MAX_SAFETY_AUDIT_RECORDS {
-            return Err(RuntimeCommandErrorCodeV1::Overloaded);
-        }
-        let domain_key = PrincipalDomainKey {
-            principal: binding.principal.clone(),
-            domain: SAFETY_BLACKOUT_DOMAIN.to_string(),
-        };
-        if inner.inflight.contains(&domain_key) {
-            return Err(RuntimeCommandErrorCodeV1::Busy);
-        }
-        let bucket = inner
-            .token_buckets
-            .entry(domain_key.clone())
-            .or_insert_with(|| TokenBucket::fresh(now));
-        if !bucket.try_take(now) {
-            return Err(RuntimeCommandErrorCodeV1::Overloaded);
-        }
-        let audit_sequence = inner
-            .audit_sequence
-            .checked_add(1)
-            .filter(|sequence| *sequence <= MAX_SAFE_JAVASCRIPT_INTEGER)
-            .ok_or(RuntimeCommandErrorCodeV1::Overloaded)?;
-        inner.audit_sequence = audit_sequence;
-        inner.audit.push(SafetyAuditRecord {
-            sequence: audit_sequence,
-            principal: binding.principal.clone(),
-            window_label: binding.window_label.clone(),
-            owner_incarnation: binding.owner_incarnation,
-            operation_id: key.operation_id.clone(),
-            request_id: key.request_id,
-            shape_sha256: shape_sha256.to_string(),
-        });
-        inner.inflight.insert(domain_key.clone());
-        debug_assert!(inner.lanes.contains_key(key));
-        Ok((domain_key, audit_sequence))
-    }
-
-    fn finish_safety_blackout_inflight(&self, key: &PrincipalDomainKey) {
-        if let Ok(mut inner) = self.safety_blackout.lock() {
-            inner.inflight.remove(key);
-        }
-    }
-
-    fn store_safety_blackout_terminal(
-        &self,
-        key: SafetyReceiptKey,
-        shape_sha256: String,
-        response: SafetyBlackoutEngageResponseV1,
-        now: Instant,
-    ) -> Result<(), RuntimeCommandErrorCodeV1> {
-        let mut inner = self
-            .safety_blackout
-            .lock()
-            .map_err(|_| RuntimeCommandErrorCodeV1::Internal)?;
-        purge_safety_blackout_expired(&mut inner, now);
-        enforce_safety_blackout_receipt_capacity(&mut inner, &key, now);
-        let last_used = next_safety_blackout_sequence(&mut inner);
-        inner.receipts.insert(
-            key.clone(),
-            SafetyTerminalRecord {
-                shape_sha256,
-                response,
-                expires_at: now + RECEIPT_TTL,
-                last_used,
-            },
-        );
-        inner.lanes.remove(&key);
-        Ok(())
-    }
-
-    fn release_safety_blackout_lane(&self, key: &SafetyReceiptKey) {
-        if let Ok(mut inner) = self.safety_blackout.lock() {
-            inner.lanes.remove(key);
-        }
-    }
-
     fn reserve_output_control_lane(
         &self,
         key: &OutputControlReceiptKey,
@@ -4181,7 +3963,7 @@ impl RuntimeControlPlaneState {
             .lock()
             .map_err(|_| OutputControlErrorCodeV2::Internal)?;
         purge_output_control_expired(&mut inner, now);
-        if inner.audit.len() >= MAX_SAFETY_AUDIT_RECORDS {
+        if inner.audit.len() >= MAX_OUTPUT_CONTROL_AUDIT_RECORDS {
             return Err(OutputControlErrorCodeV2::Overloaded);
         }
         let domain_key = PrincipalDomainKey {
@@ -4339,30 +4121,6 @@ impl RuntimeControlPlaneState {
             .retain(|key, _| key.principal != principal);
 
         drop(follow_abort);
-        let Ok(mut safety_blackout) = self.safety_blackout.lock() else {
-            return;
-        };
-        purge_safety_blackout_expired(&mut safety_blackout, now);
-        let keys = safety_blackout
-            .receipts
-            .keys()
-            .chain(safety_blackout.lanes.keys())
-            .filter(|key| key.principal == principal)
-            .cloned()
-            .collect::<HashSet<_>>();
-        for key in keys {
-            safety_blackout.receipts.remove(&key);
-            safety_blackout.lanes.remove(&key);
-            insert_safety_blackout_tombstone(&mut safety_blackout, key, now);
-        }
-        safety_blackout
-            .inflight
-            .retain(|key| key.principal != principal);
-        safety_blackout
-            .token_buckets
-            .retain(|key, _| key.principal != principal);
-
-        drop(safety_blackout);
         let Ok(mut output_control) = self.output_control.lock() else {
             return;
         };
@@ -4679,104 +4437,6 @@ fn insert_follow_abort_tombstone(
     );
 }
 
-fn next_safety_blackout_sequence(inner: &mut SafetyBlackoutControlPlaneInner) -> u64 {
-    inner.sequence = inner.sequence.saturating_add(1);
-    inner.sequence
-}
-
-fn purge_safety_blackout_expired(inner: &mut SafetyBlackoutControlPlaneInner, now: Instant) {
-    let expired = inner
-        .receipts
-        .iter()
-        .filter_map(|(key, record)| (record.expires_at <= now).then_some(key.clone()))
-        .collect::<Vec<_>>();
-    for key in expired {
-        inner.receipts.remove(&key);
-        inner.lanes.remove(&key);
-        insert_safety_blackout_tombstone(inner, key, now);
-    }
-    inner.tombstones.retain(|_, record| record.expires_at > now);
-}
-
-fn enforce_safety_blackout_receipt_capacity(
-    inner: &mut SafetyBlackoutControlPlaneInner,
-    key: &SafetyReceiptKey,
-    now: Instant,
-) {
-    while inner.receipts.len() >= MAX_TOTAL_RECEIPTS && !inner.receipts.contains_key(key) {
-        if !evict_oldest_safety_blackout_receipt(inner, |_| true, now) {
-            break;
-        }
-    }
-    while inner
-        .receipts
-        .keys()
-        .filter(|candidate| {
-            candidate.principal == key.principal && candidate.operation_id == key.operation_id
-        })
-        .count()
-        >= MAX_RECEIPTS_PER_PRINCIPAL_OPERATION
-        && !inner.receipts.contains_key(key)
-    {
-        if !evict_oldest_safety_blackout_receipt(
-            inner,
-            |candidate| {
-                candidate.principal == key.principal && candidate.operation_id == key.operation_id
-            },
-            now,
-        ) {
-            break;
-        }
-    }
-}
-
-fn evict_oldest_safety_blackout_receipt(
-    inner: &mut SafetyBlackoutControlPlaneInner,
-    predicate: impl Fn(&SafetyReceiptKey) -> bool,
-    now: Instant,
-) -> bool {
-    let oldest = inner
-        .receipts
-        .iter()
-        .filter(|(key, _)| predicate(key))
-        .min_by_key(|(_, record)| record.last_used)
-        .map(|(key, _)| key.clone());
-    let Some(oldest) = oldest else {
-        return false;
-    };
-    inner.receipts.remove(&oldest);
-    inner.lanes.remove(&oldest);
-    insert_safety_blackout_tombstone(inner, oldest, now);
-    true
-}
-
-fn insert_safety_blackout_tombstone(
-    inner: &mut SafetyBlackoutControlPlaneInner,
-    key: SafetyReceiptKey,
-    now: Instant,
-) {
-    while inner.tombstones.len() >= MAX_TOTAL_TOMBSTONES && !inner.tombstones.contains_key(&key) {
-        let oldest = inner
-            .tombstones
-            .iter()
-            .min_by_key(|(_, record)| record.last_used)
-            .map(|(key, _)| key.clone());
-        if let Some(oldest) = oldest {
-            inner.tombstones.remove(&oldest);
-        } else {
-            break;
-        }
-    }
-    let last_used = next_safety_blackout_sequence(inner);
-    inner.tombstones.insert(
-        key,
-        SafetyTombstoneRecord {
-            expires_at: now + TOMBSTONE_TTL,
-            last_used,
-        },
-    );
-}
-
 fn next_output_control_sequence(inner: &mut OutputControlPlaneInner) -> u64 {
     inner.sequence = inner.sequence.saturating_add(1);
     inner.sequence
@@ -4871,7 +4531,7 @@ fn insert_output_control_tombstone(
     let last_used = next_output_control_sequence(inner);
     inner.tombstones.insert(
         key,
-        SafetyTombstoneRecord {
+        ReceiptTombstoneRecord {
             expires_at: now + TOMBSTONE_TTL,
             last_used,
         },
@@ -4905,147 +4565,6 @@ pub(crate) fn output_control_request_id_floor(
         .checked_add(1)
         .filter(|next| *next <= MAX_SAFE_JAVASCRIPT_INTEGER)
         .ok_or_else(|| "OutputControl request identity is exhausted".to_string())
-}
-/// Execute the local desktop's safer-direction emergency blackout. This path
-/// deliberately takes no project coordinator or operator-lock gate: Full Lock
-/// and an authored transaction may not delay the priority safety latch.
-pub(crate) fn engage_safety_blackout(
-    window: &WebviewWindow,
-    state: &AppState,
-    request: SafetyBlackoutEngageRequestV1,
-) -> SafetyBlackoutEngageResponseV1 {
-    if request.validate().is_err() {
-        return safety_blackout_rejection(&request, RuntimeCommandErrorCodeV1::InvalidRequest);
-    }
-    let shape_sha256 = match safety_blackout_shape_sha256(&request) {
-        Ok(shape) => shape,
-        Err(()) => {
-            return safety_blackout_rejection(&request, RuntimeCommandErrorCodeV1::InvalidRequest)
-        }
-    };
-    let now = Instant::now();
-    let _owner_rotation = match state.project_transaction_owner_rotation.lock() {
-        Ok(guard) => guard,
-        Err(_) => return safety_blackout_rejection(&request, RuntimeCommandErrorCodeV1::Internal),
-    };
-    let binding = match capture_binding(state, window.label()) {
-        Ok(binding) => binding,
-        Err(code) => return safety_blackout_rejection(&request, code),
-    };
-    engage_safety_blackout_bound(state, binding, request, shape_sha256, now)
-}
-
-fn engage_safety_blackout_bound(
-    state: &AppState,
-    binding: CallerBinding,
-    request: SafetyBlackoutEngageRequestV1,
-    shape_sha256: String,
-    now: Instant,
-) -> SafetyBlackoutEngageResponseV1 {
-    let key = safety_blackout_receipt_key(&request, &binding);
-    let lane =
-        match state
-            .runtime_control_plane
-            .reserve_safety_blackout_lane(&key, &shape_sha256, now)
-        {
-            SafetyBlackoutLaneReservation::Terminal(response) => return response,
-            SafetyBlackoutLaneReservation::Rejected(code) => {
-                return safety_blackout_rejection(&request, code)
-            }
-            SafetyBlackoutLaneReservation::Lane(lane) => lane,
-        };
-    let _lane_guard = match lane.lock() {
-        Ok(guard) => guard,
-        Err(_) => {
-            state
-                .runtime_control_plane
-                .release_safety_blackout_lane(&key);
-            return safety_blackout_rejection(&request, RuntimeCommandErrorCodeV1::Internal);
-        }
-    };
-    if let Some(result) = state
-        .runtime_control_plane
-        .recheck_safety_blackout_terminal(&key, &shape_sha256, now)
-    {
-        return match result {
-            SafetyBlackoutLaneReservation::Terminal(response) => response,
-            SafetyBlackoutLaneReservation::Rejected(code) => {
-                safety_blackout_rejection(&request, code)
-            }
-            SafetyBlackoutLaneReservation::Lane(_) => {
-                safety_blackout_rejection(&request, RuntimeCommandErrorCodeV1::Internal)
-            }
-        };
-    }
-
-    let (inflight, audit_sequence) = match state
-        .runtime_control_plane
-        .admit_and_audit_safety_blackout(&binding, &key, &shape_sha256, now)
-    {
-        Ok(admission) => admission,
-        Err(code) => {
-            state
-                .runtime_control_plane
-                .release_safety_blackout_lane(&key);
-            return safety_blackout_rejection(&request, code);
-        }
-    };
-    let engine_result = state
-        .engine
-        .safety_blackout_engage_published(Instant::now() + Duration::from_secs(2));
-    state
-        .runtime_control_plane
-        .finish_safety_blackout_inflight(&inflight);
-    let response = match engine_result {
-        Ok(disposition) => SafetyBlackoutEngageResponseV1::Receipt(SafetyBlackoutEngageReceiptV1 {
-            operation_id: SAFETY_BLACKOUT_ENGAGE_OPERATION_ID.to_string(),
-            request_id: request.request_id,
-            shape_sha256: shape_sha256.clone(),
-            audit_sequence,
-            outcome: match disposition {
-                SafetyBlackoutEngageDisposition::Applied => SafetyBlackoutEngageOutcomeV1::Applied,
-                SafetyBlackoutEngageDisposition::NoOp => SafetyBlackoutEngageOutcomeV1::NoOp,
-            },
-        }),
-        Err(_) => safety_blackout_rejection(&request, RuntimeCommandErrorCodeV1::PublicationFailed),
-    };
-    if state
-        .runtime_control_plane
-        .store_safety_blackout_terminal(key.clone(), shape_sha256, response.clone(), Instant::now())
-        .is_err()
-    {
-        state
-            .runtime_control_plane
-            .release_safety_blackout_lane(&key);
-    }
-    response
-}
-
-#[cfg(test)]
-pub(crate) fn engage_safety_blackout_for_test_window(
-    state: &AppState,
-    window_label: &str,
-    request: SafetyBlackoutEngageRequestV1,
-    now: Instant,
-) -> SafetyBlackoutEngageResponseV1 {
-    if request.validate().is_err() {
-        return safety_blackout_rejection(&request, RuntimeCommandErrorCodeV1::InvalidRequest);
-    }
-    let shape_sha256 = match safety_blackout_shape_sha256(&request) {
-        Ok(shape) => shape,
-        Err(()) => {
-            return safety_blackout_rejection(&request, RuntimeCommandErrorCodeV1::InvalidRequest)
-        }
-    };
-    let _owner_rotation = match state.project_transaction_owner_rotation.lock() {
-        Ok(guard) => guard,
-        Err(_) => return safety_blackout_rejection(&request, RuntimeCommandErrorCodeV1::Internal),
-    };
-    let binding = match capture_binding(state, window_label) {
-        Ok(binding) => binding,
-        Err(code) => return safety_blackout_rejection(&request, code),
-    };
-    engage_safety_blackout_bound(state, binding, request, shape_sha256, now)
 }
 
 // All three Timeline authority reads share the same native project-fence
@@ -5978,15 +5497,11 @@ pub(crate) fn test_state_signature(state: &RuntimeControlPlaneState) -> String {
         .follow_abort
         .lock()
         .expect("runtime Follow abort state lock");
-    let safety_blackout = state
-        .safety_blackout
-        .lock()
-        .expect("runtime safety blackout state lock");
     let output_control = state
         .output_control
         .lock()
         .expect("runtime output-control state lock");
-    format!("{inner:?}|{timeline_loop:?}|{follow_abort:?}|{safety_blackout:?}|{output_control:?}")
+    format!("{inner:?}|{timeline_loop:?}|{follow_abort:?}|{output_control:?}")
 }
 
 fn receipt_key(request: &RuntimeCommandRequestV1, binding: &CallerBinding) -> ReceiptKey {
@@ -6058,19 +5573,6 @@ fn follow_abort_receipt_key(
     }
 }
 
-fn safety_blackout_receipt_key(
-    request: &SafetyBlackoutEngageRequestV1,
-    binding: &CallerBinding,
-) -> SafetyReceiptKey {
-    SafetyReceiptKey {
-        principal: binding.principal.clone(),
-        window_label: binding.window_label.clone(),
-        owner_incarnation: binding.owner_incarnation,
-        operation_id: request.operation_id.clone(),
-        request_id: request.request_id,
-    }
-}
-
 fn shape_sha256(request: &RuntimeCommandRequestV1) -> Result<String, ()> {
     let typed = request.canonical_shape_bytes().map_err(|_| ())?;
     let mut hasher = Sha256::new();
@@ -6093,15 +5595,6 @@ fn follow_abort_shape_sha256(request: &TimelineFollowAbortRuntimeRequestV1) -> R
     let typed = request.canonical_shape_bytes().map_err(|_| ())?;
     let mut hasher = Sha256::new();
     hasher.update(TIMELINE_FOLLOW_ABORT_SHAPE_DOMAIN_V1);
-    hasher.update((typed.len() as u64).to_be_bytes());
-    hasher.update(typed);
-    Ok(format!("{:x}", hasher.finalize()))
-}
-
-fn safety_blackout_shape_sha256(request: &SafetyBlackoutEngageRequestV1) -> Result<String, ()> {
-    let typed = request.canonical_shape_bytes().map_err(|_| ())?;
-    let mut hasher = Sha256::new();
-    hasher.update(SAFETY_BLACKOUT_ENGAGE_SHAPE_DOMAIN_V1);
     hasher.update((typed.len() as u64).to_be_bytes());
     hasher.update(typed);
     Ok(format!("{:x}", hasher.finalize()))
@@ -6169,24 +5662,13 @@ fn follow_abort_rejection(
     })
 }
 
-fn safety_blackout_rejection(
-    request: &SafetyBlackoutEngageRequestV1,
-    code: RuntimeCommandErrorCodeV1,
-) -> SafetyBlackoutEngageResponseV1 {
-    SafetyBlackoutEngageResponseV1::Rejected(SafetyBlackoutEngageRejectionV1 {
-        operation_id: SAFETY_BLACKOUT_ENGAGE_OPERATION_ID.to_string(),
-        request_id: request.request_id,
-        error: RuntimeCommandErrorV1::new(code),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::output_lease::OutputLeaseRegistry;
     use protocol::control_plane_command::{
         OutputControlActionV2, OutputLeaseAuthorityV1, ProjectMutationFenceV1,
-        SetTimelinePlayingRuntimePayloadV1, OUTPUT_BLACKOUT_RELEASE_OPERATION_ID,
+        SetTimelinePlayingRuntimePayloadV1, OUTPUT_BLACKOUT_SET_OPERATION_ID,
         OUTPUT_DSF2026_ARTNET_ACCEPTANCE_PROBE_OPERATION_ID, OUTPUT_LEASE_RENEW_OPERATION_ID,
         OUTPUT_OWNERSHIP_ARM_OPERATION_ID,
     };
@@ -6227,7 +5709,6 @@ mod tests {
     fn runtime_authority_query_coordinator_contention_returns_overloaded_then_recovers() {
         let harness = crate::tests::MediaAssetA6CommandHarness::new();
         let query = ControlPlaneQueryState::new().unwrap();
-        let physical_before = harness.state.engine.safety_blackout_authority();
         let coordinator = harness.state.project_coordinator.lock().unwrap();
         let started = Instant::now();
         let error = issue_runtime_authority_project_fence(&harness.state, &query, "media-asset-a6")
@@ -6238,10 +5719,6 @@ mod tests {
         let fence = issue_runtime_authority_project_fence(&harness.state, &query, "media-asset-a6")
             .expect("a fresh read succeeds after contention ends");
         fence.validate().unwrap();
-        assert_eq!(
-            harness.state.engine.safety_blackout_authority(),
-            physical_before
-        );
     }
 
     #[test]
@@ -6483,8 +5960,6 @@ mod tests {
             project_publication_generation: 5,
             output_epoch: 6,
             output_generation: 7,
-            safety_blackout_epoch: 8,
-            safety_blackout_generation: 9,
         }
     }
 
@@ -6600,7 +6075,6 @@ mod tests {
     fn authoring_in_doubt_failure_never_becomes_a_retry_safe_rejection() {
         for inner in [
             "Output control fence changed before native publication",
-            "superseded by an S0 safety blackout authority change",
             "AI3 output lease authoring transition failed: StaleGeneration",
             "durable prepare failed",
         ] {
@@ -6695,8 +6169,6 @@ mod tests {
                 project_publication_generation: 12,
                 output_epoch: 13,
                 output_generation: 14,
-                safety_blackout_epoch: 15,
-                safety_blackout_generation: 16,
             },
         );
         assert_eq!(fence.process_incarnation, basis.process_incarnation);
@@ -6707,8 +6179,6 @@ mod tests {
         assert_eq!(fence.project_publication_generation, 12);
         assert_eq!(fence.output_epoch, 13);
         assert_eq!(fence.output_generation, 14);
-        assert_eq!(fence.safety_blackout_epoch, 15);
-        assert_eq!(fence.safety_blackout_generation, 16);
         assert!(fence.validate().is_ok());
 
         let exhausted = OutputControlFenceV1 {
@@ -6838,7 +6308,7 @@ mod tests {
         assert_eq!(
             state.reserve_output_control_request_identity(
                 &binding,
-                OUTPUT_BLACKOUT_RELEASE_OPERATION_ID,
+                OUTPUT_BLACKOUT_SET_OPERATION_ID,
                 request_id,
                 &release_shape,
                 now,
@@ -6917,7 +6387,7 @@ mod tests {
         };
 
         for operation_id in [
-            OUTPUT_BLACKOUT_RELEASE_OPERATION_ID,
+            OUTPUT_BLACKOUT_SET_OPERATION_ID,
             OUTPUT_LEASE_RENEW_OPERATION_ID,
         ] {
             assert_eq!(
@@ -7230,7 +6700,7 @@ mod tests {
 
         let pending_key = test_output_key(
             &binding.principal,
-            OUTPUT_BLACKOUT_RELEASE_OPERATION_ID,
+            OUTPUT_BLACKOUT_SET_OPERATION_ID,
             12_003,
             binding.owner_incarnation,
         );
@@ -7912,112 +7382,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn safety_blackout_exact_receipt_owner_aba_and_immutable_audit_are_independent() {
-        let state = RuntimeControlPlaneState::default();
-        let now = Instant::now();
-        let binding = test_binding("renderer-safety", "main", 51);
-        let request = SafetyBlackoutEngageRequestV1 {
-            operation_id: SAFETY_BLACKOUT_ENGAGE_OPERATION_ID.to_string(),
-            request_id: 90_001,
-        };
-        let key = safety_blackout_receipt_key(&request, &binding);
-        let shape = safety_blackout_shape_sha256(&request).unwrap();
-        assert!(matches!(
-            state.reserve_safety_blackout_lane(&key, &shape, now),
-            SafetyBlackoutLaneReservation::Lane(_)
-        ));
-        let (inflight, audit_sequence) = state
-            .admit_and_audit_safety_blackout(&binding, &key, &shape, now)
-            .unwrap();
-        assert_eq!(audit_sequence, 1);
-        state.finish_safety_blackout_inflight(&inflight);
-        let response = SafetyBlackoutEngageResponseV1::Receipt(SafetyBlackoutEngageReceiptV1 {
-            operation_id: SAFETY_BLACKOUT_ENGAGE_OPERATION_ID.to_string(),
-            request_id: request.request_id,
-            shape_sha256: shape.clone(),
-            audit_sequence,
-            outcome: SafetyBlackoutEngageOutcomeV1::Applied,
-        });
-        state
-            .store_safety_blackout_terminal(key.clone(), shape.clone(), response.clone(), now)
-            .unwrap();
-        assert!(matches!(
-            state.reserve_safety_blackout_lane(&key, &shape, now),
-            SafetyBlackoutLaneReservation::Terminal(actual) if actual == response
-        ));
-        assert!(matches!(
-            state.reserve_safety_blackout_lane(&key, &"b".repeat(64), now),
-            SafetyBlackoutLaneReservation::Rejected(RuntimeCommandErrorCodeV1::Conflict)
-        ));
-
-        state.retire_principal("renderer-safety");
-        assert!(matches!(
-            state.reserve_safety_blackout_lane(&key, &shape, now),
-            SafetyBlackoutLaneReservation::Rejected(RuntimeCommandErrorCodeV1::Conflict)
-        ));
-        let inner = state.safety_blackout.lock().unwrap();
-        assert_eq!(
-            inner.audit.len(),
-            1,
-            "principal retirement never erases the immutable audit"
-        );
-        let audit = &inner.audit[0];
-        assert_eq!(audit.sequence, 1);
-        assert_eq!(audit.principal, "renderer-safety");
-        assert_eq!(audit.window_label, "main");
-        assert_eq!(audit.owner_incarnation, 51);
-        assert_eq!(audit.operation_id, SAFETY_BLACKOUT_ENGAGE_OPERATION_ID);
-        assert_eq!(audit.request_id, request.request_id);
-        assert_eq!(audit.shape_sha256, shape);
-    }
-
-    #[test]
-    fn safety_blackout_fake_clock_burst_is_eight_and_ninth_is_rejected_before_audit() {
-        let state = RuntimeControlPlaneState::default();
-        let now = Instant::now();
-        let binding = test_binding("renderer-safety-rate", "main", 61);
-        for offset in 0..8_u64 {
-            let request = SafetyBlackoutEngageRequestV1 {
-                operation_id: SAFETY_BLACKOUT_ENGAGE_OPERATION_ID.to_string(),
-                request_id: 91_000 + offset,
-            };
-            let key = safety_blackout_receipt_key(&request, &binding);
-            let shape = safety_blackout_shape_sha256(&request).unwrap();
-            assert!(matches!(
-                state.reserve_safety_blackout_lane(&key, &shape, now),
-                SafetyBlackoutLaneReservation::Lane(_)
-            ));
-            let (inflight, sequence) = state
-                .admit_and_audit_safety_blackout(&binding, &key, &shape, now)
-                .unwrap();
-            assert_eq!(sequence, offset + 1);
-            state.finish_safety_blackout_inflight(&inflight);
-            state.release_safety_blackout_lane(&key);
-        }
-        let ninth = SafetyBlackoutEngageRequestV1 {
-            operation_id: SAFETY_BLACKOUT_ENGAGE_OPERATION_ID.to_string(),
-            request_id: 91_008,
-        };
-        let ninth_key = safety_blackout_receipt_key(&ninth, &binding);
-        let ninth_shape = safety_blackout_shape_sha256(&ninth).unwrap();
-        assert!(matches!(
-            state.reserve_safety_blackout_lane(&ninth_key, &ninth_shape, now),
-            SafetyBlackoutLaneReservation::Lane(_)
-        ));
-        assert_eq!(
-            state
-                .admit_and_audit_safety_blackout(&binding, &ninth_key, &ninth_shape, now)
-                .unwrap_err(),
-            RuntimeCommandErrorCodeV1::Overloaded
-        );
-        let inner = state.safety_blackout.lock().unwrap();
-        assert_eq!(
-            inner.audit.len(),
-            8,
-            "rejected over-limit attempts are not admitted/audited"
-        );
-    }
 }
 
 #[cfg(test)]
@@ -8041,7 +7405,7 @@ mod request_id_allocation_regressions {
             .runtime_control_plane
             .reserve_output_control_request_identity(
                 &binding,
-                "syndocal.output.blackout.release.v2",
+                "syndocal.output.blackout.set.v2",
                 700,
                 &"a".repeat(64),
                 Instant::now(),
@@ -8054,7 +7418,7 @@ mod request_id_allocation_regressions {
             .runtime_control_plane
             .reserve_output_control_request_identity(
                 &binding,
-                "syndocal.output.blackout.release.v2",
+                "syndocal.output.blackout.set.v2",
                 next,
                 &"b".repeat(64),
                 Instant::now()
@@ -8064,7 +7428,7 @@ mod request_id_allocation_regressions {
             .runtime_control_plane
             .reserve_output_control_request_identity(
                 &binding,
-                "syndocal.output.blackout.release.v2",
+                "syndocal.output.blackout.set.v2",
                 699,
                 &"c".repeat(64),
                 Instant::now()

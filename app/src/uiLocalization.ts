@@ -4991,6 +4991,10 @@ const japaneseText: Record<string, string> = {
     "NDI® 6 Runtime は NDI SDK License Agreement に基づき通常版 Windows パッケージに同梱されています (THIRD_PARTY_NOTICES.md / licenses/Processing.NDI.Lib.Licenses.txt)。",
 };
 
+const showClockPhaseJa: Record<string, string> = {
+  STOPPED: "停止", ACQUIRING: "取得中", LOCKED: "同期中", HOLD: "ホールド", STALE: "同期切れ", FAULT: "異常",
+};
+
 const videoMappingSummaryWords: Record<string, string> = {
   Aspect: "アスペクト", Lens: "レンズ", Key: "キー", Corners: "コーナー", Blend: "ブレンド",
   Black: "ブラックレベル", Mask: "マスク", Stage: "ステージ", Fit: "フィット",
@@ -5337,7 +5341,11 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
   ],
   [
     /^(Lighting|Video|Timeline|Both|Perform|DMX|Audio|MIDI|OSC|Web Remote|Sync|DJ Link): (.+)$/,
-    (name, detail) => `${translateUiText(name, "ja")}: ${translateUiText(detail, "ja")}`,
+    // Only area/connection descriptions (multi-word dictionary entries), so a cue
+    // named "Timeline: Stop" stays as typed.
+    (name, detail) => (detail.includes(" ") && japaneseText[detail]
+      ? `${translateUiText(name, "ja")}: ${japaneseText[detail]}`
+      : `${name}: ${detail}`),
   ],
   [
     /^(Lighting|Video) automation (.+), (\d+)-(\d+) milliseconds$/,
@@ -5345,7 +5353,7 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
   ],
   [
     // Video output mapping summaries: "Aspect Fit 16:9 / Lens -0.05 / … / Mask Off".
-    /^((?:Aspect|Stage) .+ \/ .+)$/,
+    /^(Aspect (?:Fit|Fill|Stretch) .+ \/ Lens .+|Stage -?\d+\.\d, -?\d+\.\d, -?\d+\.\d \/ X .+)$/,
     (summary) => summary.split(" / ").map((segment) => segment
       .replace(/^(Aspect|Lens|Key|Corners|Blend|Black|Mask|Stage|Fit)\b/, (word) => videoMappingSummaryWords[word] ?? word)
       .replace(/^(アスペクト) (Fit|Fill|Stretch)\b/, (_, word: string, mode: string) => `${word} ${({ Fit: "フィット", Fill: "フィル", Stretch: "ストレッチ" } as Record<string, string>)[mode]}`)
@@ -5360,7 +5368,11 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
   ],
   [
     /^Show Clock (STOPPED|ACQUIRING|LOCKED|HOLD|STALE|FAULT) · (Armed|Fenced) · (.+)$/,
-    (phase, output, role) => `ショークロック ${phase} · ${output === "Armed" ? "待機" : "保護中"} · ${role === "unassigned" ? "未割り当て" : role}`,
+    (phase, output, role) => `ショークロック ${showClockPhaseJa[phase]} · ${output === "Armed" ? "待機" : "保護中"} · ${role === "unassigned" ? "未割り当て" : role}`,
+  ],
+  [
+    /^Show Clock (STOPPED|ACQUIRING|LOCKED|HOLD|STALE|FAULT): (.+)$/,
+    (phase, error) => `ショークロック ${showClockPhaseJa[phase]}: ${translateUiText(error, "ja")}`,
   ],
   [
     /^USB-DMX worker faulted: (.+?)\. zero queued=.*physical zero completion=(\w+);.*$/,

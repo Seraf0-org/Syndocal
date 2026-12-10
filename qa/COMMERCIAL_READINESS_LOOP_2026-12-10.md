@@ -207,7 +207,9 @@ on breaks that predate the loop:
   are different: 48 `title`/`aria-label` sites take a label directly, and
   some hold cue, bank or clip names. One-word catch-all templates ("Stop {}",
   "Preview {}", "Selected {}") were removed so they cannot rewrite names such
-  as "Stop Strobe"; check-localization pins that. The clip Stop/Preview
+  as "Stop Strobe". The mapping-summary and "Area: description" patterns only
+  fire on their real shapes, so "Stage Wash / A1 / 9ch" or "Video: Intro"
+  stay as typed; check-localization pins these names. The clip Stop/Preview
   aria-labels are screen-reader only and stay English. Exact dictionary words
   ("Camera", "Still", "Group N") would still rewrite a name that is exactly
   that word.
@@ -228,7 +230,9 @@ on breaks that predate the loop:
 - Checks: static chain 52/52, tsc clean, check-localization,
   check-in-app-dialog, check-workspace-operator. check-workspace-header-browser
   needs Playwright, which is not installed locally; the clock pill fit was
-  measured in the preview instead (both spans fit).
+  measured in the preview instead, including the longest running label
+  (同期切れ / 保護中, 113 px, no truncation). The Show Clock tooltip state
+  word is Japanese too.
 
 ## Owner checks (not verifiable from this session)
 

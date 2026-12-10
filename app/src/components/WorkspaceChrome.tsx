@@ -201,6 +201,10 @@ function WindowControls() {
   );
 }
 
+
+// One text node, so the Japanese pattern can translate the whole count.
+const historyStepLabel = (depth: number) => `${depth} ${depth === 1 ? "step" : "steps"}`;
+
 export function WorkspaceChrome(props: WorkspaceChromeProps) {
   let projectMenuRoot: HTMLDivElement | undefined;
   const [projectMenuOpen, setProjectMenuOpen] = createSignal(false);
@@ -427,7 +431,7 @@ export function WorkspaceChrome(props: WorkspaceChromeProps) {
                 onClick={() => runProjectMenuAction(props.onUndo)}
               >
                 <span>Undo{props.historyStatus.undo_label ? ` · ${props.historyStatus.undo_label}` : ""}</span>
-                <small>{props.historyStatus.undo_depth} step{props.historyStatus.undo_depth === 1 ? "" : "s"}</small>
+                <small>{historyStepLabel(props.historyStatus.undo_depth)}</small>
               </button>
               <button
                 role="menuitem"
@@ -437,7 +441,7 @@ export function WorkspaceChrome(props: WorkspaceChromeProps) {
                 onClick={() => runProjectMenuAction(props.onRedo)}
               >
                 <span>Redo{props.historyStatus.redo_label ? ` · ${props.historyStatus.redo_label}` : ""}</span>
-                <small>{props.historyStatus.redo_depth} step{props.historyStatus.redo_depth === 1 ? "" : "s"}</small>
+                <small>{historyStepLabel(props.historyStatus.redo_depth)}</small>
               </button>
               <Show when={props.recoveryCheckpoint}>
                 {(checkpoint) => (

@@ -4359,6 +4359,28 @@ const japaneseText: Record<string, string> = {
   "Show serial DMX bounded sender-open worker disconnected without a cleanup result; the cable stays stopped": "USB-DMXの送信オープン処理が後始末の結果なしに切断されました。ケーブルは停止したままです",
   "USB-DMX machine-local binding cannot change while an Open DMX worker is active; stop it and wait for its physical zero receipt": "Open DMXワーカーの稼働中はUSB-DMXの割り当てを変更できません。停止して物理ゼロ送信の完了を待ってください",
   "USB-DMX machine-local binding cannot change while the physical zero transaction is incomplete": "物理ゼロ送信が完了するまでUSB-DMXの割り当ては変更できません",
+  "Show Clock": "ショークロック",
+  "Unchecked": "未確認",
+  "Acquiring": "取得中",
+  "Show Clock status has not been checked in this window.": "このウィンドウではショークロックの状態をまだ確認していません。",
+  "Record Output": "出力を録画",
+  "Stop Recording": "録画を停止",
+  "Finalizing…": "書き出し中…",
+  "OUTPUT RECORD": "出力録画",
+  "Still": "静止画",
+  "Camera": "カメラ",
+  "Clear DMX BO": "DMX BOを解除",
+  "Keystone H": "キーストーン横",
+  "Keystone V": "キーストーン縦",
+  "Key H": "キー横",
+  "Key V": "キー縦",
+  "Flat": "フラット",
+  "No bitmap mask": "ビットマップマスクなし",
+  "yes": "はい",
+  "no": "いいえ",
+  "/ native": "/ ネイティブ",
+  "Follow PROGRAM": "PROGRAMに追従",
+  "Machine output ownership has not been initialized": "このPCの出力担当はまだ初期化されていません",
   "USB-DMX started after its initial zero frame.": "USB-DMXを開始しました（最初に全チャンネル0のフレームを送信済み）。",
   "Match the selected reference fixture's Yaw, Pitch, and Roll.": "選択中の基準灯体のYaw・Pitch・Rollを揃えます。",
   "Target X": "指定点 X",
@@ -5098,6 +5120,35 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
   [
     /^Universe (\d+)'s USB-DMX cable is running; stop it before changing its binding$/,
     (u) => `ユニバース${u}のUSB-DMXケーブルが動作中です。割り当てを変更する前に停止してください`,
+  ],
+  [
+    /^Show Clock: (.+)$/,
+    (state) => `ショークロック: ${translateUiText(state, "ja")}`,
+  ],
+  [
+    /^Fixture (\d+) overlaps new fixture (\d+) \(A(\d+)-(\d+)\)$/,
+    (n, other, from, to) => `灯体${n}が新しい灯体${other}（A${from}-${to}）と重なっています`,
+  ],
+  [
+    /^Fixture (\d+) overlaps (.+) \((.+)\)$/,
+    (n, label, range) => `灯体${n}が${label}（${range}）と重なっています`,
+  ],
+  [
+    /^(\d+)% opacity$/,
+    (pct) => `不透明度${pct}%`,
+  ],
+  [
+    /^Group (\S+)$/,
+    (label) => `グループ ${label}`,
+  ],
+  [
+    /^· Slot (\d+)$/,
+    (slot) => `· スロット${slot}`,
+  ],
+  [
+    /^(.+) · Engine (\d+) ms \/ jitter (\d+) us \/ (\d+) B · DMX (\d+)\/(\d+)$/,
+    (live, ms, jitter, bytes, sent, outputs) =>
+      `${translateUiText(live, "ja")} · エンジン ${ms} ms / ジッター ${jitter} µs / ${bytes} B · DMX ${sent}/${outputs}`,
   ],
   [
     /^USB-DMX worker faulted: (.+?)\. zero queued=.*physical zero completion=(\w+);.*$/,
@@ -5877,6 +5928,99 @@ export function saveUiLocale(locale: UiLocale): boolean {
   }
 }
 
+// "<prefix>: <detail>" status messages. The detail is translated on its own.
+const japaneseMessagePrefixes: Record<string, string> = {
+  "Pane window failed": "ペインウィンドウでエラーが発生しました",
+  "Pane window warning": "ペインウィンドウの警告",
+  "Pane window close aborted": "ペインウィンドウを閉じる操作を中止しました",
+  "Pane window restore failed; panes kept for retry": "ペインウィンドウを復元できませんでした。再試行できるようペインを残しています",
+  "Pane window restore failed": "ペインウィンドウを復元できませんでした",
+  "Pane window listener failed": "ペインウィンドウの監視を開始できませんでした",
+  "Pane window close cancel failed": "ペインウィンドウを閉じる操作を取り消せませんでした",
+  "Pane window close status could not be verified": "ペインウィンドウを閉じた状態を確認できませんでした",
+  "Workspace save failed": "ワークスペースを保存できませんでした",
+  "Workspace restore failed": "ワークスペースを復元できませんでした",
+  "Operator policy was saved, but the locked session could not be confirmed": "オペレーター設定は保存しましたが、ロック状態を確認できませんでした",
+  "Operator policy failed": "オペレーター設定を適用できませんでした",
+  "Operator policy removal failed": "オペレーター設定を削除できませんでした",
+  "Operator unlock failed": "オペレーターロックを解除できませんでした",
+  "Operator lock confirmation failed; this renderer remains locked": "オペレーターロックを確認できませんでした。この画面はロックされたままです",
+  "Operator policy unavailable": "オペレーター設定を取得できません",
+  "Project transaction owner registration failed": "プロジェクト操作の登録に失敗しました",
+  "Fixture groups unavailable": "灯体グループを取得できません",
+  "DMX input status failed": "DMX入力の状態を取得できませんでした",
+  "DMX input start failed": "DMX入力を開始できませんでした",
+  "DMX input stop failed": "DMX入力を停止できませんでした",
+  "Fixture group creation failed": "灯体グループを作成できませんでした",
+  "Fixture group rename failed": "灯体グループの名前を変更できませんでした",
+  "Fixture group color update failed": "灯体グループの色を変更できませんでした",
+  "Fixture group delete failed": "灯体グループを削除できませんでした",
+  "Fixture group Undo failed": "灯体グループの操作を元に戻せませんでした",
+  "Cue color update failed": "キューの色を変更できませんでした",
+  "Live modifier defaults update failed": "ライブ調整の既定値を変更できませんでした",
+  "Group color update failed": "グループの色を変更できませんでした",
+  "Unable to list project backups": "プロジェクトのバックアップ一覧を取得できません",
+  "Unable to read Undo history": "元に戻す履歴を読み込めません",
+  "Unable to clear Undo history": "元に戻す履歴を消去できません",
+  "Undo failed": "元に戻せませんでした",
+  "Redo failed": "やり直せませんでした",
+  "Project authority refresh failed": "プロジェクトの状態を更新できませんでした",
+  "Project open listener unavailable": "プロジェクトを開く処理の監視を開始できません",
+  "DMX address conflict": "DMXアドレスが重複しています",
+  "Could not confirm fixture transform": "灯体の配置変更を確定できませんでした",
+  "Project control mappings changed before this edit could be saved": "この変更を保存する前に操作割り当てが変更されました",
+  "Unable to update project control mappings": "操作割り当てを更新できません",
+  "Timeline grouping failed": "タイムラインのグループ化に失敗しました",
+  "Timeline ungroup failed": "タイムラインのグループ解除に失敗しました",
+  "Timeline selection duplication failed": "タイムラインの選択範囲を複製できませんでした",
+  "Timeline selection nudge failed": "タイムラインの選択範囲を移動できませんでした",
+  "Timeline ripple move failed": "タイムラインのリップル移動に失敗しました",
+  "Timeline selection quantize failed": "タイムラインの選択範囲をクオンタイズできませんでした",
+  "Timeline selection paste failed": "タイムラインに貼り付けできませんでした",
+  "Timeline selection trim failed": "タイムラインの選択範囲をトリムできませんでした",
+  "Timeline selection split failed": "タイムラインの選択範囲を分割できませんでした",
+  "Timeline lane move failed": "タイムラインのレーンを移動できませんでした",
+  "Timeline selection removal failed": "タイムラインの選択範囲を削除できませんでした",
+  "Timeline media placement failed": "タイムラインにメディアを配置できませんでした",
+  "Timeline Guide update failed": "タイムラインのガイドを変更できませんでした",
+  "Timeline Phase update failed": "タイムラインのPhaseを変更できませんでした",
+  "Timeline loop update failed": "タイムラインのループを変更できませんでした",
+  "Timeline Follow update failed": "タイムラインのFollowを変更できませんでした",
+  "Timeline creation failed": "タイムラインを作成できませんでした",
+  "Timeline duplication failed": "タイムラインを複製できませんでした",
+  "Timeline removal failed": "タイムラインを削除できませんでした",
+  "Timeline reorder failed": "タイムラインを並べ替えできませんでした",
+  "Timeline selection failed": "タイムラインを選択できませんでした",
+  "Timeline loop transport failed": "タイムラインのループ再生に失敗しました",
+  "Timeline loop resize failed": "タイムラインのループ範囲を変更できませんでした",
+  "Timeline Follow runtime unavailable": "タイムラインのFollow状態を取得できません",
+  "Timeline Follow abort failed": "タイムラインのFollowを中止できませんでした",
+  "Timeline Video Clip update failed": "タイムラインの映像クリップを変更できませんでした",
+  "New project blocked while recovering the previous project transaction": "前回のプロジェクト操作を復旧中のため、新規作成できません",
+  "Project publication recovery is pending": "プロジェクトの保存内容を復旧中です",
+  "Browser recovery is unavailable": "ブラウザーの復旧データを利用できません",
+  "Unable to delete project backup": "プロジェクトのバックアップを削除できません",
+  "Diagnostic export failed": "診断パッケージを出力できませんでした",
+  "DMX Learn could not start input": "DMX学習で入力を開始できませんでした",
+  "DMX Learn failed": "DMX学習に失敗しました",
+  "Copied remote URL": "リモートURLをコピーしました",
+  "Could not copy remote URL": "リモートURLをコピーできませんでした",
+  "DJ Link arm failed": "DJ Linkを有効にできませんでした",
+  "DJ Link disarm failed": "DJ Linkを無効にできませんでした",
+  "DJ Link token rotation failed": "DJ Linkトークンを更新できませんでした",
+  "Could not copy DJ Link token": "DJ Linkトークンをコピーできませんでした",
+  "Opened remote URL": "リモートURLを開きました",
+  "Could not open remote URL. Copy it instead": "リモートURLを開けませんでした。コピーして使ってください",
+  "Could not start remote before opening": "開く前にリモートを開始できませんでした",
+  "Remote listening": "リモート待受中",
+  "Video output windows": "映像出力ウィンドウ",
+  "Video output window state unavailable": "映像出力ウィンドウの状態を取得できません",
+  "Video output window events unavailable": "映像出力ウィンドウのイベントを取得できません",
+  "Saving the machine-local live audio input selection failed": "このPCのライブ音声入力の選択を保存できませんでした",
+  "Update check failed": "更新を確認できませんでした",
+  "Update install failed": "更新をインストールできませんでした",
+};
+
 export function translateUiText(value: string, locale: UiLocale): string {
   if (locale === "en") return value;
   const leading = value.match(/^\s*/)?.[0] ?? "";
@@ -5888,6 +6032,13 @@ export function translateUiText(value: string, locale: UiLocale): string {
   for (const [pattern, render] of japanesePatterns) {
     const match = text.match(pattern);
     if (match) return `${leading}${render(...match.slice(1))}${trailing}`;
+  }
+  const separator = text.indexOf(": ");
+  if (separator > 0) {
+    const prefix = japaneseMessagePrefixes[text.slice(0, separator)];
+    if (prefix) {
+      return `${leading}${prefix}: ${translateUiText(text.slice(separator + 2), locale)}${trailing}`;
+    }
   }
   return value;
 }

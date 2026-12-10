@@ -367,6 +367,11 @@ assert.equal(localization.translateUiText("Live", "ja"), "ライブ");
 assert.equal(localization.translateUiText("BO", "ja"), "BO");
 assert.equal(localization.translateUiText("Off", "ja"), "OFF");
 assert.equal(localization.translateUiText("SAFE ZERO", "ja"), "安全ゼロ");
+assert.equal(localization.translateUiText("Undo failed: busy", "ja"), "元に戻せませんでした: 処理待ち");
+assert.equal(
+  localization.translateUiText("Timeline creation failed: Universe 2's USB-DMX cable has an incomplete zero transaction", "ja"),
+  "タイムラインを作成できませんでした: ユニバース2のUSB-DMXケーブルでゼロ送信が完了していません",
+);
 for (const [english, japanese] of [
   ["DMX output is ready: Art-Net and USB-DMX are live.", "DMX出力の準備ができました。Art-NetとUSB-DMXが出力中です。"],
   ["Universe 2's USB-DMX cable is running; stop it before changing its binding", "ユニバース2のUSB-DMXケーブルが動作中です。割り当てを変更する前に停止してください"],

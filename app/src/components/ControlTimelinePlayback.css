@@ -25,10 +25,24 @@
   overflow: hidden;
 }
 
+/* The cue and Timeline cards sit side by side so a normal upper/lower split
+   on a laptop screen shows both transports without scrolling. A narrow column
+   folds each card's buttons into two columns; type and hit targets keep their
+   sizes. */
+@container control-playback-column (max-width: 1240px) {
+  .controlPlaybackColumn .controlPlaybackActions {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .controlPlaybackColumn {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: start;
+  align-items: start;
   gap: 12px;
+  container: control-playback-column / inline-size;
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -212,7 +226,7 @@
 }
 
 .controlPlaybackCueList {
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   min-height: 0;
   overflow: hidden;
 }

@@ -182,13 +182,14 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
           </section>
 
           <div class="controlPlaybackRow">
-          <section class="controlPlaybackCard" aria-label="Timeline transport" data-playback-timeline-transport>
-            <header class="controlPlaybackCardHeader">
-              <strong>Timeline</strong>
-              <span class="controlPlaybackBadge" data-playback-transport-state={props.timelinePlaying ? "playing" : "stopped"}>
-                {props.timelinePlaying ? "PLAYING" : "STOPPED"}
-              </span>
-            </header>
+          {/* The pane header already shows the run state and clock, so this
+              card carries no second title/badge row and fits above the fold. */}
+          <section
+            class="controlPlaybackCard"
+            aria-label="Timeline transport"
+            data-playback-timeline-transport
+            data-playback-transport-state={props.timelinePlaying ? "playing" : "stopped"}
+          >
             <Show when={props.childTimelineLabel}>
               {(label) => <p class="controlPlaybackNote" data-playback-child-timeline>Child timeline: <span data-no-localize>{label()}</span></p>}
             </Show>
@@ -238,14 +239,6 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
           </section>
 
           </div>
-          <details class="controlPlaybackKeyDisclosure">
-            <summary>Keyboard shortcuts</summary>
-            <ul class="controlPlaybackKeys" aria-label="Keyboard shortcuts" data-playback-shortcut-legend>
-              <For each={shortcutLegend}>
-                {([key, label]) => <li><kbd>{key}</kbd> <span>{label}</span></li>}
-              </For>
-            </ul>
-          </details>
         </div>
 
         <section class="controlPlaybackCard controlPlaybackCueList" aria-label="Cue list" data-playback-cue-list>
@@ -290,6 +283,14 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
               </For>
             </ol>
           </Show>
+          <details class="controlPlaybackKeyDisclosure">
+            <summary>Keyboard shortcuts</summary>
+            <ul class="controlPlaybackKeys" aria-label="Keyboard shortcuts" data-playback-shortcut-legend>
+              <For each={shortcutLegend}>
+                {([key, label]) => <li><kbd>{key}</kbd> <span>{label}</span></li>}
+              </For>
+            </ul>
+          </details>
         </section>
       </div>
     </section>

@@ -23,7 +23,7 @@ const mediaAuthority = await readFile(new URL("../src/mediaAssetAuthority.ts", i
 const clipGrid = await readFile(new URL("../src/components/VideoClipGridPanel.tsx", import.meta.url), "utf8");
 const liveMonitors = await readFile(new URL("../src/components/LiveVideoMonitorPanel.tsx", import.meta.url), "utf8");
 
-const workflowStart = app.indexOf("const createFirstRunVjShow = async () => {");
+const workflowStart = app.indexOf("const createFirstRunVjShow = async (");
 const workflowEnd = app.indexOf("const thumbnailController", workflowStart);
 assert.ok(workflowStart >= 0 && workflowEnd > workflowStart, "first-run VJ workflow is missing");
 const workflow = app.slice(workflowStart, workflowEnd);
@@ -41,7 +41,7 @@ assert.ok(
   "first-run selection must happen before handing the batch to staged preparation",
 );
 assert.ok(
-  workflow.includes('() => beginMediaAssetOperation("Set up first VJ show", "picker")'),
+  workflow.includes('() => beginMediaAssetOperation("Set up first VJ show", providedPaths ? "preparing" : "picker")'),
   "first-run picker exposes a cancellable active Media operation before opening the dialog",
 );
 assert.ok(workflow.includes("onPhase: mediaOperation.setPhase"), "first-run publishes truthful prepare/hash/finalize/commit phases");
@@ -116,6 +116,16 @@ assert.ok(
   workflow.includes("await stageVjPreviewLayer(firstLayerId, staged.terminalAuthority, (reason) => {"),
   "automatic Preview staging must carry the exact committed project authority",
 );
+assert.ok(
+  workflow.includes("}, layerPreviewSlotId(firstLayerId));"),
+  "automatic Preview auditions the first layer's clip slot so Take can send it to Program",
+);
+assert.match(
+  app,
+  /const stageVjPreviewLayerSlot = \(layerId: number\) =>\s*stageVjPreviewLayer\(layerId, undefined, undefined, layerPreviewSlotId\(layerId\)\);/,
+  "a layer P button auditions that layer's clip slot, not a slot-less source",
+);
+assert.ok(app.includes("stageVjPreviewLayer: stageVjPreviewLayerSlot,"), "the workspace P buttons use slot staging");
 assert.match(
   workflow,
   /if \(!previewStaged\) \{[\s\S]*?previewFailure[\s\S]*?setMessage\(detail, vjFirstRunPreviewStatusKey\);/,
@@ -128,7 +138,7 @@ assert.match(
   const stage = app.slice(stageStart, stageEnd);
   assert.match(
     stage,
-    /if \(summary\.layer_id !== layerId\) \{[\s\S]*?return false;\s*\}\s*clearVjFirstRunPreviewFailure\(layerId\);\s*return true;/,
+    /if \(summary\.layer_id !== layerId \|\| \(summary\.slot_id \?\? null\) !== \(slotId \?\? null\)\) \{[\s\S]*?return false;\s*\}\s*clearVjFirstRunPreviewFailure\(layerId\);\s*return true;/,
     "only a confirmed staging of the requested layer clears the first-run retry instruction",
   );
   assert.match(

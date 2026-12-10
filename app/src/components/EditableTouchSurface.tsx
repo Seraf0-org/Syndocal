@@ -175,12 +175,15 @@ export function EditableTouchSurface(props: EditableTouchSurfaceProps) {
     if (binding.kind === "cue") return !cueBindingIsAuthoritative(binding.cue_id);
     return isCueTransportBinding(binding) && !bankAuthorityAvailable();
   };
+  // Snapshot polling hands in fresh group and surface objects several times a
+  // second. Keep the previous surface while its content is unchanged, or the
+  // controls <For> remounts every fader and cuts off an operator's drag.
   const surface = createMemo(() => effectiveTouchSurface(
     props.surface,
     (props.groups ?? [])
       .filter((group) => group.count > 0)
       .map((group) => ({ id: group.groupId, label: group.label })),
-  ));
+  ), undefined, { equals: (previous, next) => JSON.stringify(previous) === JSON.stringify(next) });
   const activePage = createMemo<TouchPageSummary | undefined>(() =>
     surface().pages.find((page) => page.id === selectedPageId()) ?? surface().pages[0],
   );

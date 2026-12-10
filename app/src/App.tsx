@@ -2654,8 +2654,42 @@ function createAppView() {
     createSignal<Record<number, number>>({});
   const mediaAssetAvailabilityApplyFence = createMediaAssetAvailabilityApplyFence();
   const mediaAssetAvailabilityRowAuthority = createMediaAssetAvailabilityRowAuthority();
-  const [lastMediaAssetImportReport, setLastMediaAssetImportReport] =
+  const [lastMediaAssetImportReport, setLastMediaAssetImportReportSignal] =
     createSignal<MediaAssetImportReport | null>(null);
+  // Import reads and hashes every file it commits, so a newly imported asset was
+  // verified on this computer at that moment. Record that instead of showing a
+  // just-imported clip as "Not checked". Reused assets keep their own row: the
+  // dropped file matched by content, which says nothing about the stored path.
+  const recordImportVerifiedAvailability = (
+    imported: readonly MediaAssetId[],
+    authority: { project_epoch: number; project_revision: number; checkpoint_hash: string },
+  ) => {
+    if (imported.length === 0) return;
+    const checkedAtMs = Date.now();
+    setMediaAssetAvailabilityById((current) => {
+      const next = { ...current };
+      for (const assetId of imported) {
+        next[assetId] = { kind: "available_verified", asset_id: assetId };
+        mediaAssetAvailabilityRowAuthority.record(assetId, authority);
+      }
+      return next;
+    });
+    setMediaAssetCheckedAtById((current) => {
+      const next = { ...current };
+      for (const assetId of imported) next[assetId] = checkedAtMs;
+      return next;
+    });
+  };
+  const setLastMediaAssetImportReport = (report: MediaAssetImportReport | null) => {
+    setLastMediaAssetImportReportSignal(report);
+    if (!report) return;
+    recordImportVerifiedAvailability(
+      report.entries
+        .filter((entry) => entry.status === "imported" && entry.asset_id != null)
+        .map((entry) => entry.asset_id as MediaAssetId),
+      report,
+    );
+  };
   const mediaAssetOperationController = createMediaAssetOperationController({
     publish: setActiveMediaAssetOperations,
     registerCleanup: onCleanup,
@@ -3212,6 +3246,14 @@ function createAppView() {
   const [phase1SmokeReport, setPhase1SmokeReport] = createSignal<Phase1SmokeReport | null>(null);
   const [videoOutputLabel, setVideoOutputLabel] = createSignal("Video Output 1");
   const [videoOutputKind, setVideoOutputKind] = createSignal<VideoOutputKind>("Display");
+  // The Display form names the output after the picked screen ("Display 2").
+  // Switching to NDI/Spout must not carry that screen name onto a sender.
+  const chooseVideoOutputKind = (kind: VideoOutputKind) => {
+    setVideoOutputKind(kind);
+    if (kind !== "Display" && /^Display \d+$/.test(videoOutputLabel().trim())) {
+      setVideoOutputLabel(`Output ${snapshot().video.outputs.length + 1}`);
+    }
+  };
   const [videoOutputWidth, setVideoOutputWidth] = createSignal(1920);
   const [videoOutputHeight, setVideoOutputHeight] = createSignal(1080);
   const [videoOutputFullscreen, setVideoOutputFullscreen] = createSignal(true);
@@ -12341,7 +12383,11 @@ function createAppView() {
         projectAutosaveCoordinator.recoverySucceeded();
         clearProjectRecoveryStatus();
       }
-      if (projectAutosaveCoordinator.beginDesktopBackup(signature !== lastDesktopBackupSignature)) {
+      // A Save, Save As dialog or other publication in progress: skip this
+      // backup rather than queue behind it, so recovery checkpoints keep
+      // running. The next timer tick tries again (no attempt is reserved).
+      if (projectPublicationsInFlight === 0
+        && projectAutosaveCoordinator.beginDesktopBackup(signature !== lastDesktopBackupSignature)) {
         const backup = await startProjectPublication("backup", "autosave");
         if (backup.state !== "succeeded") {
           throw new Error(backup.error ?? `Autosave backup is ${backup.state}.`);
@@ -13671,7 +13717,12 @@ function createAppView() {
     }
   };
 
+  /** The name an operator sees for a scene (Cue), for status lines. */
+  function sceneName(cueId: number) {
+    return snapshot().cues.find((cue) => cue.id === cueId)?.label || `${cueId}`;
+  }
   const removeFixture = async (fixtureId: number) => {
+    const fixtureName = snapshot().fixtures.find((fixture) => fixture.id === fixtureId)?.label || `${fixtureId}`;
     try {
       await invoke("remove_fixture", { fixtureId });
       if (selectedFixtureId() === fixtureId) {
@@ -13690,7 +13741,7 @@ function createAppView() {
         }
         return next;
       });
-      setMessage(`Removed fixture ${fixtureId}`);
+      setMessage(`Removed fixture ${fixtureName}.`);
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));
@@ -13851,7 +13902,7 @@ function createAppView() {
     if (captureTargets.length === 0) return;
     if (viewportFixture === "edit-live" || viewportFixture === "blind") {
       updateViewportControlEditLook(cue, captureTargets);
-      setMessage(`Updated cue ${cue.id} look from the current Store Scope.`);
+      setMessage(`Updated scene ${sceneName(cue.id)} look from the current Store Scope.`);
       return;
     }
     if (!isTauriRuntime()) return;
@@ -13866,7 +13917,7 @@ function createAppView() {
           : snapshot().fixtures.some(fixture => fixture.id === target.fixture_id && fixture.group_ids.some(id => groupMatches(id, scope.groupId)))))
         .flatMap(target => target.values.map(value => ({ fixture_id: target.fixture_id, ...value }))),
     });
-    setMessage(`Updated cue ${cue.id} look from the current Store Scope.`);
+    setMessage(`Updated scene ${sceneName(cue.id)} look from the current Store Scope.`);
     await refreshSnapshot();
   };
   const flushControlEditLookUpdates = () => {
@@ -16562,22 +16613,36 @@ function createAppView() {
     ),
   });
 
+  // One durable intent slot backs every publication, so Save, Save As,
+  // templates, update backups, autosave backups and startup recovery run one
+  // at a time. Without this, Ctrl+S during an autosave backup settled the
+  // other request's intent and the save failed without writing the file.
+  let projectPublicationTail: Promise<unknown> = Promise.resolve();
+  let projectPublicationsInFlight = 0;
+  const serializeProjectPublication = <T,>(run: () => Promise<T>): Promise<T> => {
+    projectPublicationsInFlight += 1;
+    const next = projectPublicationTail.then(run, run)
+      .finally(() => { projectPublicationsInFlight -= 1; });
+    projectPublicationTail = next.catch(() => undefined);
+    return next;
+  };
+
   const startProjectPublication = (
     surface: ProjectPublicationSurfaceV1,
     reason: string | null = null,
     deferTerminalAcknowledgement = false,
-  ): Promise<ProjectPublicationStatusV1> => projectPublicationController.start(
+  ): Promise<ProjectPublicationStatusV1> => serializeProjectPublication(() => projectPublicationController.start(
     surface,
     reason,
     deferTerminalAcknowledgement,
-  );
+  ));
 
   let projectPublicationStartupRecoveryStarted = false;
   const initializeProjectPublicationRecovery = async () => {
     if (!isTauriRuntime() || paneWindow || projectPublicationStartupRecoveryStarted) return;
     projectPublicationStartupRecoveryStarted = true;
     try {
-      await projectPublicationController.recover();
+      await serializeProjectPublication(() => projectPublicationController.recover());
     } catch (error) {
       setMessage(`Project publication recovery is pending: ${String(error)}`);
     }
@@ -20366,6 +20431,7 @@ function createAppView() {
 
   const triggerCue = async (cueId: number) => {
     if (!requireAuthoritativeCue(cueId)) return;
+    const triggeredMessage = () => `Triggered scene ${sceneName(cueId)}.`;
     if (viewportFixture === "scene-matrix") {
       setSnapshot((current) => {
         const cue = current.cues.find((candidate) => candidate.id === cueId);
@@ -20385,12 +20451,12 @@ function createAppView() {
           ),
         };
       });
-      setMessage(`Triggered cue ${cueId}`);
+      setMessage(triggeredMessage());
       return;
     }
     try {
       await invoke("trigger_cue", { cueId });
-      setMessage(`Triggered cue ${cueId}`);
+      setMessage(triggeredMessage());
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));
@@ -20426,12 +20492,12 @@ function createAppView() {
           ),
         };
       });
-      setMessage(`Released cue ${cueId}`);
+      setMessage(`Released scene ${sceneName(cueId)}.`);
       return;
     }
     try {
       await invoke("release_cue", { cueId });
-      setMessage(`Released cue ${cueId}`);
+      setMessage(`Released scene ${sceneName(cueId)}.`);
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));
@@ -20516,7 +20582,7 @@ function createAppView() {
         captureScope,
         effectTargets: cueEffectCaptureTargets(),
       });
-      setMessage(`Updated cue ${cueId} look from the current Store Scope.`);
+      setMessage(`Updated scene ${sceneName(cueId)} look from the current Store Scope.`);
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));
@@ -20527,7 +20593,7 @@ function createAppView() {
     if (!requireAuthoritativeCue(cueId)) return;
     try {
       await invoke("set_cue_effect_targets", { cueId, effectTargets });
-      setMessage(`Saved cue ${cueId} Effect Recall only.`);
+      setMessage(`Saved scene ${sceneName(cueId)} Effect Recall only.`);
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));
@@ -20538,7 +20604,7 @@ function createAppView() {
     if (!requireAuthoritativeCue(cueId)) return;
     try {
       await invoke("set_cue_steps", { cueId, steps });
-      setMessage(`Saved ${steps.length} Static step(s) for cue ${cueId}.`);
+      setMessage(`Saved ${steps.length} Static step(s) for scene ${sceneName(cueId)}.`);
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));
@@ -20630,7 +20696,7 @@ function createAppView() {
           effect_targets: draft.effect_targets.map((target) => ({ ...target })),
         },
       }));
-      setMessage(`Saved cue ${cue.id} details only. Effect Recall is unchanged.`);
+      setMessage(`Saved scene ${sceneName(cue.id)} details only. Effect Recall is unchanged.`);
       await refreshSnapshot();
       return snapshot().cues.some(current => current.id === cue.id && current.label === draft.label);
     } catch (error) {
@@ -20823,7 +20889,7 @@ function createAppView() {
         sourceCueId: cue.id,
         label: `${baseLabel} Copy`,
       });
-      setMessage(`Duplicated cue ${cue.id} as ${cueId}`);
+      setMessage(`Duplicated scene ${cue.label || cue.id} as ${baseLabel} Copy.`);
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));
@@ -20883,7 +20949,7 @@ function createAppView() {
     if (!cue) return false;
     try {
       await invoke("remove_cue", { cueId });
-      setMessage(`Removed cue ${cueId}`);
+      setMessage(`Removed scene ${cue.label || cueId}.`);
       await refreshSnapshot();
       return true;
     } catch (error) {
@@ -21777,6 +21843,7 @@ function createAppView() {
     loadVideoGroupCanvasPreview,
     patchVideoLayerGroup,
     importVideoEffectScopeIsf,
+    addVideoEffectScopeBuiltin,
     applyVideoEffectPreset,
     removeVideoEffectChain,
     renderDebugVideoPreview,
@@ -21903,6 +21970,8 @@ function createAppView() {
   const addFxBrowserEntry = async (entry: FxCatalogEntry, layerId: number) => {
     const current = resolveFxBrowserEntry(entry, layerId);
     if (!current) return;
+    const layerChain = () => snapshot().video.layers.find((layer) => layer.id === layerId)?.isf_effect ?? null;
+    const chainBefore = JSON.stringify(layerChain());
     await fxLiveSession.run(layerId, async () => {
       if (current.builtinId) await applyBuiltinVideoIsfEffect(layerId, current.builtinId);
       else {
@@ -21910,6 +21979,12 @@ function createAppView() {
         if (effect) await addVideoLayerIsfEffect(layerId, { ...effect, enabled: true, stack: [] });
       }
     });
+    // Add went to Program, so an audition still open on this layer compares
+    // against a chain that no longer exists. End it; Preview follows Program.
+    // A refused or failed Add leaves Program as it was; keep the audition then.
+    if (fxAuditionSession.state()?.layerId === layerId && JSON.stringify(layerChain()) !== chainBefore) {
+      await fxAuditionSession.discard();
+    }
   };
   // Audition builds the same chain in Preview only; nothing reaches Program until Take.
   const auditionFxBrowserEntry = async (entry: FxCatalogEntry, layerId: number) => {
@@ -22134,6 +22209,22 @@ function createAppView() {
     const label = snapshot().video.layers.find((layer) => layer.id === layerId)?.label ?? `Layer ${layerId}`;
     setMessage(uiLocale() === "ja" ? `${label}をPREVIEWへ送りました。` : `Preview staged: ${label}.`);
   };
+  // Staging a whole layer (its P button, the first-run show) auditions the
+  // clip slot it would play: the active slot, else its default, else the first.
+  // Take only sends a slot audition to Program, so a slot-less Preview would
+  // show the clip while leaving Take disabled.
+  const layerPreviewSlotId = (layerId: number): VideoClipSlotId | undefined => {
+    const slots = snapshot().video.layers.find((layer) => layer.id === layerId)?.clip_slots ?? [];
+    const has = (id: VideoClipSlotId | null | undefined): id is VideoClipSlotId =>
+      id != null && slots.some((slot) => slot.id === id);
+    const active = videoClipRuntime().layers.find((runtime) => runtime.layer_id === layerId)?.active_slot_id;
+    if (has(active)) return active;
+    const fallback = snapshot().video.layers.find((layer) => layer.id === layerId)?.default_clip_slot_id;
+    if (has(fallback)) return fallback;
+    return slots[0]?.id;
+  };
+  const stageVjPreviewLayerSlot = (layerId: number) =>
+    stageVjPreviewLayer(layerId, undefined, undefined, layerPreviewSlotId(layerId));
   const stageVjPreviewLayer = async (
     layerId: number,
     expectedAuthority?: ProjectAuthorityToken,
@@ -22158,7 +22249,7 @@ function createAppView() {
         resultIsCurrent,
         // Automatic Bootstrap staging reports through the first-run status;
         // never let a stale B request write a transient Preview error into C.
-        showError: expectedAuthority === undefined || slotId !== undefined,
+        showError: expectedAuthority === undefined || (slotId !== undefined && onFailure === undefined),
         onError: onFailure,
       },
     );
@@ -22423,6 +22514,11 @@ function createAppView() {
     const asset = slot && snapshot().video.media_assets.find((candidate) => candidate.id === slot.media_asset_id);
     return slot ? `${layer?.label ?? ""} · ${asset?.label ?? preview.source_name ?? slot.id}` : layer?.label ?? null;
   });
+  const liveVideoProgramOutputState = createMemo(() => {
+    const output = snapshot().video.outputs.find((candidate) => candidate.id === selectedVideoOutputId());
+    if (!output) return null;
+    return !output.enabled ? "off" as const : output.blackout ? "blackout" as const : "on" as const;
+  });
   const liveVideoProgramLabel = createMemo(() =>
     snapshot().video.outputs.find((output) => output.id === selectedVideoOutputId())?.label ?? null,
   );
@@ -22535,7 +22631,7 @@ function createAppView() {
         ? false
         : await stageVjPreviewLayer(firstLayerId, staged.terminalAuthority, (reason) => {
           previewFailure = reason;
-        });
+        }, layerPreviewSlotId(firstLayerId));
       if (!terminalIsCurrent()) {
         setVjFirstRunAwaitingSyncForLease(firstRunLease, false);
         return;
@@ -22551,6 +22647,15 @@ function createAppView() {
         return;
       }
       setVjFirstRunAwaitingSyncForLease(firstRunLease, false);
+      // The bootstrap commit reports Finalize entries, not per-asset ids; the
+      // assets it created are the ones at the paths it just hashed.
+      const pickedPaths = new Set(paths);
+      recordImportVerifiedAvailability(
+        snapshot().video.media_assets
+          .filter((asset) => asset.source.path != null && pickedPaths.has(asset.source.path))
+          .map((asset) => asset.id),
+        staged.terminalAuthority,
+      );
       if (!previewStaged) {
         const reason = previewFailure ? ` (${previewFailure})` : "";
         const detail = uiLocale() === "ja"
@@ -28334,6 +28439,7 @@ function createAppView() {
     projectMappingsAuthority,
     loadVideoGroupCanvasPreview,
     importVideoEffectScopeIsf,
+    addVideoEffectScopeBuiltin,
     applyVideoEffectPreset,
     removeVideoEffectChain,
     launchVideoLayerTransitionBus,
@@ -29232,6 +29338,7 @@ function createAppView() {
     liveVideoPreviewLabel,
     liveVideoMonitors,
     liveVideoProgramLabel,
+    liveVideoProgramOutputState,
     selectedVideoClipSlotLayer,
     openVideoFxEditor,
     videoRecordingStatus,
@@ -29506,7 +29613,7 @@ function createAppView() {
     setVideoCompositionTimelineLayers,
     moveVideoCompositionLayer,
     setVideoOutputLabel,
-    setVideoOutputKind,
+    setVideoOutputKind: chooseVideoOutputKind,
     setVideoOutputWidth,
     setVideoOutputHeight,
     setVideoOutputFadeMs,
@@ -29647,7 +29754,7 @@ function createAppView() {
     armLiveAudioInputAsioRevalidation,
     startLiveAudioInput,
     stopLiveAudioInput,
-    stageVjPreviewLayer,
+    stageVjPreviewLayer: stageVjPreviewLayerSlot,
     createFirstRunVjShow,
     launchVideoClipFromGrid,
     takeVideoClipFromGrid,
@@ -29680,6 +29787,7 @@ function createAppView() {
     videoLayerListProps,
     loadVideoGroupCanvasPreview,
     importVideoEffectScopeIsf,
+    addVideoEffectScopeBuiltin,
     applyVideoEffectPreset,
     removeVideoEffectChain,
     selectedVideoAutomationLayerId,

@@ -88,7 +88,6 @@ const formatOperatorTime = (timeMs: number) => {
   const totalSeconds = Math.floor(safeMs / 1000);
   const seconds = String(totalSeconds % 60).padStart(2, "0");
   const totalMinutes = Math.floor(totalSeconds / 60);
-  if (totalMinutes === 0) return `${Math.floor(totalSeconds)}.${milliseconds}s`;
   const minutes = String(totalMinutes % 60).padStart(2, "0");
   const hours = Math.floor(totalMinutes / 60);
   return hours > 0
@@ -228,10 +227,13 @@ export function TimelineOperatorBar(props: TimelineOperatorBarProps) {
           <span class="timelineToolIcon" aria-hidden="true" data-no-localize>▶</span>
         </button>
       </div>
+      <output class="timelineOperatorTime tabularNums" title={`${props.positionMs} / ${props.durationMs} ms`} data-no-localize>
+        {formatOperatorTime(props.positionMs)} / {formatOperatorTime(props.durationMs)}
+      </output>
       <div class="timelineResizeModes" role="group" aria-label="Scene Block stretch mode" data-timeline-stretch-mode-toggle>
         <button type="button" title="Stretch by rate" aria-label="Stretch by rate"
           classList={{ active: props.stretchMode === "RATE" }} aria-pressed={props.stretchMode === "RATE"}
-          data-timeline-stretch-mode="RATE" data-timeline-tool="stretch-rate" onClick={() => props.onStretchMode("RATE")}>Speed</button>
+          data-timeline-stretch-mode="RATE" data-timeline-tool="stretch-rate" onClick={() => props.onStretchMode("RATE")}>Stretch</button>
         <button type="button" title="Repeat the Scene when resizing" aria-label="Repeat the Scene when resizing"
           classList={{ active: props.stretchMode === "WINDOW" }} aria-pressed={props.stretchMode === "WINDOW"}
           data-timeline-stretch-mode="WINDOW" data-timeline-tool="stretch-window" onClick={() => props.onStretchMode("WINDOW")}>Repeat</button>
@@ -291,9 +293,6 @@ export function TimelineOperatorBar(props: TimelineOperatorBarProps) {
               value={props.positionMs}
               onInput={(event) => void props.onSeek(Number(event.currentTarget.value))}
             />
-            <output class="timelineOperatorTime tabularNums" title={`${props.positionMs} / ${props.durationMs} ms`}>
-              {formatOperatorTime(props.positionMs)} / {formatOperatorTime(props.durationMs)}
-            </output>
           </div>
           <Show when={props.showDeskSurfaceTabs !== false}>
           <nav class="timelineDeskTabs timelineDeskTabs-disclosure" aria-label="Timeline desk surface">

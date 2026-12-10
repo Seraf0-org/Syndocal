@@ -3,11 +3,13 @@ import { readFile } from "node:fs/promises";
 import ts from "typescript";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
-const [modelSource, bank, inspector, app, controller, styles, modes, types, touch, edit, chrome, localization] = await Promise.all([
+const [modelSource, bank, inspector, appRoot, workspaceView, dropRouting, controller, styles, modes, types, touch, edit, chrome, localization] = await Promise.all([
   read("../src/videoClipSlotBankModel.ts"),
   read("../src/components/VideoClipSlotBankPanel.tsx"),
   read("../src/components/VideoClipSlotInspectorPanel.tsx"),
   read("../src/App.tsx"),
+  read("../src/components/AppWorkspaceView.tsx"),
+  read("../src/fileDropRouting.ts"),
   read("../src/createVideoRuntimeController.ts"),
   read("../src/styles.css"),
   read("../src/uiModes.ts"),
@@ -17,6 +19,8 @@ const [modelSource, bank, inspector, app, controller, styles, modes, types, touc
   read("../src/components/WorkspaceChrome.tsx"),
   read("../src/uiLocalization.ts"),
 ]);
+// The workspace view now mounts the shared panels; App keeps the state.
+const app = `${appRoot}\n${workspaceView}\n${dropRouting}`;
 const clipSlotStylesStart = styles.indexOf("/* B4 shared Clip Slot bank");
 const timelineBankStylesStart = styles.indexOf("/* Timeline bank / Follow editor");
 assert.ok(
@@ -100,11 +104,12 @@ assert.ok(
 );
 assert.equal((app.match(/createSignal<VideoClipRuntimeSnapshot>/g) ?? []).length, 1, "Edit and Control share exactly one runtime signal");
 assert.equal((app.match(/createSignal<VideoClipSlotId \| null>/g) ?? []).length, 1, "Edit and Control share exactly one selected slot signal");
-assert.match(app, /projectPath && dropTarget\?\.closest\("\[data-project-drop-surface\]"\)/, ".sdc opens only on the explicit project drop surface");
+assert.match(dropRouting, /project && target\?\.closest\("\[data-project-drop-surface\]"\)/, ".sdc opens only on the explicit project drop surface");
 assert.match(chrome, /data-project-drop-surface/, "Project chrome exposes the explicit project drop surface");
-assert.match(app, /videoClipSlotDropTarget[\s\S]*importAndAssignVideoClipSlots/, "exact layer/slot drops use guarded direct import-and-assign");
-assert.match(app, /closest\("\[data-media-library-rail\]"\)[\s\S]*importMediaFilesFromPaths\(visualPaths\)/, "Media Library visual drops remain catalog-only");
-assert.match(app, /Drop visual media on Media Library, a Video layer, or an exact Clip Slot/, "unscoped visual drops fail closed");
+assert.match(dropRouting, /videoClipSlotDropTarget\(target\)[\s\S]*actions\.assignSlots\(visual, slot\.layerId, slot\.beforeSlotId\)/, "exact layer/slot drops use guarded direct import-and-assign");
+assert.match(appRoot, /assignSlots: importAndAssignVideoClipSlots/, "slot drops reach the authoritative import-and-assign");
+assert.match(dropRouting, /closest\("\[data-media-library-rail\]"\)\)\s*\{\s*run\(\(\) => actions\.importMedia\(media\)\)/, "Media Library drops remain catalog-only");
+assert.match(dropRouting, /Drop media on the Media Library, the Timeline, or a Clip Slot\./, "unscoped media drops fail closed");
 assert.match(app, /editVideoVisible[\s\S]*controlVideoVisible/, "runtime polling covers user Edit Video and Control surfaces");
 assert.match(app, /activeTransition\?\.outgoing_slot_id[\s\S]*activeTransition\?\.duration/, "dominant Take reverses an active transition through explicit outgoing runtime identity and frozen duration intent");
 assert.match(app, /resetVideoClipSlotRuntimeFence\(\)[\s\S]*setSelectedVideoClipSlotLayerId\(null\)[\s\S]*setVideoClipSlotInspectorOpen\(false\)/, "replacement resets runtime generation, selection, and inspector UI");
@@ -142,7 +147,21 @@ assert.match(styles, /\.videoClipSlotBankPanel \{[\s\S]*container-type: inline-s
 assert.match(styles, /\.videoClipSlotBankGrid \{[\s\S]*repeat\(auto-fit, minmax\(min\(112px, calc\(50% - 4px\)\), 1fr\)\)/, "grid auto-fits actual pane width without collapsing to one column");
 assert.match(styles, /\.videoClipSlotPad \{[\s\S]*aspect-ratio: 16 \/ 9;/, "pads preserve 16:9 contain geometry");
 assert.match(styles, /\.videoClipSlotPrimary img \{[\s\S]*object-fit: contain;/, "thumbnail media is contained rather than stretched");
-assert.doesNotMatch(clipSlotStyles, /@media \(max-width:/, "Clip Slot geometry does not use viewport breakpoints");
+// The section also holds shared workspace layout rules; only breakpoints that
+// reach Clip Slot selectors would make slot geometry viewport-dependent.
+const viewportBreakpointBlocks = clipSlotStyles.split("@media (max-width:").slice(1)
+  .map((block) => {
+    let depth = 0;
+    for (let index = 0; index < block.length; index += 1) {
+      if (block[index] === "{") depth += 1;
+      else if (block[index] === "}" && --depth === 0) return block.slice(0, index);
+    }
+    return block;
+  });
+assert.ok(
+  viewportBreakpointBlocks.every((block) => !block.includes(".videoClipSlot")),
+  "Clip Slot geometry does not use viewport breakpoints",
+);
 for (const label of ["Clip control", "Clip Inspector", "Create Slot", "Launch quantization", "No active slot", "Move Earlier", "Move Later", "Cancel Queue"]) {
   assert.ok(localization.includes(label), `localization source covers ${label}`);
 }
@@ -152,3 +171,37 @@ for (const viewport of [[1920, 1080], [1920, 1032], [1366, 768], [1280, 720], [8
 }
 
 console.log("Video Clip Slot B4 focused model/browser-contract gate passed.");
+
+// The Perform transition select builds its options with <For>; Solid assigns
+// its value before they exist, so after a workspace switch it read "Cut"
+// while Take ran the stored Crossfade. One startup shim keeps every select on
+// the value the app last assigned.
+const [mainEntry, selectValueSync] = await Promise.all([
+  read("../src/main.tsx"),
+  read("../src/selectValueSync.ts"),
+]);
+assert.match(mainEntry, /installSelectValueSync\(\);[\s\S]*render\(/, "select value sync is installed before the app renders");
+assert.match(selectValueSync, /Object\.defineProperty\(view\.HTMLSelectElement\.prototype, "value"/, "programmatic select values are remembered");
+assert.match(selectValueSync, /doc\.addEventListener\("input", forget, true\)/, "an operator's own pick is never overridden");
+assert.match(selectValueSync, /new view\.MutationObserver[\s\S]*touched\?\.forEach\(reapply\)/, "late or replaced options re-apply the assigned value");
+
+// Output, composition, group and bus FX take the built-in shaders too; before
+// this an output chain could only be filled from an ISF file.
+const [scopePanel, controlPanel, runtimeController] = await Promise.all([
+  read("../src/components/VideoEffectScopePanel.tsx"),
+  read("../src/components/VideoControlPanel.tsx"),
+  read("../src/createVideoRuntimeController.ts"),
+]);
+assert.match(scopePanel, /<For each=\{builtinFxEntries\}>/, "scoped FX panels list the built-in shaders");
+assert.equal((controlPanel.match(/onAddBuiltin=\{props\.effectScopes\.onAddBuiltin\}/g) ?? []).length, 4, "every scoped FX panel can add a built-in shader");
+assert.match(runtimeController, /const addVideoEffectScopeBuiltin = async[\s\S]*?"get_builtin_video_isf_effect"[\s\S]*?sameProjectAuthority[\s\S]*?applyVideoEffectCatalog\(catalog\)/, "built-in scoped FX re-check the project before applying the catalog");
+assert.match(workspaceView, /onAddBuiltin: addVideoEffectScopeBuiltin/, "the mixer wires built-in scoped FX");
+
+// Snapshot polling replaces objects several times a second. Lists of live
+// controls must not remount on every poll: the lighting faders lost an
+// in-progress drag, and the scoped FX panels closed and dropped the pick.
+const touchSurfaceView = await read("../src/components/EditableTouchSurface.tsx");
+assert.match(touchSurfaceView, /const surface = createMemo\(\(\) => effectiveTouchSurface\([\s\S]*?\{ equals: \(previous, next\) => JSON\.stringify\(previous\) === JSON\.stringify\(next\) \}\);/, "touch surface keeps its controls across unchanged polls");
+for (const list of ["props.effectScopes.catalog.transition_buses", "props.effectScopes.compositions", "props.effectScopes.catalog.layer_groups", "props.effectScopes.outputs"]) {
+  assert.ok(controlPanel.includes(`<Index each={${list}}>`), `${list} scope panels are keyed by position, not object identity`);
+}

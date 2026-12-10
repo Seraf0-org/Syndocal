@@ -1316,7 +1316,16 @@ assert.match(
   /const startProjectPublication = \([\s\S]*?projectPublicationController\.start\(/,
   "every App publication surface must enter the shared production controller",
 );
-assert.match(appSource, /await projectPublicationController\.recover\(\)/, "startup recovery must enter the same production controller");
+assert.match(
+  appSource,
+  /await serializeProjectPublication\(\(\) => projectPublicationController\.recover\(\)\)/,
+  "startup recovery must enter the same production controller, in the publication queue",
+);
+assert.match(
+  appSource,
+  /const startProjectPublication = \([\s\S]*?serializeProjectPublication\(\(\) => projectPublicationController\.start\(/,
+  "Save, Save As, templates and backups must run one at a time; they share one durable intent slot",
+);
 const controllerOffset = storageSource.indexOf("export const createProjectPublicationControllerV1");
 const controllerBlock = storageSource.slice(controllerOffset, controllerOffset + 20_000);
 assert.ok(controllerOffset >= 0, "shared production V1 publication controller must exist");

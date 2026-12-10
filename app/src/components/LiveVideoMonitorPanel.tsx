@@ -8,6 +8,8 @@ export interface LiveVideoMonitorPanelProps {
   program: LiveVideoMonitorBusState;
   previewLabel: string | null;
   programLabel: string | null;
+  /** The selected Program output's own gate. Off and blackout both render black. */
+  programOutputState?: "on" | "off" | "blackout" | null;
   outputHealth?: readonly LiveVideoOutputHealth[];
   outputHealthError?: string | null;
   previewTransport: VjPreviewTransportSummary;
@@ -52,7 +54,16 @@ interface BusProps {
   kind: "preview" | "program";
   state: LiveVideoMonitorBusState;
   label: string | null;
+  outputState?: "on" | "off" | "blackout" | null;
 }
+
+/** Why a running Program monitor is black: the output itself is gated. */
+const programGateNote = (state: "on" | "off" | "blackout" | null | undefined) =>
+  // An output's own Off/Blackout is fixed when it is created (the first-run
+  // VJ Program output starts Off and blacked out); a display output added in
+  // Set up outputs starts on. Point at the action that exists.
+  state === "off" ? "Output off, so Program stays black. To send video, use Add display output in Set up outputs."
+    : state === "blackout" ? "Output blacked out, so Program stays black. To send video, use Add display output in Set up outputs." : null;
 
 function LiveVideoMonitorBus(props: BusProps) {
   const title = () => props.kind === "preview" ? "PREVIEW" : "PROGRAM";
@@ -83,6 +94,9 @@ function LiveVideoMonitorBus(props: BusProps) {
         </Show>
       </header>
       <div class="liveVideoMonitorViewport">
+        <Show when={props.kind === "program" && props.state.frame ? programGateNote(props.outputState) : null}>
+          {(note) => <span class="liveVideoMonitorGateNote" role="status" data-live-video-monitor-gate={props.outputState}>{note()}</span>}
+        </Show>
         <canvas ref={canvas} hidden={!props.state.frame} aria-label={props.kind === "preview" ? "Live preview monitor" : "Live program monitor"} />
         <Show
           when={props.state.frameUrl || props.state.frame}
@@ -267,7 +281,7 @@ export function LiveVideoMonitorPanel(props: LiveVideoMonitorPanelProps) {
     <div class="liveVideoMonitorPanel" aria-label="Live video monitors">
       <div class="liveVideoMonitorBuses">
         <LiveVideoMonitorBus kind="preview" state={props.preview} label={props.previewLabel} />
-        <LiveVideoMonitorBus kind="program" state={props.program} label={props.programLabel} />
+        <LiveVideoMonitorBus kind="program" state={props.program} label={props.programLabel} outputState={props.programOutputState} />
       </div>
       <PreviewTransport {...props} />
       <Show when={failed()}>

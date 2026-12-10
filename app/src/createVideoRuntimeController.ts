@@ -297,6 +297,35 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
     });
     return applyVideoEffectCatalog(catalog);
   };
+  // Output, composition, group and transition-bus chains take the same
+  // built-in shaders as layers, without an ISF file round trip.
+  const addVideoEffectScopeBuiltin = async (scope: VideoEffectScope, builtinId: string, scopeName: string) => {
+    if (!canMutateVideoIsf()) return null;
+    const authority = options.getCurrentProjectAuthority();
+    let effect: VideoIsfEffectSummary;
+    try {
+      effect = await options.invoke<VideoIsfEffectSummary>("get_builtin_video_isf_effect", { presetId: builtinId });
+    } catch (error) {
+      options.setMessage(`Built-in FX failed: ${String(error)}`);
+      return null;
+    }
+    if (!sameProjectAuthority(authority, options.getCurrentProjectAuthority())) return null;
+    const catalog = currentVideoEffectCatalog();
+    let chain = catalog.effect_chains.find((entry) => sameVideoEffectScope(entry.scope, scope));
+    if (!chain) {
+      chain = { id: 0, scope, bypassed: false, stages: [] };
+      catalog.effect_chains.push(chain);
+    }
+    chain.stages.push({
+      id: 0,
+      enabled: effect.enabled,
+      label: effect.label,
+      effect: { id: 0, kind: { kind: "isf", effect } },
+    });
+    const result = await applyVideoEffectCatalog(catalog);
+    if (result) options.setMessage(`Added FX ${effect.label} to ${scopeName}.`);
+    return result;
+  };
   const applyVideoEffectPreset = async (scope: VideoEffectScope, presetId: VideoEffectPresetId) => {
     const catalog = currentVideoEffectCatalog();
     const preset = catalog.effect_presets.find((entry) => entry.id === presetId);
@@ -786,12 +815,23 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
         // Say what happened: a quantized take is pending until its beat/bar.
         const layer = result.runtime.layers.find((candidate) => candidate.layer_id === layerId);
         const pending = layer?.pending_launch;
+        // Name the clip the operator sees (its media), not an internal slot id.
+        const clipName = (id: VideoClipSlotId | null | undefined) => {
+          const video = options.snapshot().video;
+          const slot = video.layers.find((candidate) => candidate.id === layerId)?.clip_slots
+            ?.find((candidate) => candidate.id === id);
+          return (slot && video.media_assets.find((asset) => asset.id === slot.media_asset_id)?.label)
+            ?? video.layers.find((candidate) => candidate.id === layerId)?.label
+            ?? `Layer ${layerId}`;
+        };
         if (pending) {
           options.setMessage(pending.quantization === "NextBar"
-            ? `Video clip slot ${pending.slot_id} launches on the next bar.`
-            : `Video clip slot ${pending.slot_id} launches on the next beat.`);
+            ? `Launching on the next bar: ${clipName(pending.slot_id)}.`
+            : `Launching on the next beat: ${clipName(pending.slot_id)}.`);
         } else {
-          options.setMessage(`Launched video clip slot ${layer?.active_slot_id ?? slotId ?? "default"}.`);
+          // During a crossfade the runtime still reports the outgoing clip as
+          // active; the operator's Take went to the incoming one.
+          options.setMessage(`Now live: ${clipName(layer?.transition?.incoming_slot_id ?? layer?.active_slot_id ?? slotId)}.`);
         }
       }
       return result;
@@ -1619,9 +1659,9 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
     try {
       const result = await invokeLegacyVideoEffectAuthoritative<unknown>("set_video_layer_isf_effect", { layerId, effect }, expectedAuthority);
       if (!result) return;
-      options.setMessage(effect ? `${effect.enabled ? "Applied" : "Bypassed"} ISF ${effect.label} on layer ${layerId}.` : `Cleared ISF on layer ${layerId}.`);
+      options.setMessage(effect ? `${effect.enabled ? "Applied" : "Bypassed"} FX ${effect.label} on ${videoLayerName(layerId)}.` : `Cleared FX on ${videoLayerName(layerId)}.`);
       await options.refreshSnapshot();
-      await refreshVideoPreviewDiagnostics(false);
+      await refreshVideoPreviewDiagnostics(true);
     } catch (error) {
       options.setMessage(`ISF update failed: ${String(error)}`);
     }
@@ -1642,9 +1682,9 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
       }
       const result = await invokeLegacyVideoEffectAuthoritative<VideoIsfEffectSummary>("add_video_layer_isf_effect", { layerId, effect });
       if (!result) return;
-      options.setMessage(`Added imported FX ${effect.label} to layer ${layerId}.`);
+      options.setMessage(`Added FX ${effect.label} to ${videoLayerName(layerId)}.`);
       await options.refreshSnapshot();
-      await refreshVideoPreviewDiagnostics(false);
+      await refreshVideoPreviewDiagnostics(true);
     } catch (error) {
       if (sameProjectAuthority(importAuthority, options.getCurrentProjectAuthority())) options.onIsfImportRejected?.(String(error));
       options.setMessage(`ISF import failed: ${String(error)}`);
@@ -1676,7 +1716,8 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
       const result = await invokeLegacyVideoEffectAuthoritative<VideoIsfEffectSummary>("add_video_layer_isf_effect", { layerId, effect });
       if (!result) return;
       await options.refreshSnapshot();
-      await refreshVideoPreviewDiagnostics(false);
+      options.setMessage(`Added FX ${effect.label} to ${videoLayerName(layerId)}.`);
+      await refreshVideoPreviewDiagnostics(true);
     } catch (error) { options.setMessage(`ISF update failed: ${String(error)}`); }
   };
   const applyBuiltinVideoIsfEffect = async (layerId: number, presetId: string) => {
@@ -1687,9 +1728,9 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
         presetId,
       });
       if (!applied) return;
-      options.setMessage(`Added built-in FX ${applied.value?.label ?? presetId} to layer ${layerId}.`);
+      options.setMessage(`Added FX ${applied.value?.label ?? presetId} to ${videoLayerName(layerId)}.`);
       await options.refreshSnapshot();
-      await refreshVideoPreviewDiagnostics(false);
+      await refreshVideoPreviewDiagnostics(true);
     } catch (error) {
       options.setMessage(`Built-in FX failed: ${String(error)}`);
     }
@@ -1699,7 +1740,7 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
     try {
       const result = await invokeLegacyVideoEffectAuthoritative<unknown>("move_video_layer_isf_effect", { layerId, stageIndex, delta });
       if (!result) return;
-      options.setMessage(`Moved FX ${stageIndex + 1} on layer ${layerId}.`);
+      options.setMessage(`Moved FX ${stageIndex + 1} on ${videoLayerName(layerId)}.`);
       await options.refreshSnapshot();
       await refreshVideoPreviewDiagnostics(true);
     } catch (error) { options.setMessage(`FX move failed: ${String(error)}`); }
@@ -1709,9 +1750,9 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
     try {
       const result = await invokeLegacyVideoEffectAuthoritative<unknown>("remove_video_layer_isf_effect", { layerId, stageIndex });
       if (!result) return;
-      options.setMessage(`Removed FX ${stageIndex + 1} from layer ${layerId}.`);
+      options.setMessage(`Removed FX ${stageIndex + 1} from ${videoLayerName(layerId)}.`);
       await options.refreshSnapshot();
-      await refreshVideoPreviewDiagnostics(false);
+      await refreshVideoPreviewDiagnostics(true);
     } catch (error) { options.setMessage(`FX removal failed: ${String(error)}`); }
   };
   const setVideoLayerIsfEffectEnabled = async (layerId: number, stageIndex: number, enabled: boolean) => {
@@ -1768,6 +1809,10 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
     }
   };
 
+  /** The layer name an operator sees, for status lines. */
+  function videoLayerName(layerId: number) {
+    return options.snapshot().video.layers.find((layer) => layer.id === layerId)?.label ?? `layer ${layerId}`;
+  }
   const refreshVideoPreviewDiagnostics = async (silent = false) => {
     try {
       options.setVideoPreviewDiagnostics(await options.invoke<VideoPreviewDiagnostics>("get_video_preview_diagnostics"));
@@ -2015,7 +2060,7 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
     refreshVideoLayerMetadata, relinkMediaAsset, scanMediaRelinkFolder, applyMediaRelinkRequests, importVideoLayerIsf, importVideoIsfToCatalog, addVideoLayerIsfEffect, applyBuiltinVideoIsfEffect, setVideoLayerIsfEffect,
     moveVideoLayerIsfEffect, removeVideoLayerIsfEffect, setVideoLayerIsfEffectEnabled,
     resetVideoLayerIsfEffect, setVideoLayerIsfControl, triggerVideoLayerIsfEvent,
-    applyVideoEffectCatalog, patchVideoLayerGroup, importVideoEffectScopeIsf, applyVideoEffectPreset, removeVideoEffectChain,
+    applyVideoEffectCatalog, patchVideoLayerGroup, importVideoEffectScopeIsf, addVideoEffectScopeBuiltin, applyVideoEffectPreset, removeVideoEffectChain,
     loadVideoGroupCanvasPreview, renderDebugVideoPreview, loadVideoLayerThumbnail, loadMediaAssetThumbnail, beginMediaAssetPreview, loadMediaAssetPreviewFrame, endMediaAssetPreview, refreshVideoPreviewDiagnostics,
     refreshVideoOutputRenderPlans, refreshVideoOutputWindowStatuses, refreshSnapshotAndVideoOutputRenderPlans,
     refreshVideoRuntimeStatus, refreshExternalVideoTransportStatus, refreshExternalVideoIoPlans, syncExternalVideoTransports,

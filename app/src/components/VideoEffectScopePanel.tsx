@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import { builtinFxEntries } from "../fxCatalogModel";
 import type {
   VideoEffectCatalog,
   VideoEffectChainSummary,
@@ -15,6 +16,7 @@ interface VideoEffectScopePanelProps {
   busy?: boolean;
   onApplyCatalog: (catalog: VideoEffectCatalog) => void | Promise<unknown>;
   onImportIsf: (scope: VideoEffectScope) => void | Promise<unknown>;
+  onAddBuiltin?: (scope: VideoEffectScope, builtinId: string, scopeName: string) => void | Promise<unknown>;
   onApplyPreset: (scope: VideoEffectScope, presetId: VideoEffectPresetId) => void | Promise<unknown>;
   onRemoveChain: (scope: VideoEffectScope) => void | Promise<unknown>;
 }
@@ -24,6 +26,8 @@ const sameScope = (left: VideoEffectScope, right: VideoEffectScope) =>
 
 export function VideoEffectScopePanel(props: VideoEffectScopePanelProps) {
   const [presetId, setPresetId] = createSignal<number | null>(null);
+  const [builtinId, setBuiltinId] = createSignal("");
+  const scopeName = () => props.title ? `${props.scopeLabel} · ${props.title}` : props.scopeLabel;
   const chain = createMemo(() => props.catalog.effect_chains.find((entry) => sameScope(entry.scope, props.scope)) ?? null);
   const replaceChain = (next: VideoEffectChainSummary) => props.onApplyCatalog({
     effect_chains: props.catalog.effect_chains.map((entry) => entry.id === next.id ? next : entry),
@@ -200,6 +204,25 @@ export function VideoEffectScopePanel(props: VideoEffectScopePanelProps) {
           )}
         </Show>
         <div class="videoEffectScopeActions">
+          <Show when={props.onAddBuiltin}>
+            {(addBuiltin) => (
+              <>
+                <label>
+                  Built-in FX
+                  <select data-effect-scope-builtin value={builtinId()} onChange={(event) => setBuiltinId(event.currentTarget.value)}>
+                    <option value="">Choose FX</option>
+                    <For each={builtinFxEntries}>{(entry) => <option value={entry.builtinId} data-no-localize>{entry.label}</option>}</For>
+                  </select>
+                </label>
+                <button
+                  disabled={props.busy || builtinId() === ""}
+                  onClick={() => { const id = builtinId(); if (id) void addBuiltin()(props.scope, id, scopeName()); }}
+                >
+                  Add FX
+                </button>
+              </>
+            )}
+          </Show>
           <button disabled={props.busy} onClick={() => void props.onImportIsf(props.scope)}>Add ISF</button>
           <Show when={props.catalog.effect_presets.length > 0}>
             <label>

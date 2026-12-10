@@ -9,7 +9,12 @@ const controlPanel = await readSource(new URL("VideoControlPanel.tsx", component
 const sourceCreate = await readSource(new URL("VideoSourceCreatePanel.tsx", componentRoot));
 const timelineSourceShelf = await readSource(new URL("TimelineSourceShelf.tsx", componentRoot));
 const styles = await readSource(new URL("../src/styles.css", import.meta.url));
-const app = await readSource(new URL("../src/App.tsx", import.meta.url));
+// App keeps the state; the workspace views now mount the shared surfaces.
+const app = [
+  await readSource(new URL("../src/App.tsx", import.meta.url)),
+  await readSource(new URL("../src/components/AppWorkspaceView.tsx", import.meta.url)),
+  await readSource(new URL("../src/components/PersistentWorkspaceView.tsx", import.meta.url)),
+].join("\n");
 const controller = await readSource(new URL("../src/createVideoRuntimeController.ts", import.meta.url));
 const mediaAssetOperationController = await readSource(new URL("../src/mediaAssetOperationController.ts", import.meta.url));
 
@@ -304,7 +309,7 @@ assert.match(
 );
 assert.match(
   mixerLayoutStyles,
-  /grid-template-rows:\s*36px\s+minmax\(0,\s*0\.64fr\)\s+5px\s+minmax\(0,\s*0\.36fr\);/,
+  /grid-template-rows:\s*var\(--pane-header-h,\s*32px\)\s+minmax\(0,\s*0\.64fr\)\s+5px\s+minmax\(0,\s*0\.36fr\);/,
   "Video must use a header, spanning top pane, structural splitter, and lower grid",
 );
 assert.match(
@@ -314,7 +319,7 @@ assert.match(
 );
 assert.match(
   shortHeightMixerLayoutStyles,
-  /grid-template-rows:\s*36px\s+minmax\(0,\s*0\.64fr\)\s+5px\s+minmax\(0,\s*0\.36fr\);/,
+  /grid-template-rows:\s*var\(--pane-header-h,\s*32px\)\s+minmax\(0,\s*0\.64fr\)\s+5px\s+minmax\(0,\s*0\.36fr\);/,
   "short-height Video reflows height to the lower clip/context pair instead of shrinking controls",
 );
 const mixerClipColumnCount = Number(mixerClipGridResponsiveStyles.match(/grid-template-columns:\s*repeat\((\d+)/)?.[1]);
@@ -337,7 +342,7 @@ assert.match(
 );
 assert.match(
   paneMixerLayoutStyles,
-  /grid-template-rows:\s*36px\s+minmax\(0,\s*0\.64fr\)\s+5px\s+minmax\(0,\s*0\.36fr\);/,
+  /grid-template-rows:\s*var\(--pane-header-h,\s*32px\)\s+minmax\(0,\s*0\.64fr\)\s+5px\s+minmax\(0,\s*0\.36fr\);/,
   "the 860px mixer pane balances >=100px real monitor viewports with active lower local-scroll rows",
 );
 assert.match(shortHeightMixerStyles, /\.videoControlPanelMixer \.liveVideoMonitorPanel\s*\{[\s\S]*?gap:\s*5px;[\s\S]*?padding:\s*6px;/, "short-height monitor reflow must retain the base 5px gap and 6px padding");
@@ -582,7 +587,8 @@ assert.match(app, /const thumbnailController = createMediaThumbnailController\(\
 // asset Relink, exact per-entry import failure truth, and real operation cancel.
 const libraryRail = balancedElement(
   controlPanel,
-  '<details class="videoMediaLibraryRail" data-media-library-rail open={props.libraryOnly}>',
+  // The opening tag now also carries the rail's file-drag handlers.
+  '<details class="videoMediaLibraryRail" data-media-library-rail open={props.libraryOnly}',
   "details",
   "Media Library rail",
 );

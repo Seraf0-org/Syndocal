@@ -8,6 +8,7 @@ import "./fixtureLimits.css";
 import "./mappingStage.css";
 import "./controls.css";
 import { installRangeFillSync } from "./rangeFill";
+import { installSelectValueSync } from "./selectValueSync";
 import { applyUiTheme, loadUiTheme } from "./uiTheme";
 
 const Root = () =>
@@ -21,5 +22,6 @@ const Root = () =>
 
 applyUiTheme(loadUiTheme());
 installRangeFillSync();
+installSelectValueSync();
 
 render(() => <Root />, document.getElementById("root") as HTMLElement);

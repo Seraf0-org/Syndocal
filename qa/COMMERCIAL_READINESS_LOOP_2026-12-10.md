@@ -234,6 +234,138 @@ on breaks that predate the loop:
   (同期切れ / 保護中, 113 px, no truncation). The Show Clock tooltip state
   word is Japanese too.
 
+## Round 9 — lighting and VJ workflows (owner: "照明、VJ共に完璧に")
+
+Stop condition: each workflow below passes end-to-end in the native build
+with no S/M defect, stale checks are repaired, and CI is green. Work on
+project copies only, click named controls only, and keep outputs Off.
+
+- Lighting: patch -> scene -> FX -> bank trigger and live modifiers ->
+  timeline -> save/reload.
+- VJ: first-run import -> Preview -> Take/Program -> layer FX -> output FX
+  -> crossfade -> missing-media relink -> save/reload.
+
+Progress:
+
+- `check-vj-first-run.mjs` had three stale anchors (the first-run function
+  now takes dropped paths; the picker phase depends on them; the staging
+  check also compares the slot). The behaviour it guards is intact: a
+  successful P retry clears the first-run Preview failure
+  (`clearVjFirstRunPreviewFailure`). Competitive-review rank 2 is closed.
+- Edit > Timeline toolbar: the running position (`m:ss.mmm / total`) now
+  sits beside the transport instead of inside the tools disclosure, and the
+  stretch modes read Stretch / Repeat (ストレッチ / 繰り返し) instead of a
+  pinned-English "Speed" beside a translated "Repeat". No toolbar overflow
+  at 1280x720 or 1600x900 (browser preview). Under a minute the position
+  now also reads `0:14.516`, not `14.516s` beside `4:22.494`.
+
+Native evidence (release build driven over the WebView2 debug port, test
+media generated with ffmpeg, project copies in the session scratchpad):
+
+- VJ first run: dropping three clips builds a show. Fixed: Take stayed
+  disabled after the first run and after P on a layer, because the
+  Preview staged the layer without its clip slot; P now stages the
+  layer's active (or default) slot, so Take reads "Take Preview" and puts
+  the clip live.
+- Fixed: media health read "Not checked" for clips the first run had just
+  imported and verified; the first run now records them as verified.
+- Fixed: the Program monitor was black with no reason when the output is
+  Off or blacked out; it now says so and where to change it.
+- Fixed: status lines named internal ids ("Launched video clip slot 3",
+  "Triggered cue 7", "Removed cue 12", FX "on layer 2"); they now name the
+  clip, scene, fixture or layer. A built-in FX Add no longer replaces its
+  own message with "Updated video preview diagnostics."
+- Fixed: Add in the FX browser while a Try audition was open on the same
+  layer left the audition panel ("PREVIEW ONLY", A/B) comparing against a
+  chain Program no longer had; Add now ends that audition.
+- Lighting on the VL2027 copy (DMX outputs disabled, USB only): scene
+  trigger, FX scene with Speed/Size/Phase live modifiers (LIVE + Reset
+  shown), add scene, timeline play/pause all work.
+- **S fix — save could fail silently-in-effect.** Save, Save As, templates,
+  update backups and the 60 s autosave backup share one durable
+  publication intent slot but were not serialised. Ctrl+S during an
+  autosave backup (a ~3 s window) settled the other request's intent;
+  the save reported "The local project publication acknowledgement changed
+  before it was cleared" / "...was not available for durable
+  acknowledgement" and the file was not written (reproduced twice on the
+  native build). All publications and startup recovery now run through
+  one queue; `check-project-publication-e4.mjs` asserts it.
+- Fixed: a 1 s Crossfade between two clips on one layer runs (about 1.05 s
+  from Take to the incoming clip reading LIVE), but the incoming cell read
+  "Queued" meanwhile and the status line kept naming the outgoing clip.
+  The cell now reads "Fading in" (◐) and the status names the incoming clip.
+- Save and reload: a scene added to the VL2027 copy survives Ctrl+S and
+  reopening the file (10 scenes in Base Color after reload).
+- Publication queue follow-up: the autosave backup now skips (no 60 s
+  attempt reserved) while any publication is in flight instead of queueing,
+  so an open Save As dialog cannot stall recovery checkpoints.
+- Fixed: Add in the FX browser ended an open Try audition even when the Add
+  was refused; it now ends it only when the layer's chain changed.
+- Crossfade pixels: with a local Spout test output added to the copy (no
+  screen, no network), Program frames across a 3 s Crossfade blend bars into
+  mandel (faint at 0.7 s, about half at 1.5 s, mandel alone at 3.6 s). The
+  debug preview (`get_debug_video_preview`) renders without transitions and
+  is not evidence for Takes.
+- **M fix — selects showed the wrong value after a workspace switch.** Solid
+  assigns a bound `value` before `<For>` options exist, so the select fell
+  back to its first option and never re-synced: the Perform Transition read
+  "Cut" while Take ran the stored Crossfade/Dip, and a layer blended Screen
+  read "Normal" (both reproduced natively). About 130 selects use this
+  pattern. `selectValueSync.ts` (installed at startup beside `rangeFill`)
+  remembers each programmatic value and re-applies it when options arrive
+  or are replaced; an operator's own pick is never overridden.
+- Fixed: switching the new-output type from Display to NDI/Spout kept the
+  screen-derived name ("Display 2") on the sender.
+- Library "Add layer" creates layers at 0 % so a layer added mid-show does
+  not reach Program; Take reveals it (verified: 0 % -> 100 % on Take).
+- Native verification of the select fix: Perform Transition Crossfade and
+  layer blend Screen both survive two workspace switches.
+- FX Try -> Add: Add ends the audition, the FX tab shows LIVE Invert, status
+  "Added FX Invert to bars.".
+- Missing media: moving a library clip away and pressing Verify All marks it
+  Missing ("5 verified, 1 need attention"); restoring it returns Verified.
+  The Relink picker is a native dialog (owner check).
+- **M fix — live controls remounted on every snapshot poll.** Control >
+  Lighting placed group faders (13/13) and the Output/Composition/Group/Bus
+  FX panels were rebuilt several times a second because polling hands in
+  fresh objects and `<For>` keys by identity. A fader drag could be cut off
+  and the FX panels closed themselves, dropping the picked FX. The touch
+  surface memo now keeps the previous surface while its content is equal;
+  the scoped FX lists use `<Index>`. Native survey after the fix: 0 of 151
+  visible controls remounted across Edit/Control/Setup Video and Control
+  Lighting.
+- **M fix — Output FX could only come from an ISF file.** Output,
+  Composition, Group and Bus FX panels now offer the built-in shaders
+  (Built-in FX -> Add FX). Native: Invert on the local Spout test output
+  inverts Program (layer Invert alone -> inverted bars; with output Invert
+  -> double inversion, original colours).
+- Fixed: the new-output label kept "Display 2" after switching the type to
+  Spout; it now resets to "Output 1".
+- Lighting patch on the copy: RGBW PAR patched at the next free address
+  ("Patched ... at U0 A471-474. Next free A475."); the optional "Register
+  group?" dialog follows a patch.
+- Save -> reopen of the copy keeps 39 fixtures, both VJ layers and slots,
+  the Spout output, layer Invert and output Invert.
+- **Open, owner decision (S for VJ):** the first-run "VJ Program" output is
+  created Off and blacked out (`safe_first_run_vj_output`), and nothing in
+  the app can turn an output's own Off/Blackout back on: the legacy
+  enable/blackout commands are rejected by design and
+  `setVideoOutputEnabled` / opacity / fade / mapping are stubs ("unavailable
+  until a canonical operation exists"). A display output added with Add
+  display output starts on, so the working path today is to add one (and
+  remove the first-run output). The Program monitor note now says exactly
+  that instead of pointing at a toggle that does not exist. Options: create
+  the first-run output on (still behind Standby/Enable Output and the VID
+  blackout), or add a canonical per-output enable operation. Not changed
+  here: it is an output-safety decision.
+- Stale checks repaired (both failed on the unchanged baseline; not in
+  CI): `check-video-clip-slot-bank.mjs` now reads the workspace view and
+  `fileDropRouting.ts` where the bank mount and drop routing moved, and
+  only flags viewport breakpoints that reach Clip Slot selectors;
+  `check-vj-media-import-access.mjs` accepts the shared
+  `--pane-header-h` header row, reads the workspace views, and matches the
+  Media Library rail tag that now carries its drag handlers.
+
 ## Owner checks (not verifiable from this session)
 
 Layout and Japanese were verified in the browser preview only. Still needed
@@ -252,8 +384,8 @@ on the real machine:
   fit without scrolling (round 8); the pane header carries state and clock.
 - Output-lease RetainedFaulted after a renderer reload: reload-only (see
   round 7); operators do not reload the renderer. Left for the owner.
-- Edit > Timeline transport shows no numeric timecode while playing (unsure).
+- Edit > Timeline transport timecode: done (round 9).
 - Security: "選択中: none" done (なし). Grant capability options (read,
   runtime, live...) are protocol identifiers, left as is.
-- Timeline toolbar Speed/Repeat resize modes have no group caption.
+- Timeline toolbar Speed/Repeat: relabelled Stretch / Repeat (round 9).
 - Control > Both safety state: done (round 7).

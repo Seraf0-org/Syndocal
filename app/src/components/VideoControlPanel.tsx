@@ -2,7 +2,7 @@ import "./VideoPerformLayout.css";
 import "./VideoMediaFileDrop.css";
 import { dragCarriesFiles } from "../videoPerformFirstShow";
 import { videoSourceKindLabel } from "../videoHelpers";
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, type ComponentProps } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, type ComponentProps, Index } from "solid-js";
 import type {
   MediaAssetActiveOperation,
   MediaAssetAvailability,
@@ -73,6 +73,7 @@ export interface VideoControlPanelProps {
     onLoadGroupPreview?: (compositionId: number, width: number, height: number) => Promise<string>;
     onApplyCatalog: (catalog: VideoEffectCatalog) => void | Promise<unknown>;
     onImportIsf: (scope: VideoEffectScope) => void | Promise<unknown>;
+    onAddBuiltin?: (scope: VideoEffectScope, builtinId: string, scopeName: string) => void | Promise<unknown>;
     onApplyPreset: (scope: VideoEffectScope, presetId: VideoEffectPresetId) => void | Promise<unknown>;
     onRemoveChain: (scope: VideoEffectScope) => void | Promise<unknown>;
     onLaunchTransition: ComponentProps<typeof VideoTransitionBusPanel>["onLaunch"];
@@ -640,66 +641,72 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
                 onLaunch={props.effectScopes.onLaunchTransition}
                 onRelease={props.effectScopes.onReleaseTransition}
               />
-              <For each={props.effectScopes.catalog.transition_buses}>
+              {/* Index, not For: snapshot polling replaces these objects, and For would
+                  remount each panel, closing it and dropping the picked FX. */}
+              <Index each={props.effectScopes.catalog.transition_buses}>
                 {(bus) => (
                   <VideoEffectScopePanel
                     scopeLabel="Transition Bus FX"
-                    title={bus.label}
-                    scope={{ scope: "transition", owner: { kind: "layer_bus", bus_id: bus.id } }}
+                    title={bus().label}
+                    scope={{ scope: "transition", owner: { kind: "layer_bus", bus_id: bus().id } }}
                     catalog={props.effectScopes.catalog}
                     busy={props.effectScopes.busy}
                     onApplyCatalog={props.effectScopes.onApplyCatalog}
                     onImportIsf={props.effectScopes.onImportIsf}
+                    onAddBuiltin={props.effectScopes.onAddBuiltin}
                     onApplyPreset={props.effectScopes.onApplyPreset}
                     onRemoveChain={props.effectScopes.onRemoveChain}
                   />
                 )}
-              </For>
-              <For each={props.effectScopes.compositions}>
+              </Index>
+              <Index each={props.effectScopes.compositions}>
                 {(composition) => (
                   <VideoEffectScopePanel
                     scopeLabel="Composition FX"
-                    title={composition.label}
-                    scope={{ scope: "composition", composition_id: composition.id }}
+                    title={composition().label}
+                    scope={{ scope: "composition", composition_id: composition().id }}
                     catalog={props.effectScopes.catalog}
                     busy={props.effectScopes.busy}
                     onApplyCatalog={props.effectScopes.onApplyCatalog}
                     onImportIsf={props.effectScopes.onImportIsf}
+                    onAddBuiltin={props.effectScopes.onAddBuiltin}
                     onApplyPreset={props.effectScopes.onApplyPreset}
                     onRemoveChain={props.effectScopes.onRemoveChain}
                   />
                 )}
-              </For>
-              <For each={props.effectScopes.catalog.layer_groups}>
+              </Index>
+              <Index each={props.effectScopes.catalog.layer_groups}>
                 {(group) => (
                   <VideoEffectScopePanel
                     scopeLabel="Group FX"
-                    title={group.label}
-                    scope={{ scope: "group", group_id: group.id }}
+                    title={group().label}
+                    scope={{ scope: "group", group_id: group().id }}
                     catalog={props.effectScopes.catalog}
                     busy={props.effectScopes.busy}
                     onApplyCatalog={props.effectScopes.onApplyCatalog}
                     onImportIsf={props.effectScopes.onImportIsf}
+                    onAddBuiltin={props.effectScopes.onAddBuiltin}
                     onApplyPreset={props.effectScopes.onApplyPreset}
                     onRemoveChain={props.effectScopes.onRemoveChain}
                   />
                 )}
-              </For>
-              <For each={props.effectScopes.outputs}>
+              </Index>
+              <Index each={props.effectScopes.outputs}>
                 {(output) => (
                   <VideoEffectScopePanel
                     scopeLabel="Output FX"
-                    title={output.label}
-                    scope={{ scope: "output", output_id: output.id }}
+                    title={output().label}
+                    scope={{ scope: "output", output_id: output().id }}
                     catalog={props.effectScopes.catalog}
                     busy={props.effectScopes.busy}
                     onApplyCatalog={props.effectScopes.onApplyCatalog}
                     onImportIsf={props.effectScopes.onImportIsf}
+                    onAddBuiltin={props.effectScopes.onAddBuiltin}
                     onApplyPreset={props.effectScopes.onApplyPreset}
                     onRemoveChain={props.effectScopes.onRemoveChain}
                   />
                 )}
-              </For>
+              </Index>
             </div>
           </details>
         </section>

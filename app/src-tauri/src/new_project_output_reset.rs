@@ -57,6 +57,43 @@ pub(crate) fn clear_empty_project_blackout(
     Ok(())
 }
 
+/// Clear the blackout a project replacement raised to retire its outgoing
+/// outputs. A latch that was already engaged before the replacement, or one
+/// re-minted after it (a later generation), is left alone.
+pub(crate) fn clear_project_replacement_blackout(
+    state: &AppState,
+    before: engine::SafetyBlackoutAuthority,
+    loaded: &mut ProjectLoadResult,
+) -> Result<(), String> {
+    if before.engaged {
+        return Ok(());
+    }
+    let _admission = lock_project_external_command_admission(state)?;
+    let coordinator = lock_project_coordinator(state)?;
+    if coordinator.epoch != loaded.project_epoch
+        || coordinator.revision != loaded.project_revision
+        || coordinator.checkpoint_hash != loaded.checkpoint_hash
+    {
+        return Ok(()); // A newer replacement owns its own output state.
+    }
+    let safety = state.engine.safety_blackout_authority();
+    if !safety.engaged {
+        return Ok(());
+    }
+    state
+        .engine
+        .safety_blackout_release_published(
+            safety.epoch,
+            safety.generation,
+            Instant::now() + Duration::from_secs(2),
+        )
+        .map_err(|error| error.to_string())?;
+    if let Some(authority) = loaded.authority.as_mut() {
+        authority.snapshot = state.engine.snapshot();
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

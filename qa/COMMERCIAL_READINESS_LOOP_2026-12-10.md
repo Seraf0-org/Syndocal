@@ -99,9 +99,8 @@ Not run: `check-media-health-browser.mjs` (Playwright is not installed here).
 - The Edit Video FX empty state now points at Import Media like the Control
   video empty state.
 - Fresh launch shows the DMX safety blackout engaged with the project's own
-  blackout false. The engine latches safety blackout when a bound USB-DMX
-  cable fails activation (`independent_usb_dmx.rs`), and COM5 is absent on
-  this machine; most likely that, not the earlier probe misclick. Not proven.
+  blackout false. Superseded by the round 7 finding below (the USB-DMX
+  hypothesis was wrong: those paths set last_error, which stays null).
 
 ## CI recovery (pre-existing breaks)
 
@@ -134,14 +133,45 @@ on breaks that predate the loop:
   group" placeholder are in check-localization's locale-invariant console
   vocabulary.
 
+## Round 7 — done
+
+- CI: the DJ Link generic tests captured their unchanged-engine baseline from
+  the pre-startup placeholder snapshot; both now wait for
+  `wait_for_test_engine_startup`. Run 48477808389 was the loop's first fully
+  green Cross-platform run (Ubuntu and Windows).
+- Control > Both footer carries the same Safety blackout / Blackout / Outputs
+  live badge as Control > Timeline, inline on the footer line.
+- Security pairing readout says None (なし) instead of English "none".
+- Launch-time DMX safety blackout: every project replacement runs the output
+  lease keepalive fail-stop (`execute_current_boundary` → `request_safety_blackout`,
+  pinned with a temporary backtrace from `load_startup_project`), which raises
+  the S0 latch to retire the outgoing outputs; only an empty New project ever
+  released it, so VL2027 opened with the stage dark. The owner decided the
+  separate safety blackout is unnecessary. Stage 1 (done):
+  `replace_prepared_project_snapshot` now releases the exact latch its own
+  replacement raised once the new project is published (a latch already
+  engaged before the replacement is left alone). Verified on a project copy:
+  `safety_blackout_engaged` false at launch; top-bar DMX toggles ordinary
+  blackout on and off. Control > Timeline/Both and the Setup DMX header show
+  ordinary Blackout / Outputs live, never 安全ブラックアウト. Full app Rust
+  suite: 2370 passed.
+- Stage 2 (tranche, not inline): remove the engine S0 authority, the
+  `safety_blackout_engage_v1` command, the agent capability, the USB-DMX
+  "engage S0 before stop" workflow and its pinned checks/copy.
+- The status line 「出力の管理が異常停止したままです。」 appears only after a
+  renderer reload (the probe's locale switch); a normal launch shows
+  「プロジェクトを読み込みました」. Not seen in operator use.
+
 ## Next rounds
 
 - Control > Timeline: done — the pane header carries the transport state and
   running timecode, so the clock stays visible when the Timeline card sits
   below the fold (the upper pane is ~250 CSS px tall at the default split; a
   side-by-side reflow could not fit at 674 CSS px column width).
-- Investigate the output-lease RetainedFaulted state after a renderer reload.
+- Output-lease RetainedFaulted after a renderer reload: reload-only (see
+  round 7); operators do not reload the renderer. Left for the owner.
 - Edit > Timeline transport shows no numeric timecode while playing (unsure).
-- Security: "選択中: none" and grant capability options are English.
+- Security: "選択中: none" done (なし). Grant capability options (read,
+  runtime, live...) are protocol identifiers, left as is.
 - Timeline toolbar Speed/Repeat resize modes have no group caption.
-- Control > Both shows no safety-blackout state while Timeline does.
+- Control > Both safety state: done (round 7).

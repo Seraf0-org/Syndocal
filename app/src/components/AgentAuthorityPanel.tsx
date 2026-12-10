@@ -273,7 +273,7 @@ export function AgentAuthorityPanel(props: Props) {
 
       <section class="agentAuthoritySection" aria-labelledby="agent-grants-heading">
         <h3 id="agent-grants-heading">Exact grants (advanced)</h3>
-        <p class="ioDisclosureDescription">Selected: <code>{selectedPrincipal() || "none"}</code> / incarnation {selectedIncarnation() || "—"}</p>
+        <p class="ioDisclosureDescription">Selected: {selectedPrincipal() ? <code data-no-localize>{selectedPrincipal()}</code> : <span>None</span>} / incarnation {selectedIncarnation() || "—"}</p>
         <div class="agentAuthorityForm agentAuthorityGrantForm">
           <label>Operation ID<input value={grantOperation()} onInput={(event) => setGrantOperation(event.currentTarget.value)} placeholder="syndocal.query...v1" /></label>
           <label>Capability<select value={grantCapability()} onChange={(event) => setGrantCapability(event.currentTarget.value as Capability)}><For each={capabilities}>{(value) => <option value={value}>{value}</option>}</For></select></label>

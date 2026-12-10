@@ -156,10 +156,9 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
         <span>USB-DMX · Art-Net · sACN
         </span>
       </div>
-      <span
-        class={`ioConnectionState ${props.safetyBlackoutEngaged ? "error" : "idle"}`}
-        data-dmx-safety-state>{props.safetyBlackoutEngaged ? "Safety blackout engaged" : "Safety blackout clear"}
-      </span>
+      <Show when={props.safetyBlackoutEngaged}>
+        <span class="ioConnectionState error" data-dmx-safety-state>Blackout</span>
+      </Show>
     </header>
     <div
       class="dmxUniverseTableViewport">

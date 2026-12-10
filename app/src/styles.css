@@ -2507,8 +2507,9 @@ h3 {
 }
 
 .controlBothFooter {
-  grid-template-columns: repeat(3, auto);
-  justify-content: start;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
   align-items: center;
   min-height: 34px;
   padding: 6px 12px;

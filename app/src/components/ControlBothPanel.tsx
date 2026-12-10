@@ -13,6 +13,7 @@ export interface ControlBothPanelProps {
   videoMaster: number;
   blackout: boolean;
   videoBlackout: boolean;
+  safetyBlackoutEngaged?: boolean;
   enabledDmxOutputCount: number;
   dmxOutputCount: number;
   enabledVideoOutputCount: number;
@@ -159,6 +160,15 @@ export function ControlBothPanel(props: ControlBothPanelProps) {
         <span><span>DMX outputs on</span> <span data-no-localize>{props.enabledDmxOutputCount}/{props.dmxOutputCount}</span></span>
         <span><span>Video outputs on</span> <span data-no-localize>{props.enabledVideoOutputCount}/{props.videoOutputCount}</span></span>
         <span>Timecode <b class="tabularNums" data-no-localize>{props.timecode}</b></span>
+        {/* Same state words as Control > Timeline, so GO here is never offered
+            without saying whether the outputs are blacked out. */}
+        <span
+          class="controlPlaybackBadge"
+          classList={{ engaged: props.blackout || props.videoBlackout || Boolean(props.safetyBlackoutEngaged) }}
+          data-both-safety-state={props.safetyBlackoutEngaged ? "safety" : props.blackout || props.videoBlackout ? "blackout" : "live"}
+        >
+          {props.blackout || props.videoBlackout || props.safetyBlackoutEngaged ? "Blackout" : "Outputs live"}
+        </span>
       </footer>
     </section>
   );

@@ -104,7 +104,7 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
           {/* The running clock stays in the header: the Timeline card below can
               sit under the fold at a normal upper/lower split. */}
           <span class="controlPlaybackHeaderClock" data-playback-header-clock aria-hidden="true">
-            <span class="controlPlaybackBadge" classList={{ engaged: props.timelinePlaying }}>
+            <span class="controlPlaybackBadge">
               {props.timelinePlaying ? "PLAYING" : "STOPPED"}
             </span>
             <b class="tabularNums" data-no-localize>{formatShowTimecode(shownPositionMs())}</b>
@@ -245,15 +245,15 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
             </div>
           </section>
 
-          <section class="controlPlaybackCard" aria-label="Blackout and safety" data-playback-safety>
+          <section class="controlPlaybackCard" aria-label="Blackout" data-playback-safety>
             <header class="controlPlaybackCardHeader">
-              <strong>Safety</strong>
+              <strong>Blackout</strong>
               <span
                 class="controlPlaybackBadge"
                 classList={{ engaged: props.blackout || props.videoBlackout || props.safetyBlackoutEngaged }}
                 data-playback-safety-state={props.safetyBlackoutEngaged ? "safety" : props.blackout || props.videoBlackout ? "blackout" : "live"}
               >
-                {props.safetyBlackoutEngaged ? "Safety blackout" : props.blackout || props.videoBlackout ? "Blackout" : "Outputs live"}
+                {props.blackout || props.videoBlackout || props.safetyBlackoutEngaged ? "Blackout" : "Outputs live"}
               </span>
             </header>
             <Show when={props.blackoutBlockedReason}>

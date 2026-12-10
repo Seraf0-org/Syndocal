@@ -67874,6 +67874,31 @@ fn replace_prepared_project_snapshot(
     scope: ProjectSnapshotReplacementScope,
     abort_before_publication: Option<&AtomicBool>,
 ) -> Result<ProjectLoadResult, String> {
+    // The replacement boundary retires the outgoing outputs under a temporary
+    // blackout. Once the new project is published (and the boundary's guards
+    // are dropped) the stage must not stay dark with nothing to explain it, so
+    // clear only a latch this replacement itself raised.
+    let safety_before = state.engine.safety_blackout_authority();
+    let mut loaded = replace_prepared_project_snapshot_retiring_outputs(
+        state,
+        prepared,
+        scope,
+        abort_before_publication,
+    )?;
+    new_project_output_reset::clear_project_replacement_blackout(
+        state,
+        safety_before,
+        &mut loaded,
+    )?;
+    Ok(loaded)
+}
+
+fn replace_prepared_project_snapshot_retiring_outputs(
+    state: &AppState,
+    prepared: PreparedProjectLoad,
+    scope: ProjectSnapshotReplacementScope,
+    abort_before_publication: Option<&AtomicBool>,
+) -> Result<ProjectLoadResult, String> {
     if scope == ProjectSnapshotReplacementScope::ExternalCaller {
         // Reject an already-stale invocation before retiring managed output.
         // This preflight releases its locks before the physical boundary;

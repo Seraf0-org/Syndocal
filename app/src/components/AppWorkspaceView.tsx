@@ -1182,6 +1182,7 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
             videoMaster={snapshot().video.master_opacity}
             blackout={snapshot().authored_blackout}
             videoBlackout={snapshot().video.blackout}
+            safetyBlackoutEngaged={snapshot().safety_blackout_engaged}
             enabledDmxOutputCount={enabledDmxOutputCount()}
             dmxOutputCount={snapshot().dmx_outputs.length}
             enabledVideoOutputCount={enabledVideoOutputCount()}

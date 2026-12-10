@@ -117,9 +117,29 @@ on breaks that predate the loop:
   Japanese). Assertion follows the English source string.
 `pnpm run check:release:static` now passes locally end to end.
 
+## Round 6 — done (Fable audit of the Japanese UI with a group picked and the timeline playing, on a project copy)
+
+- Control > Timeline cue list scrolls its own scrollport to the active (else
+  next) cue as playback moves; it stayed on LX01 while B01 ran.
+- Japanese: In/Out now イン/アウト (dimmer and video master quick buttons,
+  curve tangents, fade edges; it read 入力/出力). One term 安全ブラックアウト
+  (was also セーフティブラックアウト). "Timeline fires in" → 自動実行まで
+  (was 発火). Next card label is 次のキュー. Media Library sentences use
+  メディアライブラリ. Sidecar count reads 接続中のAIクライアント.
+- The engine error "Managed output authority is already Faulted and remains
+  retained" has a Japanese line. It appeared only after the probe reloaded
+  the renderer to switch locale; normal launches showed "Loaded project".
+- 検索 and 新しいユニバース captions no longer wrap mid-word.
+- Left as designed: Speed/Half/Full/Dimmer/Color... and the "label, U1 A24,
+  group" placeholder are in check-localization's locale-invariant console
+  vocabulary.
+
 ## Next rounds
 
+- Control > Timeline: the Timeline card's timecode is clipped at the bottom of
+  the transport column at 2560x1504 (M; reflow, do not shrink).
+- Investigate the output-lease RetainedFaulted state after a renderer reload.
+- Edit > Timeline transport shows no numeric timecode while playing (unsure).
+- Security: "選択中: none" and grant capability options are English.
 - Timeline toolbar Speed/Repeat resize modes have no group caption.
 - Control > Both shows no safety-blackout state while Timeline does.
-- Security: decide with the density contract owner whether grant/consent may
-  move into a closed disclosure.

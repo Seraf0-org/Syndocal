@@ -1011,11 +1011,11 @@ const japaneseText: Record<string, string> = {
   Sending: "送信中",
   "Fault · S0 latched": "障害 · S0保持中",
   "Opens the cable and writes one zero frame first; the safety blackout state is unchanged.":
-    "ケーブルを開き、最初に全チャンネル0のフレームを1回送ります。セーフティブラックアウトの状態は変わりません。",
+    "ケーブルを開き、最初に全チャンネル0のフレームを1回送ります。安全ブラックアウトの状態は変わりません。",
   "Writes one zero frame, then stops the cable. A faulted cable is taken out of service.":
     "全チャンネル0のフレームを1回送ってからケーブルを停止します。障害中のケーブルは使用停止にします。",
   "Stopping a cable requires the safety blackout (S0).":
-    "ケーブルを停止するには、セーフティブラックアウト（S0）をオンにしてください。",
+    "ケーブルを停止するには、安全ブラックアウト（S0）をオンにしてください。",
   "Apply network routes": "ネットワーク出力を適用",
   "Reload routes": "出力設定を再読込",
   "Prepare U0 output before applying network universes.": "先に上の設定でU0出力を準備してください。",
@@ -1377,7 +1377,7 @@ const japaneseText: Record<string, string> = {
   "Go to timeline start": "タイムラインの先頭へ移動",
   "Pause timeline": "タイムラインを一時停止",
   "Play timeline": "タイムラインを再生",
-  "Timeline click controls": "タイムラインのクリック操作",
+  "Timeline click controls": "タイムラインのメトロノーム設定",
   Click: "クリック",
   "Waiting for Pedal 1": "Pedal 1待機中",
   Timelines: "タイムライン一覧",
@@ -1713,10 +1713,10 @@ const japaneseText: Record<string, string> = {
   "Selected media preview": "選択中のメディアプレビュー",
   "Selected media thumbnail": "選択中のメディアサムネイル",
   "Thumbnail": "サムネイル",
-  "Select Media Library item to preview.": "プレビューするMedia Library項目を選択してください。",
-  "Select Media Library item to view its thumbnail.": "サムネイルを表示するMedia Library項目を選択してください。",
+  "Select Media Library item to preview.": "プレビューする素材をメディアライブラリで選択してください。",
+  "Select Media Library item to view its thumbnail.": "サムネイルを表示する素材をメディアライブラリで選択してください。",
   "Media Properties": "メディアプロパティ",
-  "Select a Media Library item to inspect its properties.": "プロパティを確認するMedia Library項目を選択してください。",
+  "Select a Media Library item to inspect its properties.": "プロパティを確認する素材をメディアライブラリで選択してください。",
   "Advanced Video Controls": "詳細な映像コントロール",
   "Media properties and layer effects": "メディアプロパティとレイヤーエフェクト",
   "Layer effects apply to the selected layer, independently of the selected media asset.": "レイヤーエフェクトは、選択中のメディア素材とは別に、指定したレイヤーへ適用されます。",
@@ -1838,7 +1838,7 @@ const japaneseText: Record<string, string> = {
   "Fade paused": "フェード一時停止中",
   "Held": "保持中",
   "No cue running": "実行中のキューなし",
-  "Timeline fires in": "タイムラインが発火するまで",
+  "Timeline fires in": "タイムラインで自動実行まで",
   "On Timeline in": "タイムライン上であと",
   "Manual GO": "手動GO",
   "Nothing queued": "待機中のキューなし",
@@ -1847,7 +1847,7 @@ const japaneseText: Record<string, string> = {
   "Remaining": "残り",
   "Return to start": "先頭に戻る",
   "Blackout and safety": "ブラックアウトと安全",
-  "Safety blackout": "セーフティブラックアウト",
+  "Safety blackout": "安全ブラックアウト",
   "Outputs live": "出力は有効",
   "Blackout actions": "ブラックアウト操作",
   "Clear DMX Blackout": "DMXブラックアウトを解除",
@@ -2162,7 +2162,7 @@ const japaneseText: Record<string, string> = {
   "Fade Out": "フェードアウト",
   Group: "グループ",
   Groups: "グループ",
-  In: "入力",
+  In: "イン",
   Key: "キー",
   Lens: "レンズ",
   Level: "レベル",
@@ -2332,7 +2332,7 @@ const japaneseText: Record<string, string> = {
   "The portable project route is fixed at Enttec Open DMX / U0 / 250000. Select the exact USB-DMX device for this PC; missing, stale, renumbered, or ambiguous hardware is never substituted.":
     "持ち運べるプロジェクトのルートは Enttec Open DMX / U0 / 250000 に固定されています。このPCで使用するUSB-DMX機器を正確に選択してください。未接続、古い情報、COM番号変更、曖昧な機器を代用しません。",
   "Confirming enables only this staged logical route after native lease, safety-blackout, and exact opened-handle checks. Selecting a USB interface writes only machine-local settings and never changes the project.":
-    "確定すると、ネイティブ占有、セーフティブラックアウト、開いたハンドルの厳密確認後に、この準備済み論理ルートだけを有効化します。USBインターフェースの選択はこのPCの設定だけへ保存され、プロジェクトは変更しません。",
+    "確定すると、ネイティブ占有、安全ブラックアウト、開いたハンドルの厳密確認後に、この準備済み論理ルートだけを有効化します。USBインターフェースの選択はこのPCの設定だけへ保存され、プロジェクトは変更しません。",
   "Remove the keyframe nearest to the current playhead": "現在位置に最も近いキーフレームを削除",
   "Reset Pose": "姿勢をリセット",
   "Reset Stage": "ステージをリセット",
@@ -2550,6 +2550,7 @@ const japaneseText: Record<string, string> = {
   "Output ownership": "出力所有権",
   "Output from this computer": "このコンピューターからの出力",
   "Output is on": "出力中",
+  "Managed output authority is already Faulted and remains retained": "出力の管理が異常停止したままです。",
   "Lets an AI client on this computer read or control the show. Pair each client here; a promoted client runs the operations granted to it without asking each time. Revoke all access at once below.": "このコンピューター上のAIクライアントにショーの読み取りや操作を許可します。クライアントはここでペアリングします。昇格したクライアントは許可された操作を毎回の確認なしで実行します。下のボタンですべてのアクセスを一括で取り消せます。",
   "Pair an AI client": "AIクライアントをペアリング",
   "Client name": "クライアント名",
@@ -2807,7 +2808,7 @@ const japaneseText: Record<string, string> = {
   "Align selected fixtures on X (X)": "選択した灯体をX方向へ整列（X）",
   "Align selected fixtures on Z (Z)": "選択した灯体をZ方向へ整列（Z）",
   "0 uses the selected profile footprint as the spacing.": "0では選択プロファイルの占有チャンネル数を間隔に使用します。",
-  Out: "出力",
+  Out: "アウト",
   Place: "配置",
   "fixture(s) /": "灯体 /",
   "effect(s) /": "エフェクト /",
@@ -4380,7 +4381,7 @@ const japaneseText: Record<string, string> = {
   "Machine-local USB-DMX device": "このPCのUSB-DMXデバイス",
   "Select the exact current PnP device": "現在のPnPデバイスを正確に選択",
   "Confirm this machine-local Open DMX binding": "このPCのOpen DMXバインディングを確定",
-  "Arm Open DMX worker under S0": "S0セーフティブラックアウト下でOpen DMXワーカーをアーム",
+  "Arm Open DMX worker under S0": "S0安全ブラックアウト下でOpen DMXワーカーをアーム",
   "Stop Open DMX worker": "Open DMXワーカーを停止",
   "Logical routes": "論理ルート",
   "Enttec Open DMX · machine local": "Enttec Open DMX · このPC",
@@ -4400,9 +4401,9 @@ const japaneseText: Record<string, string> = {
   "The show route must remain Art-Net / 127.0.0.1:6454 / wire U0 with no serial interface. It is intentionally not configurable from this control.":
     "公演ルートはArt-Net / 127.0.0.1:6454 / ワイヤーU0（シリアルインターフェースなし）を維持します。この操作からは意図的に設定変更できません。",
   "Confirmation retains the native lease, safety-blackout, exact binding, sender-open, acknowledgement, and rollback fences. It opens only while S0 is engaged and queues zero first; after the separately confirmed Release Blackout, the same worker mirrors the completed U0 frame alongside Art-Net. Re-engaging S0 preempts later live bytes with zero. USB serial DMX is not a fallback route.":
-    "確定後もネイティブリース、セーフティブラックアウト、正確なバインディング、送信元オープン、確認応答、ロールバックの各フェンスを保持します。S0が有効な間だけ開き、最初にゼロをキューします。別途確定したブラックアウト解除後、同じワーカーが完成済みU0フレームをArt-Netと並行してキュー済みミラーします。S0を再度有効にすると、その後のライブバイトをゼロで先取りします。キュー済みであり、灯体や物理配線への到達は未確認です。USBシリアルDMXは代替ルートではありません。",
+    "確定後もネイティブリース、安全ブラックアウト、正確なバインディング、送信元オープン、確認応答、ロールバックの各フェンスを保持します。S0が有効な間だけ開き、最初にゼロをキューします。別途確定したブラックアウト解除後、同じワーカーが完成済みU0フレームをArt-Netと並行してキュー済みミラーします。S0を再度有効にすると、その後のライブバイトをゼロで先取りします。キュー済みであり、灯体や物理配線への到達は未確認です。USBシリアルDMXは代替ルートではありません。",
   "Confirmation retains the native lease, safety-blackout, exact binding, sender-open, acknowledgement, and rollback fences. Binding cannot change while a worker or physical S0 transaction remains in flight. A faulted, joined worker may only accept an explicit replacement while S0 stays latched; selecting it sends nothing and does not clear the fault. It opens only while S0 is engaged and queues zero first; after the separately confirmed Release Blackout, the same worker mirrors the latest completed U0 frame alongside Art-Net. Re-engaging S0 preempts later live bytes with zero. The ≈32.5fps USB cadence is the current FT232R/COM3 rig default, not an Open DMX universal limit; USB does not promise physical delivery on every 44Hz engine tick. USB serial DMX is not a fallback route.":
-    "確定後もネイティブリース、セーフティブラックアウト、正確なバインディング、送信元オープン、確認応答、ロールバックの各フェンスを保持します。ワーカーまたは物理S0トランザクションが進行中はバインディングを変更できません。異常で停止済みのワーカーは、S0ラッチを維持した明示的な置換だけを受け付けます。選択は送信せず異常も解除しません。S0が有効な間だけ開き、最初にゼロをキューします。別途確定したブラックアウト解除後、同じワーカーが最新の完成済みU0フレームをArt-Netと並行してミラーします。S0を再度有効にすると、その後のライブバイトをゼロで先取りします。≈32.5fps USB周期は現行FT232R/COM3実機の既定であり、Open DMX共通の上限ではありません。USBは44Hz engine tickごとの物理送達を保証しません。USBシリアルDMXは代替ルートではありません。",
+    "確定後もネイティブリース、安全ブラックアウト、正確なバインディング、送信元オープン、確認応答、ロールバックの各フェンスを保持します。ワーカーまたは物理S0トランザクションが進行中はバインディングを変更できません。異常で停止済みのワーカーは、S0ラッチを維持した明示的な置換だけを受け付けます。選択は送信せず異常も解除しません。S0が有効な間だけ開き、最初にゼロをキューします。別途確定したブラックアウト解除後、同じワーカーが最新の完成済みU0フレームをArt-Netと並行してミラーします。S0を再度有効にすると、その後のライブバイトをゼロで先取りします。≈32.5fps USB周期は現行FT232R/COM3実機の既定であり、Open DMX共通の上限ではありません。USBは44Hz engine tickごとの物理送達を保証しません。USBシリアルDMXは代替ルートではありません。",
   "USB-DMX machine-local selection is loading; no worker can start.": "USB-DMXのこのPC用選択を読み込み中です。ワーカーは開始できません。",
   "USB-DMX worker status is loading; no worker can start.": "USB-DMXワーカー状態を読み込み中です。ワーカーは開始できません。",
   "A generic FTDI VID/PID is not auto-selected and does not imply a protocol. This explicit operator selection is Open DMX only. Worker status distinguishes queue acceptance from the bounded physical zero transaction; neither is fixture or wire delivery. No one-shot USB probe is implemented in this tranche.":
@@ -4421,7 +4422,7 @@ const japaneseText: Record<string, string> = {
   "USB-DMX machine-local identity confirmed. Project files were not changed.":
     "USB-DMXのこのPC用識別情報を確定しました。プロジェクトファイルは変更していません。",
   "Engage S0 safety blackout first; the USB-DMX worker is intentionally zero-first and will not start while S0 is clear.":
-    "最初にS0セーフティブラックアウトを有効にしてください。USB-DMXワーカーはゼロ先行のため、S0が解除された状態では開始しません。",
+    "最初にS0安全ブラックアウトを有効にしてください。USB-DMXワーカーはゼロ先行のため、S0が解除された状態では開始しません。",
   "USB-DMX worker is unavailable until exactly one confirmed machine-local identity is present.":
     "USB-DMXワーカーは、このPC用の正確に1件の確定済み識別情報があるまで利用できません。",
   "USB-DMX Open DMX worker activated with S0 queued. This is not a fixture or physical-wire acceptance result.":
@@ -4429,7 +4430,7 @@ const japaneseText: Record<string, string> = {
   "USB-DMX Open DMX worker stopped. No project route was changed.":
     "USB-DMX Open DMXワーカーを停止しました。プロジェクトルートは変更していません。",
   "Confirmation retains the native lease, safety-blackout, exact route, sender-open, acknowledgement, and rollback fences. USB serial DMX is not a show-route fallback.":
-    "確定後もネイティブリース、セーフティブラックアウト、正確なルート、送信元オープン、確認応答、ロールバックの各フェンスを保持します。USBシリアルDMXは公演ルートの代替ではありません。",
+    "確定後もネイティブリース、安全ブラックアウト、正確なルート、送信元オープン、確認応答、ロールバックの各フェンスを保持します。USBシリアルDMXは公演ルートの代替ではありません。",
   "Production show route": "本番公演ルート",
   "Enable staged FTDI COM3 show route": "設定済みFTDI COM3公演ルートを有効化",
   "Authored route": "公演設定済みルート",
@@ -4683,7 +4684,7 @@ const japaneseText: Record<string, string> = {
   "Lighting live controls": "照明ライブ操作",
   "Live cue": "ライブキュー",
   "Live outputs": "ライブ出力",
-  "Live sidecar connections:": "ライブサイドカー接続:",
+  "Live sidecar connections:": "接続中のAIクライアント:",
   Local: "ローカル",
   "Manual Hold": "手動ホールド",
   "Manual Re-arm": "手動再アーム",
@@ -4994,7 +4995,7 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
   ],
   [
     /^Show serial DMX activation requires the exact currently-engaged S0 safety blackout authority$/,
-    () => "シリアルDMXの有効化には、現在有効なS0セーフティブラックアウト権限が必要です。",
+    () => "シリアルDMXの有効化には、現在有効なS0安全ブラックアウト権限が必要です。",
   ],
   [
     /^Show serial DMX activation lost its local Both output authority$/,
@@ -5002,15 +5003,15 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
   ],
   [
     /^Show serial DMX activation was superseded by an S0 safety blackout authority change$/,
-    () => "シリアルDMXの有効化はS0セーフティブラックアウト権限の変更によって置き換えられました。",
+    () => "シリアルDMXの有効化はS0安全ブラックアウト権限の変更によって置き換えられました。",
   ],
   [
     /^Show serial DMX stop requires the exact currently-engaged S0 safety blackout authority$/,
-    () => "シリアルDMXの停止には、現在有効なS0セーフティブラックアウト権限が必要です。",
+    () => "シリアルDMXの停止には、現在有効なS0安全ブラックアウト権限が必要です。",
   ],
   [
     /^Show serial DMX stop was superseded by an S0 safety blackout authority change$/,
-    () => "シリアルDMXの停止はS0セーフティブラックアウト権限の変更によって置き換えられました。",
+    () => "シリアルDMXの停止はS0安全ブラックアウト権限の変更によって置き換えられました。",
   ],
   [
     /^Show serial DMX worker activation failed: (.+)$/,
@@ -5050,7 +5051,7 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
   ],
   [
     /^Show serial DMX worker requires the exact currently-engaged S0 safety blackout authority$/,
-    () => "シリアルDMXワーカーには、現在有効なS0セーフティブラックアウト権限が必要です。",
+    () => "シリアルDMXワーカーには、現在有効なS0安全ブラックアウト権限が必要です。",
   ],
   [
     /^Show serial DMX worker requires the active local Both lighting authority$/,

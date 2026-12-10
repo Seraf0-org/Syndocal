@@ -77,7 +77,7 @@ export function ControlBothPanel(props: ControlBothPanelProps) {
               </dd>
             </div>
             <div>
-              <dt>Next</dt>
+              <dt>Next cue</dt>
               <dd data-both-next-cue>
                 <Show when={props.nextCueLabel} fallback="No cue">{(label) => <span data-no-localize>{label()}</span>}</Show>
               </dd>

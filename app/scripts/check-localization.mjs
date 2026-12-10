@@ -130,14 +130,14 @@ const usbDmxExactTranslations = [
   ["Machine-local USB-DMX device", "このPCのUSB-DMXデバイス"],
   ["Select the exact current PnP device", "現在のPnPデバイスを正確に選択"],
   ["Confirm this machine-local Open DMX binding", "このPCのOpen DMXバインディングを確定"],
-  ["Arm Open DMX worker under S0", "S0セーフティブラックアウト下でOpen DMXワーカーをアーム"],
+  ["Arm Open DMX worker under S0", "S0安全ブラックアウト下でOpen DMXワーカーをアーム"],
   ["Stop Open DMX worker", "Open DMXワーカーを停止"],
   ["Logical routes", "論理ルート"],
   ["Enttec Open DMX · machine local", "Enttec Open DMX · このPC"],
   ["Logical U0 · 250000 baud · S0-first live mirror", "論理U0 · 250000 baud · S0先行ライブミラー（キュー状態）"],
   [
     "Confirmation retains the native lease, safety-blackout, exact binding, sender-open, acknowledgement, and rollback fences. It opens only while S0 is engaged and queues zero first; after the separately confirmed Release Blackout, the same worker mirrors the completed U0 frame alongside Art-Net. Re-engaging S0 preempts later live bytes with zero. USB serial DMX is not a fallback route.",
-    "確定後もネイティブリース、セーフティブラックアウト、正確なバインディング、送信元オープン、確認応答、ロールバックの各フェンスを保持します。S0が有効な間だけ開き、最初にゼロをキューします。別途確定したブラックアウト解除後、同じワーカーが完成済みU0フレームをArt-Netと並行してキュー済みミラーします。S0を再度有効にすると、その後のライブバイトをゼロで先取りします。キュー済みであり、灯体や物理配線への到達は未確認です。USBシリアルDMXは代替ルートではありません。",
+    "確定後もネイティブリース、安全ブラックアウト、正確なバインディング、送信元オープン、確認応答、ロールバックの各フェンスを保持します。S0が有効な間だけ開き、最初にゼロをキューします。別途確定したブラックアウト解除後、同じワーカーが完成済みU0フレームをArt-Netと並行してキュー済みミラーします。S0を再度有効にすると、その後のライブバイトをゼロで先取りします。キュー済みであり、灯体や物理配線への到達は未確認です。USBシリアルDMXは代替ルートではありません。",
   ],
   ["USB-DMX machine-local selection is loading; no worker can start.", "USB-DMXのこのPC用選択を読み込み中です。ワーカーは開始できません。"],
   ["USB-DMX worker status is loading; no worker can start.", "USB-DMXワーカー状態を読み込み中です。ワーカーは開始できません。"],
@@ -164,7 +164,7 @@ const usbDmxExactTranslations = [
   ],
   [
     "Engage S0 safety blackout first; the USB-DMX worker is intentionally zero-first and will not start while S0 is clear.",
-    "最初にS0セーフティブラックアウトを有効にしてください。USB-DMXワーカーはゼロ先行のため、S0が解除された状態では開始しません。",
+    "最初にS0安全ブラックアウトを有効にしてください。USB-DMXワーカーはゼロ先行のため、S0が解除された状態では開始しません。",
   ],
   [
     "USB-DMX worker is unavailable until exactly one confirmed machine-local identity is present.",

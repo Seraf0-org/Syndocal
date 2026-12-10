@@ -41035,6 +41035,8 @@ strong, b { font-weight: var(--fw-text); }
   display: flex;
   align-items: center;
   gap: 6px;
+  /* The caption must not wrap a word ("検索" stacked to 検/索); the input shrinks. */
+  white-space: nowrap;
 }
 
 .app .layoutSetup .mappingSelectionsColumn .mappingSearchPanel > label > input {

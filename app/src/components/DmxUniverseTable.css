@@ -21,3 +21,8 @@
  .dmxOutputConfigPanel .dmxUniverseDestination { grid-template-columns: minmax(0,1fr); }
  .dmxOutputConfigPanel .dmxUniverseActions { flex-wrap: wrap; }
 }
+
+/* Keep the add-row caption whole ("新しいユニバース" wrapped one character). */
+.dmxUniverseAddRow > td:first-child {
+  white-space: nowrap;
+}

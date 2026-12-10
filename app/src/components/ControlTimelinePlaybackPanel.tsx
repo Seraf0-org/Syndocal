@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { formatShowTimecode } from "../clockDisplay";
 import {
   clampSeekMs,
@@ -72,6 +72,21 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
   const shownPositionMs = () => scrubMs() ?? props.timelinePositionMs;
   const canTransport = () => props.timelinePlaying || props.timelineDurationMs > 0;
 
+  // Keep the running cue (or the next one) visible as playback moves through a
+  // long list. Only the list's own scrollport moves; the panes around it stay put.
+  let cueListElement: HTMLOListElement | undefined;
+  createEffect(on(() => [props.activeCueId, props.nextCueId, props.cueLists.map((list) => list.active_cue_id).join(",")] as const, () => {
+    queueMicrotask(() => {
+      const list = cueListElement;
+      const row = list?.querySelector<HTMLElement>(".controlPlaybackCue.active") ?? list?.querySelector<HTMLElement>(".controlPlaybackCue.next");
+      if (!list || !row) return;
+      const listBox = list.getBoundingClientRect();
+      const rowBox = row.getBoundingClientRect();
+      if (rowBox.top < listBox.top) list.scrollTop -= listBox.top - rowBox.top;
+      else if (rowBox.bottom > listBox.bottom) list.scrollTop += rowBox.bottom - listBox.bottom;
+    });
+  }));
+
   return (
     <section
       id="control-domain-panel-timeline"
@@ -123,7 +138,7 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
                 </dd>
               </div>
               <div data-playback-next>
-                <dt>Next</dt>
+                <dt>Next cue</dt>
                 <dd>
                   <strong data-playback-next-label>
                     <Show when={nextCue()} fallback="No cue">{(cue) => <span data-no-localize>{cue().label}</span>}</Show>
@@ -254,7 +269,7 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
             <span class="controlPlaybackCount" data-no-localize>{props.cues.length}</span>
           </header>
           <Show when={hasCues()} fallback={<p class="controlPlaybackNote" data-playback-no-cues>No cues</p>}>
-            <ol class="controlPlaybackCues">
+            <ol class="controlPlaybackCues" ref={cueListElement}>
               <For each={props.cues}>
                 {(cue) => {
                   const isActive = () =>

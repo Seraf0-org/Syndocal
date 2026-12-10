@@ -81,7 +81,7 @@ mod tests {
         assert!(list_in(&root, request(2, None)).unwrap().backups.is_empty()); assert!(!root.exists());
         fs::create_dir(&root).unwrap();
         let originals: Vec<_> = [1, 3, 2].into_iter().map(|id| (id, write(&root, id))).collect();
-        let sequence = super::super::PROJECT_BACKUP_ID_SEQUENCE.load(Ordering::Acquire);
+        let writes = super::super::project_backup_id_sequence_writes_on_this_thread();
         let first = list_in(&root, request(2, None)).unwrap();
         assert_eq!(first.backups.iter().map(|row| row.backup.id).collect::<Vec<_>>(), vec![3,2]);
         assert_eq!(first.next_before_id, Some(2));
@@ -92,7 +92,10 @@ mod tests {
             assert_eq!(row.artifact_sha256, format!("{:x}", Sha256::digest(bytes)));
             assert_eq!(fs::read(super::super::project_backup_path(&root, row.backup.id)).unwrap(), *bytes);
         }
-        assert_eq!(sequence, super::super::PROJECT_BACKUP_ID_SEQUENCE.load(Ordering::Acquire));
+        assert_eq!(writes, super::super::project_backup_id_sequence_writes_on_this_thread());
+        // The per-thread count does observe a real allocation on this thread.
+        super::super::reserve_unique_project_backup_id(&root, 1).unwrap();
+        assert!(super::super::project_backup_id_sequence_writes_on_this_thread() > writes);
         for (id,_) in originals { fs::remove_file(super::super::project_backup_path(&root,id)).unwrap(); } fs::remove_dir(root).unwrap();
     }
     #[test]

@@ -796,6 +796,25 @@ static RDM_TRANSACTION_NUMBER: AtomicU8 = AtomicU8::new(1);
 static LIVE_VIDEO_MONITOR_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 static PROJECT_SAVE_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 static PROJECT_BACKUP_ID_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+// Tests run in parallel and several of them allocate backup IDs, so the
+// process-wide sequence cannot prove that one call allocated nothing. Count
+// sequence writes per thread instead; a test reads its own thread's count.
+#[cfg(test)]
+thread_local! {
+    static PROJECT_BACKUP_ID_SEQUENCE_WRITES_ON_THREAD: std::cell::Cell<u64> =
+        const { std::cell::Cell::new(0) };
+}
+
+fn note_project_backup_id_sequence_write() {
+    #[cfg(test)]
+    PROJECT_BACKUP_ID_SEQUENCE_WRITES_ON_THREAD.with(|writes| writes.set(writes.get() + 1));
+}
+
+#[cfg(test)]
+fn project_backup_id_sequence_writes_on_this_thread() -> u64 {
+    PROJECT_BACKUP_ID_SEQUENCE_WRITES_ON_THREAD.with(std::cell::Cell::get)
+}
 static NATIVE_VIDEO_OUTPUT_QUARANTINE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 static LIVE_VIDEO_OUTPUT_WINDOW_INCARNATION: AtomicU64 = AtomicU64::new(0);
 static LIVE_VIDEO_OUTPUT_WINDOW_TRUTH: LazyLock<
@@ -64166,6 +64185,7 @@ fn reserve_unique_project_backup_id(directory: &Path, now_unix_ms: u64) -> Resul
                     .to_string()
             })?;
         }
+        note_project_backup_id_sequence_write();
         match PROJECT_BACKUP_ID_SEQUENCE.compare_exchange(
             observed,
             candidate,

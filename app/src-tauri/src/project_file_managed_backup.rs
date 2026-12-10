@@ -100,6 +100,7 @@ pub(super) fn legacy_target(directory: &Path, destination: &str) -> Result<PathB
     )?;
     // Allocation happens only on write. Keep the ordinary managed allocator
     // above every accepted target, including explicit MCP targets.
+    super::note_project_backup_id_sequence_write();
     super::PROJECT_BACKUP_ID_SEQUENCE.fetch_max(id, Ordering::AcqRel);
     // Keep the existing service's path spelling and persisted schema.
     Ok(directory.join(name))

@@ -3433,6 +3433,20 @@ const DJ_LINK_SIDE_EFFECT_EVENT_LIMIT: usize = 262_144;
 #[cfg(test)]
 type DjLinkPreDispatchHook = Arc<dyn Fn() + Send + Sync>;
 
+/// DJ Link fault-injection hooks below are process-wide: a test that installs
+/// one injects that fault into every DJ Link server alive at the same time,
+/// so parallel DJ Link tests reset each other's sockets. Every test that runs
+/// a DJ Link server holds this guard for its whole body.
+#[cfg(test)]
+static DJ_LINK_TEST_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+fn dj_link_test_serial() -> std::sync::MutexGuard<'static, ()> {
+    DJ_LINK_TEST_SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[cfg(test)]
 static DJ_LINK_PRE_DISPATCH_HOOK: OnceLock<Mutex<Option<DjLinkPreDispatchHook>>> = OnceLock::new();
 
@@ -7661,6 +7675,7 @@ mod tests {
 
     #[test]
     fn authenticated_hello_sanitization_keeps_raw_token_out_of_retained_identity() {
+        let _dj_link_serial = dj_link_test_serial();
         let raw_token = "dj-link-raw-token-must-not-survive-auth";
         let mut hello = DjLinkEnvelope {
             v: protocol::DJ_LINK_PROTOCOL_VERSION,
@@ -7699,6 +7714,7 @@ mod tests {
 
     #[test]
     fn remote_parse_errors_are_static_valid_json_without_attacker_reflection() {
+        let _dj_link_serial = dj_link_test_serial();
         let sentinel = "attacker\"\\dj-token-sentinel";
         let error = request_from_text(&json!({ "type": sentinel }).to_string())
             .expect_err("unknown renderer command must be rejected");
@@ -9538,6 +9554,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_transport_path_auth_and_bind_are_separate_from_remote_pin() {
+        let _dj_link_serial = dj_link_test_serial();
         let valid = "GET /dj-link HTTP/1.1\r\nHost: 192.168.1.24:9100\r\nAuthorization: Bearer ignored\r\nUpgrade: websocket\r\n\r\n";
         assert_eq!(request_path(valid), Some("/dj-link"));
         // The HTTP header is intentionally irrelevant; authentication is
@@ -9570,6 +9587,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_registry_hello_session_replay_conflict_rollback_and_ack_are_bounded() {
+        let _dj_link_serial = dj_link_test_serial();
         let now = Instant::now();
         let mut registry = DjLinkRegistry::default();
         let old_generation = registry.register_test_session(DJ_V3_AGENT, "old", 1, "old-peer", now);
@@ -9635,6 +9653,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_process_fence_survives_listener_restart_but_not_new_owner() {
+        let _dj_link_serial = dj_link_test_serial();
         let now = Instant::now();
         let process_fence = new_dj_link_process_fence();
         let physical = |session_id: &str, sequence: u64| {
@@ -9737,6 +9756,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_admitted_frames_refresh_liveness_and_rejected_frames_do_not() {
+        let _dj_link_serial = dj_link_test_serial();
         let registered_at = Instant::now();
         let mut registry = DjLinkRegistry::default();
         let generation = registry.register_test_session(
@@ -9856,6 +9876,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_status_traffic_never_consumes_the_physical_fence() {
+        let _dj_link_serial = dj_link_test_serial();
         let now = Instant::now();
         let mut registry = DjLinkRegistry::with_side_effect_event_limit(8);
         let generation = registry.register_test_session(
@@ -9968,6 +9989,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_listener_restart_reuses_process_fence_and_fresh_owner_is_admitted() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -10094,6 +10116,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_socket_capacity_latch_survives_reconnect_and_listener_restart() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -10281,6 +10304,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_socket_state_sync_never_fences_while_loop_commands_do() {
+        let _dj_link_serial = dj_link_test_serial();
         let process_fence = new_dj_link_process_fence();
         process_fence.lock().unwrap().side_effect_event_limit = 1;
         let loop_dispatches = Arc::new(AtomicU64::new(0));
@@ -10446,6 +10470,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_stop_fences_inflight_before_join_and_replacement_rejects_replay() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -10617,6 +10642,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_rate_limited_unique_physical_frame_is_retryable_without_capacity_use() {
+        let _dj_link_serial = dj_link_test_serial();
         let now = Instant::now();
         let mut registry = DjLinkRegistry::with_side_effect_event_limit(2);
         let generation =
@@ -10689,6 +10715,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_loopback_hello_payload_auth_and_terminal_ack() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -10814,6 +10841,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_ack_wire_serializes_the_exact_v3_shape() {
+        let _dj_link_serial = dj_link_test_serial();
         let envelope = dj_v3_envelope(
             DjLinkMessageType::Heartbeat,
             "ack-session",
@@ -10943,6 +10971,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_ack_serialization_failure_emits_zero_bytes_and_terminates() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -11008,6 +11037,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_ack_send_failure_terminates_and_replay_returns_exact_receipt() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -11046,6 +11076,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_physical_ack_serialization_failure_never_reexecutes_the_event() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -11125,6 +11156,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_invalid_frames_receive_no_reply_and_keep_the_socket_usable() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -11204,6 +11236,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_ws_snapshot_order_and_state_broadcast_are_exact() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -11400,6 +11433,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_actual_socket_snapshot_unavailable_never_regresses_or_duplicates_b() {
+        let _dj_link_serial = dj_link_test_serial();
         let snapshot = Arc::new(Mutex::new(Some(EngineSnapshot::default())));
         let provider_calls = Arc::new(AtomicU64::new(0));
         let snapshot_provider = {
@@ -11523,6 +11557,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_engine_transition_broadcast_is_async_and_generation_fenced() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -11623,6 +11658,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_observed_wait_socket_inherits_exact_prior_correlation() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -11731,6 +11767,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_observer_generation_barrier_sends_no_stale_bytes() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -11837,6 +11874,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_two_socket_replacement_fences_before_physical_dispatch() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -11978,6 +12016,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_dispatch_lease_serializes_after_final_check_and_busy_replacement() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -12108,6 +12147,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_dispatch_lease_releases_on_panic_and_rejects_stale_begin() {
+        let _dj_link_serial = dj_link_test_serial();
         let now = Instant::now();
         let registry = Arc::new(Mutex::new(DjLinkRegistry::default()));
         let (generation, envelope) = {
@@ -12154,6 +12194,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_socket_handler_panic_terminalizes_and_releases_connection_slot() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -12262,6 +12303,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_observer_state_matrix_and_wire_envelope_are_deduplicated() {
+        let _dj_link_serial = dj_link_test_serial();
         let idle = DjLinkEngineObservation {
             timeline_id: 7,
             playing: false,
@@ -12402,6 +12444,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_observation_forwards_authoritative_follow_runtime_flags() {
+        let _dj_link_serial = dj_link_test_serial();
         let mut snapshot = protocol::EngineSnapshot::default();
         snapshot.timeline.id = protocol::TimelineId(77);
         snapshot.timeline.playing = true;
@@ -12462,6 +12505,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_observer_queue_full_retires_generation_before_reconnect() {
+        let _dj_link_serial = dj_link_test_serial();
         let now = Instant::now();
         let mut registry = DjLinkRegistry::default();
         let (sender, receiver) = mpsc::sync_channel(1);
@@ -12633,6 +12677,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_state_truth_equal_covers_every_serialized_truth_field() {
+        let _dj_link_serial = dj_link_test_serial();
         let baseline = dj_truth_state(Some("play-1"), Some("pedal-1"), None);
         assert!(dj_link_state_truth_equal(&baseline, &baseline));
 
@@ -12685,6 +12730,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_observed_wait_inherits_only_exact_completed_follow_rebase() {
+        let _dj_link_serial = dj_link_test_serial();
         let observed_wait = || DjLinkTimelineState {
             message_type: "DJ_TIMELINE_STATE".to_string(),
             event_id: "observed-wait".to_string(),
@@ -12911,6 +12957,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_observed_wait_rejects_receiptless_same_target_replay() {
+        let _dj_link_serial = dj_link_test_serial();
         let observed_wait = || DjLinkTimelineState {
             message_type: "DJ_TIMELINE_STATE".to_string(),
             event_id: "receiptless-observed-wait".to_string(),
@@ -12958,6 +13005,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_ownership_and_fence_only_changes_broadcast_exactly_once_with_null_transitions() {
+        let _dj_link_serial = dj_link_test_serial();
         let (mut registry, _generation, receiver) =
             dj_truth_registry("truth-agent", "truth-session");
 
@@ -13089,6 +13137,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_operator_return_epoch_and_counter_survive_listener_replacement() {
+        let _dj_link_serial = dj_link_test_serial();
         fn ready_registry(
             process_fence: DjLinkProcessFenceHandle,
             session_id: &str,
@@ -13206,6 +13255,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_listener_replacement_reissues_pending_operator_return_on_the_wire() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -13345,6 +13395,7 @@ const confirmed=true;",
     #[test]
     #[ignore = "requires SYNDOCAL_RB_OUTPUT_TEST_ROOT and a local Node runtime"]
     fn dj_link_operator_return_replacement_admits_real_rb_output_router_owner() {
+        let _dj_link_serial = dj_link_test_serial();
         let rb_output_root = std::env::var_os("SYNDOCAL_RB_OUTPUT_TEST_ROOT")
             .map(std::path::PathBuf::from)
             .expect("set SYNDOCAL_RB_OUTPUT_TEST_ROOT to the rb-output checkout");
@@ -13489,6 +13540,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_delivery_gate_broadcasts_release_handoff_exactly_once_after_note() {
+        let _dj_link_serial = dj_link_test_serial();
         let now = Instant::now();
         let mut registry = DjLinkRegistry::default();
         let generation =
@@ -13561,6 +13613,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_server_drop_unblocks_stalled_peer_and_reaps_workers() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -13636,6 +13689,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_registry_busy_retry_expiry_rollback_and_session_aba_are_fail_closed() {
+        let _dj_link_serial = dj_link_test_serial();
         let now = Instant::now();
         let mut registry = DjLinkRegistry::default();
         let old_generation =
@@ -13728,6 +13782,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_transport_requires_exact_dj_link_path_and_preserves_web_remote_ws() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -13854,6 +13909,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_registry_side_effect_idempotency_is_process_lifetime() {
+        let _dj_link_serial = dj_link_test_serial();
         let now = Instant::now();
         let mut registry = DjLinkRegistry::default();
         let generation =
@@ -14135,6 +14191,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_side_effect_high_water_is_one_hour_sized_and_latches_fail_closed() {
+        let _dj_link_serial = dj_link_test_serial();
         const {
             assert!(
                 DJ_LINK_SIDE_EFFECT_EVENT_LIMIT >= 60 * 60 * 60,
@@ -14315,6 +14372,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_transport_survives_periodic_heartbeat_flood_beyond_capacity() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -14429,6 +14487,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_link_socket_rate_limited_physical_flood_retries_without_fence_consumption() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -14571,6 +14630,7 @@ const confirmed=true;",
 
     #[test]
     fn remote_server_rejects_no_enabled_transport() {
+        let _dj_link_serial = dj_link_test_serial();
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = probe.local_addr().unwrap().port();
         drop(probe);
@@ -14619,6 +14679,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_only_listener_allows_empty_pairing_pin_with_valid_dj_authority() {
+        let _dj_link_serial = dj_link_test_serial();
         let token = "0123456789abcdef0123456789abcdef";
         let server = RemoteWsServer::start(
             RemoteControlConfig {
@@ -14668,6 +14729,7 @@ const confirmed=true;",
 
     #[test]
     fn dj_only_listener_accepts_exact_dj_link_and_rejects_all_web_remote_routes() {
+        let _dj_link_serial = dj_link_test_serial();
         let token = "0123456789abcdef0123456789abcdef";
         let server = RemoteWsServer::start(
             RemoteControlConfig {

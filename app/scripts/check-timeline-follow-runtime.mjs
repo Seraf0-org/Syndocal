@@ -375,7 +375,7 @@ assert.doesNotMatch(bank, /abortTrigger/, "Bank callbacks never dereference a mu
 assert.match(operator, /data-timeline-follow-operator-badge/, "Operator surface exposes runtime truth directly");
 assert.match(
   operator,
-  /props\.followRuntime\.waiting_for_pedal_start\s*\?\s*"Pedal 1待機中"/,
+  /props\.followRuntime\.waiting_for_pedal_start\s*\?\s*"Waiting for Pedal 1"/,
   "Operator exposes the exact paused target state as a Pedal 1 wait rather than stopped",
 );
 assert.match(operator, /onAbortFollow=\{props\.onAbortFollow\}/, "Operator passes the runtime abort capability to Performance");

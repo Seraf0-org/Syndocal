@@ -103,6 +103,20 @@ Not run: `check-media-health-browser.mjs` (Playwright is not installed here).
   cable fails activation (`independent_usb_dmx.rs`), and COM5 is absent on
   this machine; most likely that, not the earlier probe misclick. Not proven.
 
+## CI recovery (pre-existing breaks)
+
+Every push in this loop cancelled the previous Cross-platform run, so no run
+finished until a0074e01. Its Ubuntu job then failed in `check:release:static`
+on breaks that predate the loop:
+- `set_fixture_selections` (84aa0221) grew the frontend invoke manifest to 516
+  and the renderer-ticketed classification to 138 without updating
+  check-ai0-source-coverage, check-frontend-command-routing and
+  check-ai7-adversarial-proof. Counts and the routing ledger comment updated.
+- check-timeline-follow-runtime still matched the hardcoded "Pedal 1待機中"
+  that 5ccb74a9 replaced with "Waiting for Pedal 1" (localized to the same
+  Japanese). Assertion follows the English source string.
+`pnpm run check:release:static` now passes locally end to end.
+
 ## Next rounds
 
 - Timeline toolbar Speed/Repeat resize modes have no group caption.

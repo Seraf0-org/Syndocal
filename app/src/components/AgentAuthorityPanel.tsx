@@ -227,12 +227,12 @@ export function AgentAuthorityPanel(props: Props) {
       </header>
       <Show when={error()}><p class="errorMessage" role="alert">{error()}</p></Show>
       <Show when={message()}><p class="successMessage" role="status">{message()}</p></Show>
-      <p class="ioDisclosureDescription">Pairing, exact operation grants, and revocation stay in the trusted desktop. Promoted external MCP clients can execute granted R4/R5 operations without individual approval.</p>
+      <p class="ioDisclosureDescription">Lets an AI client on this computer read or control the show. Pair each client here; a promoted client runs the operations granted to it without asking each time. Revoke all access at once below.</p>
 
       <section class="agentAuthoritySection" aria-labelledby="agent-pairing-heading">
-        <h3 id="agent-pairing-heading">Pair principal</h3>
+        <h3 id="agent-pairing-heading">Pair an AI client</h3>
         <div class="agentAuthorityForm">
-          <label>Principal ID<input value={pairPrincipal()} onInput={(event) => setPairPrincipal(event.currentTarget.value)} maxLength={128} /></label>
+          <label>Client name<input value={pairPrincipal()} onInput={(event) => setPairPrincipal(event.currentTarget.value)} maxLength={128} /></label>
           <button type="button" onClick={beginPairing} disabled={busy() || !pairPrincipal().trim()}>Create challenge</button>
         </div>
         <Show when={challenge()}>
@@ -253,9 +253,9 @@ export function AgentAuthorityPanel(props: Props) {
       </section>
 
       <section class="agentAuthoritySection" aria-labelledby="agent-sessions-heading">
-        <div class="agentAuthoritySectionHeading"><h3 id="agent-sessions-heading">Active principals</h3><span class={status()?.killSwitchActive ? "dangerStatus" : "safeStatus"}>{status()?.killSwitchActive ? "KILL SWITCH ACTIVE" : "External control fenced"}</span></div>
+        <div class="agentAuthoritySectionHeading"><h3 id="agent-sessions-heading">Paired AI clients</h3><span class={status()?.killSwitchActive ? "dangerStatus" : "safeStatus"}>{status()?.killSwitchActive ? "KILL SWITCH ACTIVE" : "External control fenced"}</span></div>
         <p class="ioDisclosureDescription">Live sidecar connections: <strong class="tabularNums">{status()?.activeSessions ?? 0} / 8</strong></p>
-        <Show when={status()?.principals.length} fallback={<p class="emptyState">No paired external principals.</p>}>
+        <Show when={status()?.principals.length} fallback={<p class="emptyState">No AI clients paired.</p>}>
           <div class="agentAuthorityPrincipalList">
             <For each={status()?.principals ?? []}>{(principal) => <article class="agentAuthorityPrincipal" data-agent-principal={principal.principalId}>
               <div><strong>{principal.principalId}</strong><span>incarnation {principal.principalIncarnation} · {principal.revoked ? "revoked" : principal.mode}</span></div>
@@ -272,7 +272,7 @@ export function AgentAuthorityPanel(props: Props) {
       </section>
 
       <section class="agentAuthoritySection" aria-labelledby="agent-grants-heading">
-        <h3 id="agent-grants-heading">Exact grants</h3>
+        <h3 id="agent-grants-heading">Exact grants (advanced)</h3>
         <p class="ioDisclosureDescription">Selected: <code>{selectedPrincipal() || "none"}</code> / incarnation {selectedIncarnation() || "—"}</p>
         <div class="agentAuthorityForm agentAuthorityGrantForm">
           <label>Operation ID<input value={grantOperation()} onInput={(event) => setGrantOperation(event.currentTarget.value)} placeholder="syndocal.query...v1" /></label>
@@ -283,7 +283,7 @@ export function AgentAuthorityPanel(props: Props) {
       </section>
 
       <section class="agentAuthoritySection" aria-labelledby="agent-consent-heading">
-        <h3 id="agent-consent-heading">Single-use operation consent</h3>
+        <h3 id="agent-consent-heading">Single-use operation consent (advanced)</h3>
         <p class="ioDisclosureDescription">Prepared consent applies to local adapters. External MCP uses exact operation grants and does not require this step.</p>
         <div class="agentAuthorityForm agentAuthorityConsentForm">
           <label>Consent ID<input value={consentId()} onInput={(event) => setConsentId(event.currentTarget.value)} maxLength={128} /></label>

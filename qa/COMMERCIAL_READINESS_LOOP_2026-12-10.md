@@ -70,13 +70,22 @@ Not run: `check-media-health-browser.mjs` (Playwright is not installed here).
 - Visible "(s)" plurals fixed in Setup Video, Edit Video, patch map and the
   stage Selections count.
 
+## Round 5 — done
+
+- Edit > Video Media Properties: Layer groups sits in its own closed
+  disclosure under the empty state; its form legend is "New layer group".
+- Control > Lighting desk toggle reads LAYOUT / PERFORM (with tooltips), so it
+  no longer shares EDIT/LIVE with the fader write-mode header.
+- Setup > Security: plain-language intro and headings ("Pair an AI client",
+  "Paired AI clients", "Client name"); grant and consent sections are marked
+  "(advanced)". Folding them into a disclosure was not done:
+  `ui-density-batch2-contract.mjs` requires those controls to stay reachable
+  by scrolling the panel (security-advanced phase), so that needs a contract
+  change first.
+
 ## Next rounds
 
-- Setup > Security (AI access) reads as a developer console: keep status,
-  paired clients, Pair and Revoke all visible; fold exact grants / operation
-  consent into an advanced disclosure (M).
-- Edit > Video Media Properties: Layer groups form shows under the empty
-  state; put it in its own closed disclosure.
-- Control > Lighting has two EDIT/LIVE toggles (desk arrange vs fader write).
 - Timeline toolbar Speed/Repeat resize modes have no group caption.
 - Control > Both shows no safety-blackout state while Timeline does.
+- Security: decide with the density contract owner whether grant/consent may
+  move into a closed disclosure.

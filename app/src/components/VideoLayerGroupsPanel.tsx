@@ -45,7 +45,7 @@ export function VideoLayerGroupsPanel(props: { effects: VideoControlPanelProps["
     <h3>Layer groups</h3>
     <Show when={composition()} fallback={<p>Add a composition to manage layer groups.</p>}>
       <label>Composition<select data-video-group-composition value={composition()?.id} disabled={props.effects.busy} onChange={event => { setCompositionId(Number(event.currentTarget.value)); setFirst(null); setLast(null); setSelectedId(null); }}><For each={props.effects.compositions}>{item => <option value={item.id} data-no-localize>{item.label}</option>}</For></select></label>
-      <fieldset disabled={props.effects.busy}><legend>Create contiguous layer group</legend>
+      <fieldset disabled={props.effects.busy}><legend>New layer group</legend>
         <label>Group name<input data-video-group-create-name value={name()} onInput={event => setName(event.currentTarget.value)} /></label>
         <div class="videoGroupRange"><For each={[["First layer", first, setFirst], ["Last layer", last, setLast]] as const}>{([title, value, setter]) => <label><span>{title}</span><select aria-label={title} value={value() ?? ""} onChange={event => setter(Number(event.currentTarget.value))}><option value="">Choose layer</option><For each={composition()?.layer_ids ?? []}>{id => <option value={id} data-no-localize>{label(id)}</option>}</For></select></label>}</For></div>
         <button data-video-group-create disabled={!name().trim() || !availableRange()} onClick={() => { const current = composition(); if (current) void apply({ ...props.effects.catalog, layer_groups: [...props.effects.catalog.layer_groups, { ...defaultVideoGroupMix, id: 0, label: name().trim(), composition_id: current.id, layer_ids: selectedRange() }] }); }}>Create group</button>

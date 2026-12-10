@@ -59,7 +59,12 @@ export function EditVideoInspector(props: EditVideoInspectorProps) {
             </dl>
           </>}
         </Show>
-        <Show when={props.groupEffects}>{effects => <VideoLayerGroupsPanel effects={effects()} layers={props.layerFx.layers} />}</Show>
+        {/* Layer groups are composition authoring, not properties of the
+            selected asset: closed by default so the empty state stands alone. */}
+        <Show when={props.groupEffects}>{effects => <details class="editVideoAdvancedDisclosure" data-edit-video-layer-groups>
+          <summary>Layer groups</summary>
+          <VideoLayerGroupsPanel effects={effects()} layers={props.layerFx.layers} />
+        </details>}</Show>
         <details ref={advanced} class="editVideoAdvancedDisclosure" onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}>
           <summary>Advanced Video Controls</summary>
           <Show when={advancedOpen()}>

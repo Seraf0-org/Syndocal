@@ -711,9 +711,12 @@ export function EditableTouchSurface(props: EditableTouchSurfaceProps) {
           <button
             class={mode() === "edit" ? "active" : ""}
             aria-pressed={mode() === "edit"}
+            title="Arrange the controls on this desk"
             onClick={() => setMode("edit")}
           >
-            EDIT
+            {/* Not "EDIT": the fader header's EDIT/LIVE is the write mode and the
+                top bar has an Edit workspace; this toggle only arranges the desk. */}
+            LAYOUT
           </button>
           <button
             class={mode() === "live" ? "active" : ""}
@@ -722,8 +725,9 @@ export function EditableTouchSurface(props: EditableTouchSurfaceProps) {
               setMode("live");
               setSelectedControlId(null);
             }}
+            title="Use the desk controls"
           >
-            LIVE
+            PERFORM
           </button>
         </div>
         <div class="touchPageTabs" aria-label="Touch pages">

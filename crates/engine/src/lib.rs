@@ -25680,6 +25680,7 @@ impl EngineRuntime {
                 self.apply_timeline_automations();
                 self.apply_timeline_video_automations();
                 if reestablish_child {
+                    self.chase_timeline_events_at_position(now);
                     self.establish_child_transports_at_position(now);
                 } else {
                     self.advance_child_transports(now);
@@ -30032,6 +30033,7 @@ impl EngineRuntime {
                 self.timeline_last_announced_phase_id = None;
                 self.refresh_timeline_loop_runtime_status();
                 self.announce_timeline_phase_at(self.timeline_position_ms);
+                self.chase_timeline_events_at_position(now);
                 self.establish_child_transports_at_position(now);
                 self.apply_child_timeline_automations();
                 self.timeline_audio_transport_revision = next_audio_transport_revision;
@@ -30086,7 +30088,11 @@ impl EngineRuntime {
                 }
                 self.timeline_external_sync_source = Some(source.clone());
                 self.timeline_dj_link_observation = None;
-                self.sync_timeline_position(position_ms, source_changed, now);
+                self.sync_timeline_position(
+                    position_ms,
+                    source_changed || reestablish_child,
+                    now,
+                );
                 self.timeline_last_announced_phase_id = None;
                 // Tracking corrections retain the queued/in-progress Guide
                 // word. A real locate owns a new transport generation and
@@ -30100,6 +30106,7 @@ impl EngineRuntime {
                 self.apply_timeline_automations();
                 self.apply_timeline_video_automations();
                 if reestablish_child {
+                    self.chase_timeline_events_at_position(now);
                     self.establish_child_transports_at_position(now);
                 } else {
                     self.advance_child_transports(now);
@@ -43266,19 +43273,22 @@ impl EngineRuntime {
     }
 
     /// Recall every Timeline block that already contains the playhead after a
-    /// seek, as forward playback would have left it. Without this a seek into
-    /// the middle of a section left the stage dark until the next block
-    /// started. Blocks that end before the playhead release their static
-    /// holders; blocks starting exactly at the playhead stay with the
-    /// boundary trigger so they are not recalled twice.
+    /// locate (seek, beat seek, SPP, timecode or DJ Link discontinuity), as
+    /// forward playback would have left it. Without this a locate into the
+    /// middle of a section left the stage dark until the next block started.
+    /// Blocks that no longer cover the playhead release their static holders;
+    /// blocks starting exactly at the playhead belong to the boundary trigger
+    /// so they are never recalled twice. Call before child transports are
+    /// re-established so a parent block's Cue precedes its children.
     fn chase_timeline_events_at_position(&mut self, now: Instant) {
         let position = self.timeline_position_ms;
-        let contains = |event: &RuntimeTimelineEvent| {
+        let covers = |event: &RuntimeTimelineEvent, from_start: bool| {
             !event.layer_muted_effective
                 && event.duration_ms > 0
-                && event.time_ms < position
+                && (event.time_ms < position || (from_start && event.time_ms == position))
                 && position < timeline_event_end_ms(event)
         };
+        let contains = |event: &RuntimeTimelineEvent| covers(event, false);
         let stale = self
             .timeline_static_holders
             .iter()
@@ -43287,7 +43297,7 @@ impl EngineRuntime {
                 !self
                     .timeline_events
                     .iter()
-                    .any(|event| event.id == *event_id && contains(event))
+                    .any(|event| event.id == *event_id && covers(event, true))
             })
             .collect::<Vec<_>>();
         for event_id in stale {
@@ -46816,6 +46826,7 @@ impl EngineRuntime {
         self.timeline_playhead_boundary_armed = false;
         self.timeline_follow_natural_boundary_armed = false;
         self.clock.mark_timecode_sync(ClockSource::DjLink, now);
+        self.chase_timeline_events_at_position(now);
         self.establish_child_transports_at_position(now);
         self.apply_child_timeline_automations();
         // The start itself is the first admitted DJ observation; it anchors
@@ -46951,7 +46962,9 @@ impl EngineRuntime {
             self.deactivate_all_child_transports();
         }
         self.timeline_external_sync_source = Some(source.clone());
-        self.sync_timeline_position(target, source_changed, now);
+        // A locate lands on the target instead of replaying every block it
+        // skipped; the chase below re-establishes the covering blocks.
+        self.sync_timeline_position(target, source_changed || reestablish_child, now);
         self.timeline_last_announced_phase_id = None;
         if discontinuity {
             self.timeline_guide_cues.clear();
@@ -46962,14 +46975,12 @@ impl EngineRuntime {
         self.apply_timeline_automations();
         self.apply_timeline_video_automations();
         if reestablish_child {
-            self.establish_child_transports_at_position(now);
             // A genuine locate lands inside authored Scene Block spans that
             // normal playback would have activated while crossing into them.
-            // Re-establish that scene/effect/step state at the target through
-            // the same Cue recall machinery as an in-playback trigger; the
-            // block starting exactly at the target was already recalled by
-            // the boundary trigger above.
-            self.reconstruct_timeline_scene_blocks_at_playhead(now);
+            // The block starting exactly at the target was already recalled
+            // by the boundary trigger above.
+            self.chase_timeline_events_at_position(now);
+            self.establish_child_transports_at_position(now);
         } else {
             self.advance_child_transports(now);
         }
@@ -46990,29 +47001,6 @@ impl EngineRuntime {
             observed_at: now,
         });
         Ok(())
-    }
-
-    /// Re-establish every authored Scene Block whose span strictly covers the
-    /// current externally-owned playhead. This reuses the exact pending-Cue
-    /// establishment machinery of an in-playback trigger (including the
-    /// phase-correct Timeline step clock); child transports are owned by
-    /// [`EngineRuntime::establish_child_transports_at_position`] and are not
-    /// touched here.
-    fn reconstruct_timeline_scene_blocks_at_playhead(&mut self, now: Instant) {
-        let position = self.timeline_position_ms;
-        let spanning_event_indices = (0..self.timeline_events.len())
-            .filter(|&event_index| {
-                self.timeline_events.get(event_index).is_some_and(|event| {
-                    !event.layer_muted_effective
-                        && event.duration_ms > 0
-                        && event.time_ms < position
-                        && position < timeline_event_end_ms(event)
-                })
-            })
-            .collect::<Vec<_>>();
-        for event_index in spanning_event_indices {
-            self.request_timeline_event_at_index(event_index, now);
-        }
     }
 
     fn require_dj_link_timeline(
@@ -47126,6 +47114,7 @@ impl EngineRuntime {
         self.timeline_last_announced_phase_id = None;
         self.refresh_timeline_loop_runtime_status();
         self.announce_timeline_phase_at(target);
+        self.chase_timeline_events_at_position(now);
         self.establish_child_transports_at_position(now);
         self.apply_child_timeline_automations();
         self.timeline_audio_transport_revision = next_audio_transport_revision;
@@ -130668,7 +130657,7 @@ mod tests {
     }
 
     #[test]
-    fn activation_scoped_seek_and_backward_sync_cancel_timeline_instances() {
+    fn activation_scoped_seek_and_backward_sync_keep_one_timeline_instance() {
         let mut runtime = runtime_with_lfo_effects(&[]);
         create_effect_only_cue(
             &mut runtime,
@@ -130707,11 +130696,13 @@ mod tests {
         assert_eq!(runtime.active_effect_activation_indices.len(), 1);
         runtime.timeline_position_ms = 400;
         runtime.timeline_external_sync_source = Some(ClockSource::MidiTimecode);
+        // A backward locate still inside the block re-establishes exactly
+        // one re-phased instance instead of stacking a second one.
         runtime.apply_command(EngineCommand::SyncTimelineTimecode {
             position_ms: 100,
             source: ClockSource::MidiTimecode,
         });
-        assert!(runtime.active_effect_activation_indices.is_empty());
+        assert_eq!(runtime.active_effect_activation_indices.len(), 1);
         assert!(runtime.pending_cues.is_empty());
     }
 
@@ -130850,69 +130841,94 @@ mod tests {
     #[test]
     fn max_loop_pre_wait_and_follow_dispatch_128000_occurrences_without_loss() {
         const BLOCK_COUNT: u64 = 500;
-        let mut runtime = runtime_with_lfo_effects(&[]);
-        create_effect_only_cue(&mut runtime, 1, Vec::new());
-        create_effect_only_cue(&mut runtime, 2, Vec::new());
-        runtime.cues[0].pre_wait_ms = 50;
-        runtime.cues[0].follow_ms = Some(200);
-        runtime.timeline_events = (0..BLOCK_COUNT)
-            .map(|index| RuntimeTimelineEvent {
-                time_beats: None,
-                duration_beats: None,
-                conform_to_tempo: false,
-                loop_fill: false,
-                source_offset_ms: 0,
-                fade_in_ms: 0,
-                fade_out_ms: 0,
-                iteration_period_ms: 0,
-                rate: None,
-                id: index + 1,
-                cue_id: 1,
-                time_ms: 0,
-                track: TimelineTrackKind::Lighting,
-                layer_id: None,
-                resolved_layer_id: 0,
-                layer_order: 0,
-                layer_muted_effective: false,
-                duration_ms: 1,
-                loop_count: MAX_TIMELINE_SCENE_BLOCK_LOOPS,
-                jump_to_event_id: None,
-            })
-            .collect();
-        runtime.sort_timeline_events();
-        runtime.timeline_playing = true;
-        runtime.timeline_playhead_boundary_armed = true;
-        runtime.last_tick_interval = Duration::from_millis(255);
-        let now = Instant::now();
+        const SMALL_BLOCK_COUNT: u64 = BLOCK_COUNT / 4;
+        // Every attempt checks the exact no-loss result. Timing guards
+        // against an O(N^2) regression by scaling, not by a wall-clock budget:
+        // a parallel test run stalls every attempt on CPU contention (34 ms
+        // alone vs 80+ ms under the full suite) without the algorithm
+        // changing. Quadrupling the occurrences must stay well under the 16x
+        // a quadratic path would cost; a loose absolute ceiling still catches
+        // a pathological slowdown.
+        let attempt = |block_count: u64| {
+            let mut runtime = runtime_with_lfo_effects(&[]);
+            create_effect_only_cue(&mut runtime, 1, Vec::new());
+            create_effect_only_cue(&mut runtime, 2, Vec::new());
+            runtime.cues[0].pre_wait_ms = 50;
+            runtime.cues[0].follow_ms = Some(200);
+            runtime.timeline_events = (0..block_count)
+                .map(|index| RuntimeTimelineEvent {
+                    time_beats: None,
+                    duration_beats: None,
+                    conform_to_tempo: false,
+                    loop_fill: false,
+                    source_offset_ms: 0,
+                    fade_in_ms: 0,
+                    fade_out_ms: 0,
+                    iteration_period_ms: 0,
+                    rate: None,
+                    id: index + 1,
+                    cue_id: 1,
+                    time_ms: 0,
+                    track: TimelineTrackKind::Lighting,
+                    layer_id: None,
+                    resolved_layer_id: 0,
+                    layer_order: 0,
+                    layer_muted_effective: false,
+                    duration_ms: 1,
+                    loop_count: MAX_TIMELINE_SCENE_BLOCK_LOOPS,
+                    jump_to_event_id: None,
+                })
+                .collect();
+            runtime.sort_timeline_events();
+            runtime.timeline_playing = true;
+            runtime.timeline_playhead_boundary_armed = true;
+            runtime.last_tick_interval = Duration::from_millis(255);
+            let now = Instant::now();
 
-        let scheduling_started = Instant::now();
-        runtime.advance_timeline(now);
-        let scheduling_elapsed = scheduling_started.elapsed();
+            let scheduling_started = Instant::now();
+            runtime.advance_timeline(now);
+            let scheduling_elapsed = scheduling_started.elapsed();
 
-        assert_eq!(runtime.pending_cues.len(), 1);
-        assert_eq!(
-            runtime.pending_cues[0].repeat_count,
-            BLOCK_COUNT * u64::from(MAX_TIMELINE_SCENE_BLOCK_LOOPS)
-        );
-        let dispatch_started = Instant::now();
-        runtime.advance_pending_cue(now + Duration::from_millis(50));
-        assert_eq!(runtime.active_cue_id, Some(1));
-        assert_eq!(runtime.pending_cues.len(), 1);
-        assert_eq!(runtime.pending_cues[0].cue_id, 2);
-        assert_eq!(
-            runtime.pending_cues[0].repeat_count,
-            BLOCK_COUNT * u64::from(MAX_TIMELINE_SCENE_BLOCK_LOOPS)
-        );
-        let dispatch_elapsed = dispatch_started.elapsed();
+            assert_eq!(runtime.pending_cues.len(), 1);
+            assert_eq!(
+                runtime.pending_cues[0].repeat_count,
+                block_count * u64::from(MAX_TIMELINE_SCENE_BLOCK_LOOPS)
+            );
+            let dispatch_started = Instant::now();
+            runtime.advance_pending_cue(now + Duration::from_millis(50));
+            assert_eq!(runtime.active_cue_id, Some(1));
+            assert_eq!(runtime.pending_cues.len(), 1);
+            assert_eq!(runtime.pending_cues[0].cue_id, 2);
+            assert_eq!(
+                runtime.pending_cues[0].repeat_count,
+                block_count * u64::from(MAX_TIMELINE_SCENE_BLOCK_LOOPS)
+            );
+            let dispatch_elapsed = dispatch_started.elapsed();
+            (scheduling_elapsed, dispatch_elapsed)
+        };
+        let best_of_three = |block_count: u64| {
+            (0..3)
+                .map(|_| attempt(block_count))
+                .fold((Duration::MAX, Duration::MAX), |best, run| {
+                    (best.0.min(run.0), best.1.min(run.1))
+                })
+        };
+        let (small_scheduling, _) = best_of_three(SMALL_BLOCK_COUNT);
+        let (scheduling_elapsed, dispatch_elapsed) = best_of_three(BLOCK_COUNT);
         eprintln!(
-            "128k Scene Block occurrences: schedule={scheduling_elapsed:?}, pre-wait/follow dispatch={dispatch_elapsed:?}"
+            "128k Scene Block occurrences: schedule={scheduling_elapsed:?} (32k: {small_scheduling:?}), pre-wait/follow dispatch={dispatch_elapsed:?}"
+        );
+        let scaling = scheduling_elapsed.as_secs_f64() / small_scheduling.as_secs_f64().max(1e-6);
+        assert!(
+            scaling < 8.0,
+            "4x occurrences cost {scaling:.1}x ({small_scheduling:?} -> {scheduling_elapsed:?})"
         );
         assert!(
-            scheduling_elapsed < Duration::from_millis(75),
+            scheduling_elapsed < Duration::from_millis(750),
             "128,000 occurrence scheduling took {scheduling_elapsed:?}"
         );
         assert!(
-            dispatch_elapsed < Duration::from_millis(25),
+            dispatch_elapsed < Duration::from_millis(250),
             "128,000 pre-wait/follow dispatches took {dispatch_elapsed:?}"
         );
     }
@@ -132847,8 +132863,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn seek_into_a_block_recalls_the_block_that_contains_the_playhead() {
+    /// Two back-to-back 1.5 s blocks on one row: Dimmer 255, then 64.
+    fn two_block_chase_runtime() -> EngineRuntime {
         let mut runtime = runtime_with_lfo_effects(&[]);
         static_attr_cue(&mut runtime, 1, "Dimmer", u16::MAX);
         static_attr_cue(&mut runtime, 2, "Dimmer", 0x4000);
@@ -132865,13 +132881,90 @@ mod tests {
             timeline_test_event(20, 2, 1_500, 10, 1_500, 1),
         ];
         runtime.recompute_timeline_event_layers().unwrap();
-        let start = Instant::now();
-        runtime.rebuild_effect_activations(start);
-        let dimmer = |runtime: &mut EngineRuntime| {
-            let now = Instant::now();
-            runtime.apply_active_fade(now);
-            runtime.render_dmx_frame_for_universe(0, now)[0]
-        };
+        runtime.rebuild_effect_activations(Instant::now());
+        runtime
+    }
+
+    fn chase_dimmer(runtime: &mut EngineRuntime) -> u8 {
+        let now = Instant::now();
+        runtime.apply_active_fade(now);
+        runtime.render_dmx_frame_for_universe(0, now)[0]
+    }
+
+    fn chase_holders(runtime: &EngineRuntime) -> Vec<TimelineEventId> {
+        runtime
+            .timeline_static_holders
+            .iter()
+            .map(|holder| holder.event_id)
+            .collect()
+    }
+
+    #[test]
+    fn timecode_and_spp_locates_recall_the_block_under_the_playhead() {
+        let mut runtime = two_block_chase_runtime();
+        // A new timecode source landing mid-block shows that block at once.
+        runtime.apply_command(EngineCommand::SyncTimelineTimecode {
+            position_ms: 2_000,
+            source: ClockSource::MidiTimecode,
+        });
+        assert_eq!(runtime.last_error, None);
+        assert_eq!(chase_dimmer(&mut runtime), 64);
+        assert_eq!(chase_holders(&runtime), vec![20]);
+        // Rewinding the timecode swaps back to the earlier block.
+        runtime.apply_command(EngineCommand::SyncTimelineTimecode {
+            position_ms: 500,
+            source: ClockSource::MidiTimecode,
+        });
+        assert_eq!(chase_dimmer(&mut runtime), 255);
+        assert_eq!(chase_holders(&runtime), vec![10]);
+        // A forward jump past the threshold locates instead of replaying the
+        // skipped boundary, and still ends on the covering block only.
+        runtime.apply_command(EngineCommand::SyncTimelineTimecode {
+            position_ms: 2_500,
+            source: ClockSource::MidiTimecode,
+        });
+        assert_eq!(chase_dimmer(&mut runtime), 64);
+        assert_eq!(chase_holders(&runtime), vec![20]);
+        // MIDI Song Position Pointer from a new source does the same.
+        runtime.apply_command(EngineCommand::MidiSongPositionPointer(2));
+        assert_eq!(runtime.last_error, None);
+        assert!(
+            runtime.timeline_position_ms < 1_500,
+            "{}",
+            runtime.timeline_position_ms
+        );
+        assert_eq!(chase_dimmer(&mut runtime), 255);
+        assert_eq!(chase_holders(&runtime), vec![10]);
+    }
+
+    #[test]
+    fn beat_seek_recalls_the_block_under_the_playhead() {
+        let mut runtime = two_block_chase_runtime();
+        runtime.clock.bpm = 120.0;
+        runtime.timeline_position_ms = 1_600;
+        runtime.apply_command(EngineCommand::SeekTimelineBeat { direction: 1 });
+        assert_eq!(runtime.last_error, None);
+        assert!(
+            runtime.timeline_position_ms > 1_500,
+            "{}",
+            runtime.timeline_position_ms
+        );
+        assert_eq!(chase_dimmer(&mut runtime), 64);
+        runtime.apply_command(EngineCommand::SeekTimelineBeat { direction: -1 });
+        runtime.apply_command(EngineCommand::SeekTimelineBeat { direction: -1 });
+        assert!(
+            runtime.timeline_position_ms < 1_500,
+            "{}",
+            runtime.timeline_position_ms
+        );
+        assert_eq!(chase_dimmer(&mut runtime), 255);
+        assert_eq!(chase_holders(&runtime), vec![10]);
+    }
+
+    #[test]
+    fn seek_into_a_block_recalls_the_block_that_contains_the_playhead() {
+        let mut runtime = two_block_chase_runtime();
+        let dimmer = chase_dimmer;
         assert_eq!(dimmer(&mut runtime), 0);
 
         // Paused seek into the second block shows that block's look at once.

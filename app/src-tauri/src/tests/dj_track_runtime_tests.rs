@@ -2388,7 +2388,10 @@ fn dj_link_generic_active_capacity_is_fail_closed_without_mutation() {
         enabled: false,
         ..DmxOutputConfig::default()
     });
-    let mut coordinator = project_coordinator_for_initial_snapshot(engine.snapshot());
+    // The engine publishes a placeholder snapshot until its worker acknowledges
+    // startup; capturing "before" from the placeholder made this test racy.
+    let mut coordinator =
+        project_coordinator_for_initial_snapshot(wait_for_test_engine_startup(&engine));
     let mut mapping = dj_link_test_mapping(
         "capacity-generic",
         protocol::DjTrackSelector {
@@ -2453,7 +2456,9 @@ fn dj_link_generic_unmapped_active_latches_all_mutating_followups() {
         enabled: false,
         ..DmxOutputConfig::default()
     });
-    let coordinator = Mutex::new(project_coordinator_for_initial_snapshot(engine.snapshot()));
+    let coordinator = Mutex::new(project_coordinator_for_initial_snapshot(
+        wait_for_test_engine_startup(&engine),
+    ));
     let runtime = Mutex::new(DjLinkRuntime::from_coordinator(
         &coordinator.lock().unwrap(),
     ));

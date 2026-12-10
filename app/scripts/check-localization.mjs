@@ -367,8 +367,16 @@ assert.equal(localization.translateUiText("Live", "ja"), "ライブ");
 assert.equal(localization.translateUiText("BO", "ja"), "BO");
 assert.equal(localization.translateUiText("Off", "ja"), "OFF");
 assert.equal(localization.translateUiText("SAFE ZERO", "ja"), "安全ゼロ");
+// Cue, bank and clip names render raw in tooltips; message templates must not rewrite them.
+for (const name of ["Stop Strobe", "Preview Wash", "Selected Reds", "Bank 1", "Viewport Cue"]) {
+  assert.equal(localization.translateUiText(name, "ja"), name, `user label stays as typed: ${name}`);
+}
 for (const [english, japanese] of [
   ["Nothing to undo.", "元に戻す操作はありません。"],
+  ["CHECKING · Audio capture backend unavailable. · I/O unavailable", "確認中 · 音声入力のバックエンドを利用できません。 · I/Oを利用できません"],
+  ["Aspect Fit 16:9 / Lens -0.05 / Blend Off / Mask Off", "アスペクト フィット 16:9 / レンズ -0.05 / ブレンド OFF / マスク OFF"],
+  ["U0 A26 / Pending fixture 1", "U0 A26 / 追加予定の灯体1"],
+  ["Selected 3 fixtures", "灯体を3台選択しました"],
   ["Locked / Armed", "同期中 / 待機"],
   ["Stopped / Fenced", "停止 / 保護中"],
   ["Created Timeline Show 2.", "タイムライン「Show 2」を作成しました。"],

@@ -188,11 +188,13 @@ on breaks that predate the loop:
   stacks the buttons 2×2 below 1240 px), so nothing needs scrolling at
   1366×768, 1600×900 or 1920×1080 in the browser preview, Japanese locale.
   Commit 28fae0a7.
-- Japanese source pass: every setMessage literal and template was run through
-  translateUiText. 387 of 2887 strings were English; message templates now go
-  through a `{}`-placeholder table (`japaneseMessageTemplates`) and a
-  "prefix: detail" table. What remains is identifiers and technical text.
-  Commits fca77db6, 91fe6b75.
+- Japanese source pass: setMessage literals and templates were extracted and
+  run through translateUiText. 387 of 2887 strings were English; after the
+  `{}`-placeholder table (`japaneseMessageTemplates`) and the "prefix: detail"
+  table, 99 remained. About a dozen of those were operator messages and were
+  fixed by hand; the rest are identifiers, technical text, and templates whose
+  ternary branches are covered by separate entries. Commits fca77db6,
+  91fe6b75.
 - Attribute pass (title, aria-label, placeholder, option) over every
   workspace and tab in the cue-recall fixture: Setup descriptions, I/O
   summaries, corner-pin/aspect/keystone controls, bank/scene controls and the
@@ -200,9 +202,29 @@ on breaks that predate the loop:
   保護中) are Japanese. Left English on purpose: waveform names, "Position
   ms", protocol names, patch-map cell tooltips (U/A addresses), capability
   identifiers.
-- User names stay as typed: label render sites carry `data-no-localize`
-  (564 sites); none found missing. Generic entries such as "Group N",
-  "Camera" or "Still" would still rewrite a user label rendered elsewhere.
+- User names: text render sites mostly carry `data-no-localize` (564 marks;
+  a grep of six common JSX shapes found no unmarked text site). Attributes
+  are different: 48 `title`/`aria-label` sites take a label directly, and
+  some hold cue, bank or clip names. One-word catch-all templates ("Stop {}",
+  "Preview {}", "Selected {}") were removed so they cannot rewrite names such
+  as "Stop Strobe"; check-localization pins that. The clip Stop/Preview
+  aria-labels are screen-reader only and stay English. Exact dictionary words
+  ("Camera", "Still", "Group N") would still rewrite a name that is exactly
+  that word.
+- Re-scan (text, title, aria-label, placeholder, option) over every
+  workspace and sub-tab in the cue-recall, timeline, workspace-operator and
+  patch fixtures: what remains is user data (fixture, cue, bank, clip and
+  composition names, profile names), console and attribute terms, protocol
+  names, capability identifiers, an example file path, and the
+  browser-preview-only backend message. Video output mapping summaries,
+  patch placeholders, the "Pending fixture" patch tooltip and the
+  "CHECKING · … · …" audio tooltip are now Japanese.
+- Translation cost: a string that misses the dictionary takes about 21 µs
+  (20000 timecode strings in 431 ms, Node), acceptable for DOM updates.
+- PID 46300 (the previous release) had exited by 23:07 with no Application
+  Error or WER entry in the event log; treated as a normal close. VL2027 load
+  after relaunch is inferred from a `project_publication` transition at
+  launch, not confirmed on screen.
 - Checks: static chain 52/52, tsc clean, check-localization,
   check-in-app-dialog, check-workspace-operator. check-workspace-header-browser
   needs Playwright, which is not installed locally; the clock pill fit was

@@ -4559,6 +4559,8 @@ const japaneseText: Record<string, string> = {
   "No embedded audio was detected": "内蔵音声は見つかりませんでした",
   "Resize Mapping and Faders panes": "マッピングとフェーダーのペインの大きさを変更",
   "Bundled manufacturer profile tree": "同梱メーカープロファイルの一覧",
+  "label, U1 A24, group": "名前、U1 A24、グループ",
+  "front, movers, floor": "例: front, movers, floor",
   "USB-DMX started after its initial zero frame.": "USB-DMXを開始しました（最初に全チャンネル0のフレームを送信済み）。",
   "Match the selected reference fixture's Yaw, Pitch, and Roll.": "選択中の基準灯体のYaw・Pitch・Rollを揃えます。",
   "Target X": "指定点 X",
@@ -4989,6 +4991,11 @@ const japaneseText: Record<string, string> = {
     "NDI® 6 Runtime は NDI SDK License Agreement に基づき通常版 Windows パッケージに同梱されています (THIRD_PARTY_NOTICES.md / licenses/Processing.NDI.Lib.Licenses.txt)。",
 };
 
+const videoMappingSummaryWords: Record<string, string> = {
+  Aspect: "アスペクト", Lens: "レンズ", Key: "キー", Corners: "コーナー", Blend: "ブレンド",
+  Black: "ブラックレベル", Mask: "マスク", Stage: "ステージ", Fit: "フィット",
+};
+
 const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
   [/^Skipped unsupported files: (.+)$/,
     (names) => `対応していないファイルをスキップしました: ${names}`],
@@ -5336,6 +5343,17 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
     /^(Lighting|Video) automation (.+), (\d+)-(\d+) milliseconds$/,
     (track, label, from, to) => `${translateUiText(track, "ja")}オートメーション ${label}、${from}〜${to}ミリ秒`,
   ],
+  [
+    // Video output mapping summaries: "Aspect Fit 16:9 / Lens -0.05 / … / Mask Off".
+    /^((?:Aspect|Stage) .+ \/ .+)$/,
+    (summary) => summary.split(" / ").map((segment) => segment
+      .replace(/^(Aspect|Lens|Key|Corners|Blend|Black|Mask|Stage|Fit)\b/, (word) => videoMappingSummaryWords[word] ?? word)
+      .replace(/^(アスペクト) (Fit|Fill|Stretch)\b/, (_, word: string, mode: string) => `${word} ${({ Fit: "フィット", Fill: "フィル", Stretch: "ストレッチ" } as Record<string, string>)[mode]}`)
+      .replace(/ (On|Off)$/, (_, state: string) => (state === "On" ? " ON" : " OFF"))).join(" / "),
+  ],
+  [/^(.+) \/ Pending fixture (\d+)$/, (cell, index) => `${cell} / 追加予定の灯体${index}`],
+  [/^Selected (\d+) fixtures?$/, (count) => `灯体を${count}台選択しました`],
+  [/^Selected (.*[\\/].*)$/, (path) => `${path}を選択しました`],
   [
     /^(Stopped|Acquiring|Locked|Hold|Stale|Fault) \/ (Armed|Fenced)$/,
     (phase, output) => `${({ Stopped: "停止", Acquiring: "取得中", Locked: "同期中", Hold: "ホールド", Stale: "同期切れ", Fault: "異常" } as Record<string, string>)[phase]} / ${output === "Armed" ? "待機" : "保護中"}`,
@@ -6099,6 +6117,12 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
   [/^Remove timeline point #(\d+)\?$/, (id) => `タイムラインポイント #${id} を削除しますか？`],
   [/^Source: (.+) · (\d+) ms span$/, (source, ms) => `ソース: ${source} · 長さ ${ms} ms`],
   [/^Source: (.+) · instant trigger$/, (source) => `ソース: ${source} · 即時トリガー`],
+  [
+    // Status tooltips: "CHECKING · <reason> · <message>". Only fires when the first part is an
+    // all-caps state word, so names joined with "·" elsewhere stay as typed.
+    /^([A-Z][A-Z0-9 /-]+ · .+)$/,
+    (status) => status.split(" · ").map((part) => translateUiText(part, "ja")).join(" · "),
+  ],
 ];
 
 export function uiLocaleFromUnknown(value: unknown): UiLocale {
@@ -6193,7 +6217,6 @@ const japaneseMessageTemplates: Array<[string, string]> = [
   ["Syndocal {} is current on the {} channel.", "Syndocal {1}は{2}チャンネルの最新版です。"],
   ["Undid {}.", "「{1}」を元に戻しました。"],
   ["Redid {}.", "「{1}」をやり直しました。"],
-  ["Selected {}", "{1}を選択しました"],
   ["Cannot duplicate {}: no {}ch gap remains in universe {}.", "{1}を複製できません: ユニバース{3}に{2}chの空きがありません。"],
   ["Duplicated {} as {} at U{} A{}-{}.", "{1}を{2}として複製しました（U{3} A{4}-{5}）。"],
   ["Fixture exceeds DMX universe: start {}, footprint {}ch, end {}", "灯体がDMXユニバースに収まりません: 開始{1}、使用{2}ch、終了{3}"],
@@ -6302,8 +6325,6 @@ const japaneseMessageTemplates: Array<[string, string]> = [
   ["Removing projection mapping preset {} is unavailable until a canonical path exists; no state changed.", "プロジェクションマッピングのプリセット「{1}」はまだ削除できません。何も変更していません。"],
   // Catch-all forms stay last so specific messages above win.
   ["Removed {}.", "{1}を削除しました。"],
-  ["Preview {}", "{1}をプレビュー"],
-  ["Stop {}", "{1}を停止"],
 ];
 
 const escapeTemplateText = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

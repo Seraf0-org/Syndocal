@@ -180,12 +180,50 @@ on breaks that predate the loop:
   renderer reload (the probe's locale switch); a normal launch shows
   「プロジェクトを読み込みました」. Not seen in operator use.
 
+## Round 8 — done (Control > Timeline fit, Japanese source and attribute pass)
+
+- Control > Timeline playback: the card header (title and PLAYING/STOPPED
+  badge) is gone; the pane header already shows run state and clock. The
+  transport and cue list sit side by side at every width (container query
+  stacks the buttons 2×2 below 1240 px), so nothing needs scrolling at
+  1366×768, 1600×900 or 1920×1080 in the browser preview, Japanese locale.
+  Commit 28fae0a7.
+- Japanese source pass: every setMessage literal and template was run through
+  translateUiText. 387 of 2887 strings were English; message templates now go
+  through a `{}`-placeholder table (`japaneseMessageTemplates`) and a
+  "prefix: detail" table. What remains is identifiers and technical text.
+  Commits fca77db6, 91fe6b75.
+- Attribute pass (title, aria-label, placeholder, option) over every
+  workspace and tab in the cue-recall fixture: Setup descriptions, I/O
+  summaries, corner-pin/aspect/keystone controls, bank/scene controls and the
+  Show Clock pill (now localized, same terms as elsewhere: 同期中 / 待機 /
+  保護中) are Japanese. Left English on purpose: waveform names, "Position
+  ms", protocol names, patch-map cell tooltips (U/A addresses), capability
+  identifiers.
+- User names stay as typed: label render sites carry `data-no-localize`
+  (564 sites); none found missing. Generic entries such as "Group N",
+  "Camera" or "Still" would still rewrite a user label rendered elsewhere.
+- Checks: static chain 52/52, tsc clean, check-localization,
+  check-in-app-dialog, check-workspace-operator. check-workspace-header-browser
+  needs Playwright, which is not installed locally; the clock pill fit was
+  measured in the preview instead (both spans fit).
+
+## Owner checks (not verifiable from this session)
+
+Layout and Japanese were verified in the browser preview only. Still needed
+on the real machine:
+
+- Control > Timeline in the native window at the owner's real split height.
+- The lock-overlay blackout and Standby ↔ Both switching in the native app.
+- USB-DMX start, stop, rebind and cable-pull recovery on hardware (no device
+  on this PC).
+- The native harness lanes (they need an isolated QA build and maximize the
+  window).
+
 ## Next rounds
 
-- Control > Timeline: done — the pane header carries the transport state and
-  running timecode, so the clock stays visible when the Timeline card sits
-  below the fold (the upper pane is ~250 CSS px tall at the default split; a
-  side-by-side reflow could not fit at 674 CSS px column width).
+- Control > Timeline: done — transport and cue list now sit side by side and
+  fit without scrolling (round 8); the pane header carries state and clock.
 - Output-lease RetainedFaulted after a renderer reload: reload-only (see
   round 7); operators do not reload the renderer. Left for the owner.
 - Edit > Timeline transport shows no numeric timecode while playing (unsure).

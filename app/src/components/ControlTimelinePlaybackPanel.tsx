@@ -100,7 +100,15 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
         title="Timeline"
         titleId="control-playback-title"
         context="Playback"
-        tools={
+        tools={<>
+          {/* The running clock stays in the header: the Timeline card below can
+              sit under the fold at a normal upper/lower split. */}
+          <span class="controlPlaybackHeaderClock" data-playback-header-clock aria-hidden="true">
+            <span class="controlPlaybackBadge" classList={{ engaged: props.timelinePlaying }}>
+              {props.timelinePlaying ? "PLAYING" : "STOPPED"}
+            </span>
+            <b class="tabularNums" data-no-localize>{formatShowTimecode(shownPositionMs())}</b>
+          </span>
           <Show when={props.onOpenTimelineEditor}>
             {(open) => (
               <button type="button" data-playback-open-editor title="Edit Timeline" aria-label="Edit Timeline" onClick={() => open()()}>
@@ -108,7 +116,7 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
               </button>
             )}
           </Show>
-        }
+        </>}
       />
 
       <div class="controlPlaybackBody">

@@ -306,3 +306,17 @@
     overflow: visible;
   }
 }
+
+.controlPlaybackHeaderClock {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: 12px;
+  white-space: nowrap;
+}
+
+.controlPlaybackHeaderClock > b {
+  font-family: var(--theme-font-number);
+  font-size: 22px;
+  line-height: 1.2;
+}

@@ -136,8 +136,10 @@ on breaks that predate the loop:
 
 ## Next rounds
 
-- Control > Timeline: the Timeline card's timecode is clipped at the bottom of
-  the transport column at 2560x1504 (M; reflow, do not shrink).
+- Control > Timeline: done — the pane header carries the transport state and
+  running timecode, so the clock stays visible when the Timeline card sits
+  below the fold (the upper pane is ~250 CSS px tall at the default split; a
+  side-by-side reflow could not fit at 674 CSS px column width).
 - Investigate the output-lease RetainedFaulted state after a renderer reload.
 - Edit > Timeline transport shows no numeric timecode while playing (unsure).
 - Security: "選択中: none" and grant capability options are English.

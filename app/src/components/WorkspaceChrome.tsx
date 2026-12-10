@@ -786,8 +786,8 @@ export function WorkspaceChrome(props: WorkspaceChromeProps) {
               <span class={`pill topbarShowClockStatus ${showClockShell().tone}`}
                 data-show-clock-shell-state={showClockShell().state}
                 aria-label={`Show Clock: ${showClockShell().label}`} title={showClockShell().detail}>
-                <span data-no-localize>Clock</span>
-                <strong data-no-localize>{showClockShell().label}</strong>
+                <span>Clock</span>
+                <strong>{showClockShell().label}</strong>
               </span>
             </section>
             <section><strong>Playback</strong><div class="topbarTransportCluster" role="group" aria-label="Additional show controls">

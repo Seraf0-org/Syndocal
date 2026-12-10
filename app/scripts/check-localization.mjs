@@ -367,6 +367,14 @@ assert.equal(localization.translateUiText("Live", "ja"), "ライブ");
 assert.equal(localization.translateUiText("BO", "ja"), "BO");
 assert.equal(localization.translateUiText("Off", "ja"), "OFF");
 assert.equal(localization.translateUiText("SAFE ZERO", "ja"), "安全ゼロ");
+for (const [english, japanese] of [
+  ["Nothing to undo.", "元に戻す操作はありません。"],
+  ["Locked / Armed", "同期中 / 待機"],
+  ["Stopped / Fenced", "停止 / 保護中"],
+  ["Created Timeline Show 2.", "タイムライン「Show 2」を作成しました。"],
+  ["Removed Bank Main; its Scenes were deleted.", "バンク「Main」とそのシーンを削除しました。"],
+  ["Removed Front Wash.", "Front Washを削除しました。"],
+]) assert.equal(localization.translateUiText(english, "ja"), japanese);
 assert.equal(localization.translateUiText("Undo failed: busy", "ja"), "元に戻せませんでした: 処理待ち");
 assert.equal(
   localization.translateUiText("Timeline creation failed: Universe 2's USB-DMX cable has an incomplete zero transaction", "ja"),

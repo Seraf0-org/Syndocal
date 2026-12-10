@@ -93,8 +93,8 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
         titleId="control-playback-title"
         context="Playback"
         tools={<>
-          {/* The running clock stays in the header: the Timeline card below can
-              sit under the fold at a normal upper/lower split. */}
+          {/* The run state and running clock live in the header, so they stay
+              visible whatever the upper/lower split height. */}
           <span class="controlPlaybackHeaderClock" data-playback-header-clock aria-hidden="true">
             <span class="controlPlaybackBadge">
               {props.timelinePlaying ? "PLAYING" : "STOPPED"}

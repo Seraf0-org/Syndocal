@@ -1,5 +1,6 @@
 /* Control > Timeline: the playback surface for running a show. Every control
-   keeps a 44px+ target and theme tokens only; the body scrolls internally. */
+   keeps a 44px+ target and theme tokens only. The column scrolls only when
+   the split is shorter than both transport cards. */
 .layoutControl.controlModePlayback {
   grid-template-columns: minmax(760px, 1fr);
 }

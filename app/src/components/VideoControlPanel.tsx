@@ -121,10 +121,10 @@ const mediaOperationPhaseLabel = (operation: MediaAssetActiveOperation) => {
   }
 };
 
-const mediaAvailabilityLabel = (availability: MediaAssetAvailability | undefined) => {
+export const mediaAvailabilityLabel = (availability: MediaAssetAvailability | undefined) => {
   switch (availability?.kind) {
     case "available_verified": return "Verified";
-    case "available_unverified": return "Available · not hash-verified";
+    case "available_unverified": return "Not checked";
     case "missing": return "Missing";
     case "hash_mismatch": return "Changed since saved";
     case "unreadable": return "Unreadable";
@@ -282,7 +282,9 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
       </Show>
       <div class="panelHeader">
         <h2>{props.libraryOnly ? "Media Library" : "Video Control"}</h2>
-        <span>{props.libraryOnly ? `${props.mediaLibrary.assets.length} asset(s)` : `${props.layerCount} layer(s)`}</span>
+        <span>{props.libraryOnly
+          ? <><span data-no-localize>{props.mediaLibrary.assets.length}</span> {props.mediaLibrary.assets.length === 1 ? "asset" : "assets"}</>
+          : <><span data-no-localize>{props.layerCount}</span> {props.layerCount === 1 ? "layer" : "layers"}</>}</span>
         <Show when={props.libraryOnly}>
           <details class="videoMixerSourceDisclosure" data-edit-video-import-disclosure>
             <summary aria-label="Import Media">Import Media</summary>
@@ -325,7 +327,7 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
         <header class="videoMixerPaneHeader">
           <div>
             <strong>Clips</strong>
-            <span>{props.layerCount} available</span>
+            <span><span data-no-localize>{props.layerCount}</span> {props.layerCount === 1 ? "layer" : "layers"}</span>
           </div>
           <div class="videoMixerPaneActions">
             <Show when={props.mixer && props.performContext?.renderEffectBrowser}>
@@ -389,7 +391,7 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
           onDrop={event => event.currentTarget.removeAttribute("data-file-drag-over")}>
           <summary>
             <strong>Media Library</strong>
-            <span>{props.mediaLibrary.assets.length} asset(s)</span>
+            <span><span data-no-localize>{props.mediaLibrary.assets.length}</span> {props.mediaLibrary.assets.length === 1 ? "asset" : "assets"}</span>
           </summary>
           <div class="videoMediaLibrarySurface">
             <div class="videoMediaLibraryActions">

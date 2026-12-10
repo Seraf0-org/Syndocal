@@ -128,7 +128,7 @@ export function SetupVideoPanel(props: SetupVideoPanelProps) {
     <section class={props.className} ref={(element) => props.panelRef(element)} tabIndex={-1}>
       <div class="panelHeader">
         <h2>Video Setup</h2>
-        <span>{props.outputs.length} video output(s)</span>
+        <span><span data-no-localize>{props.outputs.length}</span> {props.outputs.length === 1 ? "video output" : "video outputs"}</span>
       </div>
       <div class="videoSetupWorkbench" data-video-setup-scroll>
         <div class="videoSetupOutputDesk">

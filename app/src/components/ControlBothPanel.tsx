@@ -66,7 +66,7 @@ export function ControlBothPanel(props: ControlBothPanelProps) {
               <strong>Live cue</strong>
             </div>
             <span class="controlBothTransportState" data-both-transport={props.timelinePlaying ? "playing" : "stopped"}>
-              {props.timelinePlaying ? "PLAYING" : "STOPPED"}
+              {props.timelinePlaying ? "TIMELINE PLAYING" : "TIMELINE STOPPED"}
             </span>
           </header>
           <dl class="controlBothCueReadout">
@@ -156,8 +156,8 @@ export function ControlBothPanel(props: ControlBothPanelProps) {
       </div>
 
       <footer class="controlBothFooter" aria-label="Combined output truth">
-        <span>DMX {props.enabledDmxOutputCount}/{props.dmxOutputCount}</span>
-        <span>Video {props.enabledVideoOutputCount}/{props.videoOutputCount}</span>
+        <span><span>DMX outputs on</span> <span data-no-localize>{props.enabledDmxOutputCount}/{props.dmxOutputCount}</span></span>
+        <span><span>Video outputs on</span> <span data-no-localize>{props.enabledVideoOutputCount}/{props.videoOutputCount}</span></span>
         <span>Timecode <b class="tabularNums" data-no-localize>{props.timecode}</b></span>
       </footer>
     </section>

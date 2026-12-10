@@ -264,14 +264,14 @@ export function MappingViewportControls(props: MappingViewportControlsProps) {
   return (
     <>
       <div class="mappingViewportControls" data-mapping-viewport-readout>
-        <span>Tool</span>
-        <strong>{props.stageTool.charAt(0).toUpperCase() + props.stageTool.slice(1)}</strong>
-        <span>Fixtures</span>
+        {/* Value before its noun: label/value pairs read as shifted ("38
+            Surfaces"). The tool rail already shows the active tool. */}
         <strong>{props.fixtureCount}</strong>
-        <span>Surfaces</span>
+        <span>{props.fixtureCount === 1 ? "fixture" : "fixtures"}</span>
         <strong>{props.outputCount}</strong>
-        <span>Objects</span>
+        <span>{props.outputCount === 1 ? "surface" : "surfaces"}</span>
         <strong>{props.objectCount}</strong>
+        <span>{props.objectCount === 1 ? "object" : "objects"}</span>
       </div>
       <div class={props.cursorReadout ? "mappingCursorReadout active" : "mappingCursorReadout"}>
         {props.cursorReadout ?? "Move over the stage"}

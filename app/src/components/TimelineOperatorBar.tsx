@@ -212,7 +212,7 @@ export function TimelineOperatorBar(props: TimelineOperatorBarProps) {
       <button type="button" classList={{ active: loopEnabled() }} aria-pressed={loopEnabled()} disabled={props.loopRegion === null} title={loopEnabled() ? "Disable loop (Break)" : "Enable or arm loop"} data-timeline-loop-toggle onClick={() => void props.onSetLoopEnabled(!loopEnabled())}>Loop</button>
       <button type="button" title="Halve loop length" disabled={props.loopRegion === null} onClick={() => void props.onScaleLoop("half")}>1/2</button>
       <button type="button" title="Double loop length" disabled={props.loopRegion === null} onClick={() => void props.onScaleLoop("double")}>×2</button>
-      <output class={`timelineLoopState ${props.loopRuntime.status}`} aria-live="polite" data-no-localize>{props.loopRuntime.status === "armed" ? "ARMED" : props.loopRuntime.status === "looping" ? `LOOP ×${props.loopRuntime.wrap_count}` : "OFF"}</output>
+      <output class={`timelineLoopState ${props.loopRuntime.status}`} aria-live="polite" data-no-localize>{props.loopRuntime.status === "armed" ? "ARMED" : props.loopRuntime.status === "looping" ? `LOOP ×${props.loopRuntime.wrap_count}` : "LOOP OFF"}</output>
     </div>
   );
   return (

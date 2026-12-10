@@ -43,7 +43,7 @@ export function MappingFixtureSelectionToolsPanel(props: MappingFixtureSelection
         <span>
           {hasSelection()
             ? `${props.selectedCount} picked / ${props.filteredCount}`
-            : `${props.filteredCount} fixture(s)`}
+            : <><span data-no-localize>{props.filteredCount}</span> {props.filteredCount === 1 ? "fixture" : "fixtures"}</>}
         </span>
       </div>
       <div class="mappingSearchPanel">

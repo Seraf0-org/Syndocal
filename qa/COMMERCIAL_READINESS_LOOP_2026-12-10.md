@@ -53,9 +53,30 @@ Not run: `check-media-health-browser.mjs` (Playwright is not installed here).
 - The suspected blackout flicker was the verification probe pressing the
   top-bar DMX button (its "DMX" text matched first); not an app bug.
 
+## Round 4 — done (second Fable audit: Setup Lighting/Video/Security, Edit Video/Timeline, Control Lighting/Both/Timeline)
+
+- Edit > Video: the Clips header said "0 available" while counting layers; it
+  now says "N layers". Media Properties shows the availability label
+  ("Not checked", "Verified", ...) instead of the raw kind id.
+- Control > Both: the Lighting card's transport pill is "TIMELINE STOPPED /
+  PLAYING" (it is the timeline state); footer reads "DMX outputs on 0/1 ·
+  Video outputs on 0/0".
+- Stage readout: value before noun ("38 fixtures 0 surfaces 9 objects"); the
+  duplicate "Tool Select" readout is gone (the tool rail shows it).
+- New Output screen picker shows "Display 2 · 1920x1080", not `\\.\DISPLAY2`.
+- Timeline loop readout says "LOOP OFF" rather than a bare "OFF".
+- DMX table: "Refresh status" merged into "Rescan devices" (USB state also
+  polls every 2 s).
+- Visible "(s)" plurals fixed in Setup Video, Edit Video, patch map and the
+  stage Selections count.
+
 ## Next rounds
 
-- DMX table: Refresh status / Rescan devices are near-synonyms; the "Safety
-  blackout engaged" pill reads as a button.
-- Fresh Fable audit of screens not yet reviewed (Edit > Video, Setup >
-  Lighting patch, Security, Timeline inspector) before deciding the loop is done.
+- Setup > Security (AI access) reads as a developer console: keep status,
+  paired clients, Pair and Revoke all visible; fold exact grants / operation
+  consent into an advanced disclosure (M).
+- Edit > Video Media Properties: Layer groups form shows under the empty
+  state; put it in its own closed disclosure.
+- Control > Lighting has two EDIT/LIVE toggles (desk arrange vs fader write).
+- Timeline toolbar Speed/Repeat resize modes have no group caption.
+- Control > Both shows no safety-blackout state while Timeline does.

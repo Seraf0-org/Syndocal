@@ -47,9 +47,9 @@ const displayNumberFromNativeName = (name: string): number | undefined => {
 export const videoDisplayTargetSummary = (
   monitor: VideoDisplayMonitorDescriptor,
 ): VideoDisplayTargetSummary => ({
-  // Windows exposes names such as `\\.\\DISPLAY2`. Keep that human-readable
-  // name in the selector, but strip only the exact device-path syntax from the
-  // wire label. The array index is only a fallback for non-Windows names.
+  // Windows exposes names such as `\\.\\DISPLAY2`. Both the selector and the
+  // wire label show "Display N"; the device path is not an operator name. The
+  // array index is only a fallback for non-Windows names.
   label: `Display ${displayNumberFromNativeName(monitor.name) ?? monitor.index + 1}`,
   displayName: monitor.name.trim() || `Display ${monitor.index + 1}`,
   width: monitor.physicalWidth,
@@ -161,7 +161,7 @@ export function VideoOutputCreatePanel(props: VideoOutputCreatePanelProps) {
 
   const monitorLabel = (monitor: VideoDisplayMonitorDescriptor) => {
     const target = videoDisplayTargetSummary(monitor);
-    return `${target.displayName} · ${target.width}x${target.height}`;
+    return `${target.label} · ${target.width}x${target.height}`;
   };
 
   const selectMonitor = (identity: string) => {

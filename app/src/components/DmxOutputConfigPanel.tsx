@@ -422,9 +422,12 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
                   disabled={busy() || (transport() === "Usb" ? (!selectedPort() || usb().length >= 4 || !props.usbDmxUniverses || props.usbDmxUniversesStale) : network().length >= 256)}
                   onClick={add}>Add
                 </button>
+                {/* One rescan both lists the ports and refreshes each USB universe's
+                    state: operators never had to tell those two apart. */}
                 <button
                   disabled={busy()}
-                  onClick={() => void props.onRescanSerialPorts()}>Rescan devices
+                  data-dmx-rescan-devices
+                  onClick={() => void Promise.all([props.onRescanSerialPorts(), props.onRefreshUsbDmxUniverses()])}>Rescan devices
                 </button>
               </div>
             </td>
@@ -459,10 +462,6 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
         data-dmx-universe-reload
         disabled={busy()}
         onClick={reload}>Reload
-      </button>
-      <button
-        disabled={busy()}
-        onClick={() => void props.onRefreshUsbDmxUniverses()}>Refresh status
       </button>
     </div>
     <Show

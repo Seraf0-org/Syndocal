@@ -562,7 +562,7 @@ export function DmxPatchMapPanel(props: DmxPatchMapPanelProps) {
                 </output>
                 <div class="dmxUniverseOverviewMeta">
                   <span>{props.universeMaps.length} universe(s)</span>
-                  <span>{props.fixtureCount} fixture(s)</span>
+                  <span><span data-no-localize>{props.fixtureCount}</span> {props.fixtureCount === 1 ? "fixture" : "fixtures"}</span>
                   <span>{props.plannedAddressSummary}</span>
                 </div>
                 <For each={props.universeMaps}>

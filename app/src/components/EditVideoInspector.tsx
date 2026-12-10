@@ -1,4 +1,5 @@
 import { videoSourceKindLabel } from "../videoHelpers";
+import { mediaAvailabilityLabel } from "./VideoControlPanel";
 import { createEffect, createMemo, createSignal, For, on, onMount, Show, type ComponentProps } from "solid-js";
 import type { MediaAssetAvailability, MediaAssetSummary } from "../types";
 import { VideoIsfEffectPanel } from "./VideoIsfEffectPanel";
@@ -54,7 +55,7 @@ export function EditVideoInspector(props: EditVideoInspectorProps) {
             <strong data-no-localize>{asset().label}</strong>
             <dl>
               <div><dt>Source</dt><dd data-no-localize>{videoSourceKindLabel(asset().source.kind)}</dd></div>
-              <div><dt>Availability</dt><dd data-no-localize>{props.availabilityById[asset().id]?.kind ?? "Not checked"}</dd></div>
+              <div><dt>Availability</dt><dd>{mediaAvailabilityLabel(props.availabilityById[asset().id])}</dd></div>
             </dl>
           </>}
         </Show>

@@ -1,3 +1,4 @@
+import { dmxConnectionState } from "../dmxUniverseTable";
 import { rememberMidiInputName } from "../midiInputPreference";
 import { Show } from "solid-js";
 import "./SyncPanels.css";
@@ -284,7 +285,7 @@ export function SetupIoWorkspaceView(props: { model: SetupIoWorkspaceViewModel; 
           <SetupIoConnectionDeck
             activeId={activeIoConnection()}
             onActiveId={setActiveIoConnection}
-            outputEnabled={output().enabled}
+            dmxState={dmxConnectionState(snapshot().dmx_outputs.length > 0 ? snapshot().dmx_outputs : [snapshot().output], usbDmxUniverses(), usbDmxUniversesStale(), snapshot().safety_blackout_engaged)}
             audioOutputSummary={audioOutputController.summary()}
             audioOutputState={audioOutputController.view().state}
             audioOutputStateTone={audioOutputController.stateTone()}

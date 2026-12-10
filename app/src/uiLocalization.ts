@@ -479,6 +479,8 @@ const japaneseText: Record<string, string> = {
   "Output off: no active output lease on this machine": "出力オフ: このマシンには有効な出力リースがありません",
   "Fenced": "保護中",
   "Output off": "出力オフ",
+  "Output on": "出力オン",
+  "No universes": "ユニバースなし",
   "No blackout was applied. Standby: this machine is not driving outputs.": "ブラックアウトは適用されませんでした。スタンバイ: このマシンは出力を制御していません。",
   "No blackout was applied. Fenced: outputs are held while the machine output role changes.": "ブラックアウトは適用されませんでした。保護中: 出力ロールの切り替え中は出力が保留されています。",
   "No blackout was applied. Output off: no active output lease on this machine.": "ブラックアウトは適用されませんでした。出力オフ: このマシンには有効な出力リースがありません。",

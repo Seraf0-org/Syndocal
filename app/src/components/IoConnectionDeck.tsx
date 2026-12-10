@@ -32,7 +32,7 @@ export interface SetupIoConnectionDeckProps {
   activeId: IoConnectionId;
   onActiveId: (id: IoConnectionId) => void;
   renderWorkbench: (id: IoConnectionId) => JSX.Element;
-  outputEnabled: boolean;
+  dmxState: { state: string; tone: IoConnectionStateTone };
   audioOutputSummary: string;
   audioOutputState: string;
   audioOutputStateTone?: IoConnectionStateTone;
@@ -186,8 +186,8 @@ export function SetupIoConnectionDeck(props: SetupIoConnectionDeckProps) {
       id: "dmx",
       label: "DMX",
       summary: "Output + input",
-      state: props.outputEnabled ? "Output enabled" : "Output disabled",
-      stateTone: props.outputEnabled ? "ok" : "idle",
+      state: props.dmxState.state,
+      stateTone: props.dmxState.tone,
     },
     {
       id: "audio",

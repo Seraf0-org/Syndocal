@@ -25,13 +25,22 @@ never written).
 
 Not run: `check-media-health-browser.mjs` (Playwright is not installed here).
 
-## Next rounds
+## Round 2 — done
 
-State logic (verify against engine/output state before changing, native gate):
-- DMX card "Output disabled" vs Sync "Output enabled": derive one card state
-  from real output state (blackout, device, enabled universes), not the lease.
-- Audio card header stays "Ready" while the Timeline route reports a problem.
-- Top-bar DMX / VID / ALL: add a readable state word or tooltip; behaviour unchanged.
+- The Setup DMX card read the legacy single-output `enabled` flag, so it said
+  "Output disabled" whatever the universe table held. It now derives one state
+  from the table's own truth: Status unavailable > Fault > Not connected >
+  Blackout > Output on > Output off / No universes (`dmxConnectionState`,
+  rules tested in `check-dmx-universe-table.mjs`). Native check with VL2027:
+  card "Not connected" (warning) matches the COM5 row.
+- Audio header vs Timeline route: the contradiction came from the false
+  "Topology changed" fixed in round 1; no separate change.
+- Top-bar DMX / VID / ALL already carry state tooltips, aria-pressed and an
+  engaged style; left unchanged.
+- `check-vj-first-run.mjs` fails on the unchanged baseline too (its
+  `createFirstRunVjShow` anchor no longer exists); not caused by this loop.
+
+## Next rounds
 
 Layout (viewport checks; check the completion flow before restructuring):
 - Sync tab: lead with this computer's output state, fold standby/lease/takeover

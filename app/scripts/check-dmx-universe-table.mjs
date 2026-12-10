@@ -31,3 +31,20 @@ assert.throws(()=>validateUniverseTablePlan({network:[],usb:[{universe:0,enabled
 assert.throws(()=>validateUniverseTablePlan({network:[],usb:[{universe:2,enabled:true}]},{bindings:[],cables:[],persistenceError:null},false,true),/Select a device/);
 assert.equal(universeTableSignature([],status),universeTableSignature([],{...status,cables:[{...cable,detail:'new detail',liveFrameQueued:true,routeStatusRevision:'40'}]}));
 console.log('DMX table plan: exact sentinel, disabled legacy serial rows outside the network table, explicit legacy U0, empty/256 network routes, active fault truth, blackout/stale/device identity fences passed.');
+{
+  const {dmxConnectionState}=load('dmxUniverseTable');
+  const net={...row,target_ip:'10.0.0.5',port:6454,enabled:true};
+  const cable=(patch)=>({slot:0,universe:0,routeStatusRevision:'1',active:false,zeroFrameQueued:false,zeroFramePhysicalWriteCompleted:false,liveFrameQueued:false,workerShutdownCompleted:true,faulted:false,detail:'',...patch});
+  const usb=(state,cablePatch)=>({bindings:[{...binding,state}],cables:cablePatch?[cable(cablePatch)]:[],persistenceError:null});
+  const s=(...args)=>dmxConnectionState(...args).state;
+  assert.equal(s([],null,false,false),'No universes','an empty table has nothing to send');
+  assert.equal(s([{...net,enabled:false}],null,false,false),'Output off');
+  assert.equal(s([net],null,false,false),'Output on','an enabled network route is live output');
+  assert.equal(s([],usb('selected_and_present',{active:true}),false,false),'Output on','an active USB cable is live output');
+  assert.equal(s([net],null,false,true),'Blackout','the safety blackout overrides live routes');
+  assert.equal(s([net],usb('stale_or_missing'),false,true),'Not connected','a configured but unplugged device outranks the blackout');
+  assert.equal(s([net],usb('selected_and_present',{faulted:true}),false,true),'Fault','a faulted cable outranks everything else');
+  assert.equal(s([net],usb('selected_and_present',{faulted:true}),true,true),'Status unavailable','stale USB status is never reported as a live state');
+  assert.equal(dmxConnectionState([net],null,false,false).tone,'ok');
+}
+console.log('dmx connection card state ok');

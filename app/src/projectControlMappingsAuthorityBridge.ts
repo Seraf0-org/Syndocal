@@ -1,4 +1,4 @@
-import { mediaFileName } from "./mediaFileTypes";
+import { mediaFileName } from "./mediaFileTypes.ts";
 import {
   projectAuthorityHasDirtyMappings,
   type ProjectAuthoritySyncState,

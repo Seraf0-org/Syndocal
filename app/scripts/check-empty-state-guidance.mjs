@@ -31,7 +31,7 @@ const expectedGuidance = [
   ["../src/components/SetupMappingWorkspace.tsx", "Select a fixture in the patch grid or list to edit its setup."],
   ["../src/components/PatchFixtureFormPanel.tsx", "Choose a fixture profile above to arm patching."],
   ["../src/components/TouchFixturePickerPanel.tsx", "Patch one in Setup &gt; Patch."],
-  ["../src/components/TouchVideoPanel.tsx", "Add one in Setup &gt; Output."],
+  ["../src/components/TouchVideoPanel.tsx", "Add one with Import Media in Edit > Video."],
   ["../src/components/VideoLayerListPanel.tsx", "Add a file, still, or input above."],
   ["../src/components/VideoClipGridPanel.tsx", "VJ Program is created Off and Blackout. No output window opens automatically."],
 ];

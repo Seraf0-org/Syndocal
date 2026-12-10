@@ -70,7 +70,7 @@ export function EditVideoInspector(props: EditVideoInspectorProps) {
           <Show when={advancedOpen()}>
             <div class="editVideoLayerFx" data-edit-video-layer-fx>
               <p>Layer effects apply to the selected layer, independently of the selected media asset.</p>
-              <Show when={selectedLayer()} fallback={<div class="emptyState">Add a layer in Setup Video to edit its effects.</div>}>
+              <Show when={selectedLayer()} fallback={<div class="emptyState">Add a layer with Import Media to edit its effects.</div>}>
                 <label>
                   Video FX layer
                   <select data-edit-video-fx-layer aria-label="Video FX layer" value={selectedLayer()?.id ?? ""}

@@ -83,6 +83,26 @@ Not run: `check-media-health-browser.mjs` (Playwright is not installed here).
   by scrolling the panel (security-advanced phase), so that needs a contract
   change first.
 
+## Consolidation after round 5
+
+- Ran every static `scripts/*.mjs` check that needs no browser or app launch
+  and compared against `4e24a029` (before round 1) and `b08a245a`.
+  29 fail at HEAD; 24 of those already failed before round 1 (environment or
+  platform checks such as macOS artifacts, ASIO, warning ratchet). Rounds 3–5
+  added none. Rounds 1–2 added five, now fixed:
+  - `projectControlMappingsAuthorityBridge.ts` imported `./mediaFileTypes`
+    without the `.ts` extension that Node's type-stripping loader needs, which
+    broke check-project-authority, check-project-mapping-cas-recovery,
+    check-project-mapping-flush-single-flight and check-project-recovery-e3.
+  - check-empty-state-guidance pinned the old TouchVideoPanel text that
+    pointed at a "Setup > Output" tab that does not exist.
+- The Edit Video FX empty state now points at Import Media like the Control
+  video empty state.
+- Fresh launch shows the DMX safety blackout engaged with the project's own
+  blackout false. The engine latches safety blackout when a bound USB-DMX
+  cable fails activation (`independent_usb_dmx.rs`), and COM5 is absent on
+  this machine; most likely that, not the earlier probe misclick. Not proven.
+
 ## Next rounds
 
 - Timeline toolbar Speed/Repeat resize modes have no group caption.

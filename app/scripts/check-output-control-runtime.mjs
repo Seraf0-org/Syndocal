@@ -1736,8 +1736,8 @@ assert.match(
 );
 assert.match(tableApplySource, /workerShutdownCompleted[\s\S]*liveFrameQueued[\s\S]*zeroFrameQueued/,
   "new table Apply preflight preserves physical-worker shutdown and zero-write fences");
-assert.match(tableApplySource, /cable\.faulted && !context\.safetyBlackoutEngaged/,
-  "faulted USB recovery remains safety-blackout-only");
+assert.match(tableApplySource, /cable\.faulted && !held/,
+  "faulted USB recovery still runs only while DMX is held (by the operator's state or the app's own hold)");
 assert.match(
   engineShowSerialDmxStatusSource,
   /fn require_show_serial_dmx_enable_admission[\s\S]*status\.active \|\| status\.live_frame_queued[\s\S]*!status\.worker_shutdown_completed[\s\S]*status\.zero_frame_queued[\s\S]*!status\.faulted[\s\S]*status\.faulted && \(!safety_authority_engaged \|\| !physical_s0_latched\)/,

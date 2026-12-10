@@ -155,6 +155,16 @@ on breaks that predate the loop:
   blackout on and off. Control > Timeline/Both and the Setup DMX header show
   ordinary Blackout / Outputs live, never 安全ブラックアウト. Full app Rust
   suite: 2370 passed.
+- Stage 1 regression found and fixed: USB-DMX cables start, stop, rebind and
+  recover only while the engine's zero-first S0 latch is engaged, and the
+  operator had no engage control once project open stopped leaving it latched.
+  Setup DMX Apply and the legacy worker stop now hold the latch themselves for
+  the duration of the change and always release it afterwards
+  (`holdOutputsForUsbChange`, `applyDmxUniverseTable` `holdOutputs`); covered
+  by check-dmx-universe-apply. Not exercised on hardware (no USB-DMX device on
+  this PC).
+- Stage 2 was handed to Sol (task107) but Codex hit its usage limit until
+  2026-12-11 03:31; the Argon run was blocked by the agent permission check.
 - Stage 2 (tranche, not inline): remove the engine S0 authority, the
   `safety_blackout_engage_v1` command, the agent capability, the USB-DMX
   "engage S0 before stop" workflow and its pinned checks/copy.

@@ -163,6 +163,8 @@ interface OutputDiagnosticsControllerOptions {
   serialPorts: Accessor<SerialPortSummary[]>;
   setSerialPorts: Setter<SerialPortSummary[]>;
   safetyBlackout: Accessor<boolean>;
+  /** Hold DMX dark while a USB-DMX cable starts or stops; see applyDmxUniverseTable. */
+  holdOutputsForUsbChange?: () => Promise<(() => Promise<void>) | null>;
 }
 
 export function createOutputDiagnosticsController(options: OutputDiagnosticsControllerOptions) {
@@ -582,8 +584,13 @@ export function createOutputDiagnosticsController(options: OutputDiagnosticsCont
   const stopShowSerialDmxSafetyBlackoutRoute = async () => {
     const authority = options.captureProjectAuthorityIdentity();
     serialDmxStatusPoller.invalidate();
+    let releaseHold: (() => Promise<void>) | null = null;
     try {
       if (!options.isProjectAuthorityIdentityCurrent(authority)) return;
+      // The worker stops only under the zero-first latch; hold DMX for it.
+      if (!options.safetyBlackout() && options.holdOutputsForUsbChange) {
+        releaseHold = await options.holdOutputsForUsbChange();
+      }
       const lease = selectOnlyActiveOutputLease(
         await queryOutputLeaseAuthority(options.invoke),
         ["lighting", "video"],
@@ -598,6 +605,7 @@ export function createOutputDiagnosticsController(options: OutputDiagnosticsCont
       if (!options.isProjectAuthorityIdentityCurrent(authority)) return;
       options.setMessage(String(error));
     } finally {
+      if (releaseHold) await releaseHold();
       await refreshAuthoritativeSerialDmxRuntimeStatuses();
     }
   };
@@ -847,6 +855,7 @@ export function createOutputDiagnosticsController(options: OutputDiagnosticsCont
           usbStatus: freshUsb, usbStatusStale: false,
           safetyBlackoutEngaged: options.safetyBlackout(),
           legacyRouteActive: freshUsb.legacyRouteActive,
+          holdOutputs: options.holdOutputsForUsbChange,
           isCurrent,
           ensureAuthority: async () => { requireCurrent(); await ensureBothOutputLease(authority); requireCurrent(); },
           stopUsb: universe => usbAction("stop_usb_dmx_universe_route", universe),

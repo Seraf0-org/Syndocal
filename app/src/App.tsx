@@ -6154,6 +6154,16 @@ function createAppView() {
     serialPorts,
     setSerialPorts,
     safetyBlackout: () => snapshot().safety_blackout_engaged,
+    // USB-DMX cables start and stop only under the engine's zero-first latch.
+    // The app holds and releases it around the change; the operator never sees it.
+    holdOutputsForUsbChange: async () => {
+      if (snapshot().safety_blackout_engaged) return null;
+      await targetBlackout.engageSafetyBlackout();
+      if (!snapshot().safety_blackout_engaged) {
+        throw new Error("DMX could not be held for the USB-DMX change; nothing was started or stopped.");
+      }
+      return () => targetBlackout.releaseSafetyBlackout();
+    },
   });
   const audioOutputController = createAudioOutputController({
     invoke,

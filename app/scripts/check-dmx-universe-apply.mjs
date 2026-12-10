@@ -28,6 +28,10 @@ f=fixture({usbStatus:{...empty,bindings:[binding()],cables:[cable()]}});await ap
 for(const plan of [{network:[],usb:[]},{network:[],usb:[{universe:0,enabled:false}]},{network:[],usb:[{universe:0,enabled:true,port:port2}]}]){
  f=fixture({safetyBlackoutEngaged:false,usbStatus:{...empty,bindings:[binding()],cables:[cable()]}});await assert.rejects(applyDmxUniverseTable(plan,f.ctx),/blackout/);assert.deepEqual(f.calls,['refresh']);
 }
+// With a hold provider the app holds DMX itself for USB changes and always releases it.
+{const hold=[];f=fixture({safetyBlackoutEngaged:false,holdOutputs:async()=>{hold.push('hold');return async()=>{hold.push('release');};}});await applyDmxUniverseTable(combined,f.ctx);assert.deepEqual(hold,['hold','release']);assert.deepEqual(f.calls,['authority','bind 0','network','start 0','refresh']);}
+{const hold=[];f=fixture({safetyBlackoutEngaged:false,usbStatus:{...empty,bindings:[binding()],cables:[cable()]},holdOutputs:async()=>{hold.push('hold');return async()=>{hold.push('release');};}});f.setFail('stop 0');await assert.rejects(applyDmxUniverseTable({network:[],usb:[]},f.ctx),DmxUniverseApplyError);assert.deepEqual(hold,['hold','release']);}
+{const hold=[];f=fixture({safetyBlackoutEngaged:false,holdOutputs:async()=>{hold.push('hold');return async()=>{hold.push('release');};}});await applyDmxUniverseTable({network:[network],usb:[]},f.ctx);assert.deepEqual(hold,[]);}
 for(const patch of [{usbStatusStale:true},{usbStatus:null},{legacyRouteActive:true}]){f=fixture(patch);await assert.rejects(applyDmxUniverseTable(combined,f.ctx),/Refresh|previous USB/);assert.deepEqual(f.calls,['refresh']);}
 for(const failure of ['authority','bind 0','network','start 0']){
  f=fixture();f.setFail(failure);await assert.rejects(applyDmxUniverseTable(combined,f.ctx),err=>{assert(err instanceof DmxUniverseApplyError);assert.match(String(err.cause),new RegExp('source '+failure));assert.match(err.message,/Confirmed completed stages:/);assert(!err.completedStages.includes(failure));return true;});

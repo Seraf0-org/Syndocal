@@ -501,7 +501,7 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
         data-dmx-legacy-usb-active>
         <p
           class="fieldError"
-          role="alert">A previous USB-DMX output is still running. Engage safety blackout, stop it, then refresh status before applying.
+          role="alert">A previous USB-DMX output is still running. Stop it, then refresh status before applying.
         </p>
         <button
           disabled={busy() || !props.safetyBlackoutEngaged}

@@ -1536,6 +1536,24 @@ mod tests {
     const MEDIA: &str = "2222222222222222222222222222222222222222222222222222222222222222";
     const KEY: &str = "4242424242424242424242424242424242424242424242424242424242424242";
 
+    /// A loopback UDP address no other test in this process is handed.
+    /// Binding port 0 and dropping the probe let a parallel test's own port-0
+    /// bind take that ephemeral port before this test rebound it (os error
+    /// 10048). Ports come from a per-process counter in 30000-39999, below the
+    /// OS ephemeral range; a port another program holds is skipped.
+    fn reserved_loopback_address() -> std::net::SocketAddr {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let base = std::process::id().wrapping_mul(7919);
+        loop {
+            let slot = base.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % 10_000;
+            let address = std::net::SocketAddr::from(([127, 0, 0, 1], 30_000 + slot as u16));
+            if std::net::UdpSocket::bind(address).is_ok() {
+                return address;
+            }
+        }
+    }
+
     fn request(
         role: ShowClockIpcRole,
         bind_address: String,
@@ -1600,12 +1618,8 @@ mod tests {
 
     #[test]
     fn primary_and_standby_workers_lock_over_paired_loopback_and_stop_cleanly() {
-        let primary_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let standby_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let primary_address = primary_probe.local_addr().unwrap();
-        let standby_address = standby_probe.local_addr().unwrap();
-        drop(primary_probe);
-        drop(standby_probe);
+        let primary_address = reserved_loopback_address();
+        let standby_address = reserved_loopback_address();
 
         let primary = ShowClockIpcState::default();
         let standby = ShowClockIpcState::default();
@@ -1680,9 +1694,7 @@ mod tests {
         // appear on the wire.
         let spoof = UdpSocket::bind("127.0.0.1:0").unwrap();
         let primary_address = spoof.local_addr().unwrap();
-        let standby_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let standby_address = standby_probe.local_addr().unwrap();
-        drop(standby_probe);
+        let standby_address = reserved_loopback_address();
         let mut standby_request = request(
             ShowClockIpcRole::Standby,
             standby_address.to_string(),
@@ -1775,12 +1787,8 @@ mod tests {
         standby_session: &str,
         samples: &[AuthenticatedShowClockSample],
     ) -> ShowClockIpcStatus {
-        let primary_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let standby_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let primary_address = primary_probe.local_addr().unwrap();
-        let standby_address = standby_probe.local_addr().unwrap();
-        drop(primary_probe);
-        drop(standby_probe);
+        let primary_address = reserved_loopback_address();
+        let standby_address = reserved_loopback_address();
         let mut standby_request = request(
             ShowClockIpcRole::Standby,
             standby_address.to_string(),
@@ -1824,12 +1832,8 @@ mod tests {
         samples: &[AuthenticatedShowClockSample],
         rejected: u64,
     ) -> ShowClockIpcStatus {
-        let primary_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let standby_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let primary_address = primary_probe.local_addr().unwrap();
-        let standby_address = standby_probe.local_addr().unwrap();
-        drop(primary_probe);
-        drop(standby_probe);
+        let primary_address = reserved_loopback_address();
+        let standby_address = reserved_loopback_address();
         let mut standby_request = request(
             ShowClockIpcRole::Standby,
             standby_address.to_string(),
@@ -1930,9 +1934,7 @@ mod tests {
 
     #[test]
     fn failed_replacement_bind_leaves_the_process_fenced_and_stopped() {
-        let active_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let active_address = active_probe.local_addr().unwrap();
-        drop(active_probe);
+        let active_address = reserved_loopback_address();
         let state = ShowClockIpcState::default();
         state
             .start(request(
@@ -1963,12 +1965,8 @@ mod tests {
 
     #[test]
     fn authenticated_action_is_scheduled_and_manual_rearm_clears_old_generation() {
-        let primary_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let standby_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let primary_address = primary_probe.local_addr().unwrap();
-        let standby_address = standby_probe.local_addr().unwrap();
-        drop(primary_probe);
-        drop(standby_probe);
+        let primary_address = reserved_loopback_address();
+        let standby_address = reserved_loopback_address();
 
         let primary = ShowClockIpcState::default();
         let standby = ShowClockIpcState::default();
@@ -2061,9 +2059,7 @@ mod tests {
 
     #[test]
     fn primary_arm_requires_confirmation_and_dispatches_through_local_engine() {
-        let primary_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let primary_address = primary_probe.local_addr().unwrap();
-        drop(primary_probe);
+        let primary_address = reserved_loopback_address();
         let engine = EngineHandle::start_for_tests(DmxOutputConfig {
             enabled: false,
             ..DmxOutputConfig::default()
@@ -2137,9 +2133,7 @@ mod tests {
 
     #[test]
     fn stale_clock_state_revokes_local_output_permit_before_queue_poll() {
-        let primary_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let primary_address = primary_probe.local_addr().unwrap();
-        drop(primary_probe);
+        let primary_address = reserved_loopback_address();
         let config = ShowClockConfig::try_from(request(
             ShowClockIpcRole::Primary,
             primary_address.to_string(),

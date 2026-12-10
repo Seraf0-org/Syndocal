@@ -263,14 +263,28 @@ mod tests {
         .unwrap()
     }
 
+    /// A loopback UDP address no other test in this process is handed.
+    /// Binding port 0 and dropping the probe let a parallel test's own port-0
+    /// bind take that ephemeral port before this test rebound it (os error
+    /// 10048). Ports come from a per-process counter in 30000-39999, below the
+    /// OS ephemeral range; a port another program holds is skipped.
+    fn reserved_loopback_address() -> std::net::SocketAddr {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let base = std::process::id().wrapping_mul(7919);
+        loop {
+            let slot = base.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % 10_000;
+            let address = std::net::SocketAddr::from(([127, 0, 0, 1], 30_000 + slot as u16));
+            if std::net::UdpSocket::bind(address).is_ok() {
+                return address;
+            }
+        }
+    }
+
     #[test]
     fn paired_loopback_round_trips_signed_sample_without_discovery() {
-        let receiver_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let sender_probe = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let receiver_addr = receiver_probe.local_addr().unwrap();
-        let sender_addr = sender_probe.local_addr().unwrap();
-        drop(receiver_probe);
-        drop(sender_probe);
+        let receiver_addr = reserved_loopback_address();
+        let sender_addr = reserved_loopback_address();
         let receiver = ShowClockLanTransport::bind(receiver_addr, sender_addr).unwrap();
         let sender = ShowClockLanTransport::bind(sender_addr, receiver_addr).unwrap();
         let expected = sample();
@@ -357,11 +371,9 @@ mod tests {
 
     #[test]
     fn malformed_paired_datagrams_are_dropped_without_ending_receive() {
-        let receiver_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let receiver_addr = receiver_socket.local_addr().unwrap();
+        let receiver_addr = reserved_loopback_address();
         let sender_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         let sender_addr = sender_socket.local_addr().unwrap();
-        drop(receiver_socket);
         let receiver = ShowClockLanTransport::bind(receiver_addr, sender_addr).unwrap();
         let mut hostile = hostile_datagrams();
         // Larger than the receive buffer: truncated on Unix, discarded with

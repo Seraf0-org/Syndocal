@@ -45146,6 +45146,20 @@ fn play_video_layer_audio_monitor(
     result
 }
 
+/// A fresh output-device inventory invalidates only an applied explicit-device
+/// Timeline route whose recorded device topology no longer matches. Follow
+/// PROGRAM owns no device of its own, and a runtime with nothing applied has
+/// nothing to invalidate: listing devices must not tear either of them down.
+fn cue_audio_inventory_invalidates_applied_route(
+    applied: Option<&timeline_cue_audio::MachineTimelineCueAudioSettingsV1>,
+    observed_fingerprint: &str,
+) -> bool {
+    applied.is_some_and(|settings| {
+        settings.route == timeline_cue_audio::TimelineCueAudioRoute::ExplicitDevice
+            && settings.topology_fingerprint.as_deref() != Some(observed_fingerprint)
+    })
+}
+
 #[tauri::command]
 async fn list_audio_output_devices(state: State<'_, AppState>) -> Result<Vec<String>, String> {
     #[cfg(all(target_os = "windows", target_arch = "x86_64", feature = "asio"))]
@@ -45189,16 +45203,10 @@ async fn list_audio_output_devices(state: State<'_, AppState>) -> Result<Vec<Str
             if lifecycle.observed_topology_fingerprint.as_deref() != Some(&fingerprint) {
                 lifecycle.topology_generation = lifecycle.topology_generation.saturating_add(1);
             }
+            let topology_changed =
+                cue_audio_inventory_invalidates_applied_route(lifecycle.applied.as_ref(), &fingerprint);
             lifecycle.observed_topology_fingerprint = Some(fingerprint);
             lifecycle.endpoints = endpoints;
-            let topology_changed = lifecycle
-                .applied
-                .as_ref()
-                .filter(|settings| {
-                    settings.route == timeline_cue_audio::TimelineCueAudioRoute::ExplicitDevice
-                })
-                .and_then(|settings| settings.topology_fingerprint.as_deref())
-                != lifecycle.observed_topology_fingerprint.as_deref();
             if topology_changed {
                 retired = lifecycle.attachment.take();
                 lifecycle.applied = None;
@@ -92884,6 +92892,31 @@ pub(crate) mod tests {
         assert_eq!(status.lifecycle, TimelineCueAudioLifecycle::Fault);
         assert_eq!(status.applied_settings, None);
         assert_eq!(status.resolved_device_name, None);
+    }
+
+    #[test]
+    fn device_inventory_only_invalidates_a_stale_explicit_device_route() {
+        let follow = timeline_cue_audio::MachineTimelineCueAudioSettingsV1::default();
+        assert!(
+            !cue_audio_inventory_invalidates_applied_route(Some(&follow), "fp-now"),
+            "Follow PROGRAM owns no device, so listing devices must keep it running"
+        );
+        assert!(
+            !cue_audio_inventory_invalidates_applied_route(None, "fp-now"),
+            "nothing applied has nothing to invalidate"
+        );
+        let explicit = |fingerprint: Option<&str>| timeline_cue_audio::MachineTimelineCueAudioSettingsV1 {
+            route: timeline_cue_audio::TimelineCueAudioRoute::ExplicitDevice,
+            device_name: Some("Speakers".to_owned()),
+            topology_fingerprint: fingerprint.map(str::to_owned),
+            ..follow.clone()
+        };
+        assert!(!cue_audio_inventory_invalidates_applied_route(Some(&explicit(Some("fp-now"))), "fp-now"));
+        assert!(cue_audio_inventory_invalidates_applied_route(Some(&explicit(Some("fp-old"))), "fp-now"));
+        assert!(
+            cue_audio_inventory_invalidates_applied_route(Some(&explicit(None)), "fp-now"),
+            "an explicit route without a recorded topology stays fail-closed"
+        );
     }
 
     #[test]

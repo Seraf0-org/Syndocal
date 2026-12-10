@@ -16999,6 +16999,10 @@ impl TimelineCueAudioRuntime {
         };
         let router_state = match output_router.snapshot() {
             Ok(snapshot) => snapshot.state,
+            // A Timeline/PROGRAM output open briefly owns the Router. Keep
+            // the current lifecycle and observe again on the next tick; a
+            // Fault here fenced off the very Timeline prepare holding it.
+            Err(audio_output_router::Error::RouterOperationInProgress) => return,
             Err(error) => {
                 self.retire_timeline_cue_attachment_for_router_state(
                     TimelineCueAudioLifecycle::Fault,
@@ -20624,6 +20628,14 @@ impl MediaAudioSyncRuntime {
                             playback.sync_to_video_layers(&snapshot.layers);
                         }
                     }
+                    // The Router is briefly taken while this worker's own
+                    // Timeline prepare (or a PROGRAM job) opens an output.
+                    // That is not a transport failure: skip this tick and
+                    // observe again on the next one. Failing closed here
+                    // cancelled the very prepare that held the Router, so
+                    // Timeline audio never committed and retried forever.
+                    #[cfg(all(target_os = "windows", target_arch = "x86_64", feature = "asio"))]
+                    let mut asio_router_busy = false;
                     #[cfg(all(target_os = "windows", target_arch = "x86_64", feature = "asio"))]
                     let asio_timeline_transport_error = match (
                         worker_output_router.as_ref(),
@@ -20659,6 +20671,10 @@ impl MediaAudioSyncRuntime {
                                 }
                             }
                             Ok(_) => None,
+                            Err(audio_output_router::Error::RouterOperationInProgress) => {
+                                asio_router_busy = true;
+                                None
+                            }
                             Err(error) => {
                                 Some(router_error("Timeline transport observation", error))
                             }
@@ -20673,6 +20689,10 @@ impl MediaAudioSyncRuntime {
                                 )
                             }
                             Ok(_) => None,
+                            Err(audio_output_router::Error::RouterOperationInProgress) => {
+                                asio_router_busy = true;
+                                None
+                            }
                             Err(error) => {
                                 Some(router_error("Timeline transport observation", error))
                             }
@@ -20700,7 +20720,8 @@ impl MediaAudioSyncRuntime {
                     let applied_projection_authority =
                         snapshot.timeline_audio.source_projection_authority;
                     #[cfg(all(target_os = "windows", target_arch = "x86_64", feature = "asio"))]
-                    let allow_timeline_audio_sync = asio_timeline_transport_error.is_none();
+                    let allow_timeline_audio_sync =
+                        asio_timeline_transport_error.is_none() && !asio_router_busy;
                     #[cfg(not(all(
                         target_os = "windows",
                         target_arch = "x86_64",
@@ -37304,6 +37325,31 @@ fn set_timeline_playing_asio_linearized(
     }
 }
 
+/// Read the Router state, waiting out a bounded output open/close that has
+/// the Router taken for IO (for example a Timeline prepare opening PROGRAM).
+/// Those operations are short; rejecting Play/Pause because one happened to
+/// be in flight made transport commands fail at random.
+#[cfg(all(target_os = "windows", target_arch = "x86_64", feature = "asio"))]
+fn router_snapshot_after_io(
+    slot: &audio_output_router::RouterSlot,
+    budget: Duration,
+) -> Result<audio_output_router::Snapshot, audio_output_router::Error> {
+    let deadline = Instant::now() + budget;
+    loop {
+        match slot.snapshot() {
+            Err(audio_output_router::Error::RouterOperationInProgress)
+                if Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            other => return other,
+        }
+    }
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64", feature = "asio"))]
+const TIMELINE_PLAY_ROUTER_IO_WAIT: Duration = Duration::from_millis(1_500);
+
 #[tauri::command]
 fn set_timeline_playing(state: State<'_, AppState>, playing: bool) -> Result<(), String> {
     #[cfg(all(target_os = "windows", target_arch = "x86_64", feature = "asio"))]
@@ -37312,7 +37358,7 @@ fn set_timeline_playing(state: State<'_, AppState>, playing: bool) -> Result<(),
             .audio_output_router
             .as_ref()
             .map(|slot| {
-                slot.snapshot()
+                router_snapshot_after_io(slot, TIMELINE_PLAY_ROUTER_IO_WAIT)
                     .map(|snapshot| snapshot.state)
                     .map_err(|error| router_error("Timeline Play state", error))
             })

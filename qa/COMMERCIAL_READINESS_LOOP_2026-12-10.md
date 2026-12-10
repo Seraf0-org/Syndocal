@@ -346,6 +346,28 @@ media generated with ffmpeg, project copies in the session scratchpad):
   group?" dialog follows a patch.
 - Save -> reopen of the copy keeps 39 fixtures, both VJ layers and slots,
   the Spout output, layer Invert and output Invert.
+- Drag evidence on the final build: a Control > Lighting group fader driven
+  7 % -> 100 % over 3 s (about six polls) stayed the same mounted element
+  and its readout followed every step.
+- Regression rerun on the final build (select shim + surface memo): scene
+  Warm White trigger/release; live direction Forward survives a workspace
+  switch and Reset returns Authored; timeline position advances while
+  playing and holds while paused; Crossfade Take shows Preview -> Fading in
+  -> LIVE with "Now live: bars.".
+- Select shim audit: no `<select multiple>`; the two option-level
+  `selected=` selects either bind no value (clip inspector) or bind the
+  same value (FX tempo count), so the shim cannot fight them.
+- Fixed: audio-only library assets (reference audio) no longer offer "Add
+  layer" or "Seamless loop".
+- FX browser legend: on the final build "Try = Preview · Add = LIVE" fits.
+  The category chips share one row with search in narrow panes and scroll
+  sideways (wheel scrolls them; by design, to keep the Inspector short).
+  Native: audio assets show only Verify / Relink; clips keep Add layer and
+  Seamless loop. Scoped FX panels use
+  `<Index>`, so removing an output in the middle hands its open state and
+  picked FX to the next output (rare, harmless).
+- Owner checks: Relink picker and ISF file dialog (native dialogs), and a
+  physical fader drag on the touch surface.
 - **Open, owner decision (S for VJ):** the first-run "VJ Program" output is
   created Off and blacked out (`safe_first_run_vj_output`), and nothing in
   the app can turn an output's own Off/Blackout back on: the legacy

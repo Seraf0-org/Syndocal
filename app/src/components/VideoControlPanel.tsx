@@ -440,6 +440,11 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
                     );
                     const thumbnail = () => props.mediaLibrary.thumbnails[asset.id];
                     const relinkable = () => asset.source.kind === "File" || asset.source.kind === "StillImage";
+                    // Reference audio shares the library but has no picture to put on a layer.
+                    const audioOnly = () => {
+                      const metadata = asset.source.metadata;
+                      return Boolean(metadata?.has_audio && metadata.width == null && metadata.height == null);
+                    };
                     return (
                       <article
                         class={`videoMediaLibraryItem availability-${availability()?.kind ?? "unknown"}${props.selectedMediaAssetId === asset.id ? " selected" : ""}`}
@@ -512,7 +517,7 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
                           >
                             Relink…
                           </button>
-                          <Show when={props.mediaLibrary.onAddAsLayer && (asset.source.kind === "File" || asset.source.kind === "StillImage")}>
+                          <Show when={props.mediaLibrary.onAddAsLayer && (asset.source.kind === "File" || asset.source.kind === "StillImage") && !audioOnly()}>
                             <button
                               class="primary"
                               data-media-library-add-layer
@@ -523,7 +528,7 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
                               Add layer
                             </button>
                           </Show>
-                          <Show when={props.mediaLibrary.onMakeSeamlessLoop && asset.source.kind === "File"}>
+                          <Show when={props.mediaLibrary.onMakeSeamlessLoop && asset.source.kind === "File" && !audioOnly()}>
                             <button
                               data-media-library-seamless-loop
                               disabled={!props.mediaLibrary.backendAvailable || (props.mediaLibrary.seamlessLoopBusyAssetId ?? null) !== null}

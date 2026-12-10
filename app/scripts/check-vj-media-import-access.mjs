@@ -987,3 +987,12 @@ assert.equal(mediaAccess({ layers: fullBank.length, mixer: true, firstRunAvailab
 
 console.log("VJ media-import access static contract ok: guarded empty states, populated normal/mixer exclusivity, accessible names, scoped overlay CSS, and full bank/page reachability verified");
 console.log("Limitation: this checker reads source and exercises policy fixtures; it does not mount components or establish browser/native rendered reachability.");
+
+// Reference audio lives in the same library but has no picture: it must not
+// offer Add layer or Seamless loop.
+{
+  const panel = await readFile(new URL("../src/components/VideoControlPanel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /const audioOnly = \(\) => \{[\s\S]*?metadata\?\.has_audio && metadata\.width == null && metadata\.height == null/, "audio-only assets are recognised");
+  assert.match(panel, /onAddAsLayer && \(asset\.source\.kind === "File" \|\| asset\.source\.kind === "StillImage"\) && !audioOnly\(\)/, "audio-only assets do not offer Add layer");
+  assert.match(panel, /onMakeSeamlessLoop && asset\.source\.kind === "File" && !audioOnly\(\)/, "audio-only assets do not offer Seamless loop");
+}

@@ -102,7 +102,7 @@ export function TouchVideoPanel(props: TouchVideoPanelProps) {
       </Show>
       </div>
       <div class="touchVideoSurface" hidden={surface() !== "layers"} role="tabpanel">
-      <Show when={props.layers.length > 0} fallback={<p class="empty">No video layers. Add one in Setup &gt; Output.</p>}>
+      <Show when={props.layers.length > 0} fallback={<p class="empty">{"No video layers. Add one with Import Media in Edit > Video."}</p>}>
         <div class="touchVideoDeckGrid">
           <For each={props.layers}>
             {(layer) => {

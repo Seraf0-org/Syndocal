@@ -691,7 +691,7 @@ const normalView = (): AudioOutputView => ({
   spare: null,
   catalogGeneration: 0,
   state: "Ready",
-  reason: "Normal WASAPI is selected.",
+  reason: "Using the Windows default output.",
 });
 
 const emptyOptions = (): AudioOutputOptions => ({

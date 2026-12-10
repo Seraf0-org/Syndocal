@@ -29,7 +29,7 @@ export const timelineCueAudioLifecycleLabel = (status: TimelineCueAudioStatus): 
     case "running": return "Running";
     case "missing_device": return "Missing device";
     case "ambiguous_device": return "Ambiguous device";
-    case "topology_changed": return "Topology changed";
+    case "topology_changed": return "Audio devices changed";
     case "stalled": return "Stalled";
     case "fault": return "Fault";
   }
@@ -174,7 +174,7 @@ export function TimelineCueAudioRoutingPanel(props: TimelineCueAudioRoutingPanel
 
       <div class="audioOutputTimelineCueAudioBody">
         <p class="audioOutputTimelineCueAudioPolicy" role="note">
-          Devices are enumerated from the current Windows WDM output catalogue. Missing or duplicate names remain unselectable until an exact current endpoint is chosen.
+          Only outputs Windows reports right now are listed. A missing device, or one whose name appears twice, can't be chosen until you pick the exact device.
         </p>
         <label class="audioOutputField" data-audio-output-field="timeline-cue-route">
           <span>Timeline route</span>

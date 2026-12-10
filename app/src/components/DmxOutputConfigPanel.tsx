@@ -141,7 +141,7 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
       return cable.liveFrameQueued ? "Sending" : "Active";
     if (cable && !cable.workerShutdownCompleted)
       return "Shutdown pending";
-    return binding?.state === "selected_and_present" ? "Stopped" : "Device unavailable";
+    return binding?.state === "selected_and_present" ? "Stopped" : "Not connected";
   };
   const usbPending = (row: DmxUniverseTablePlan["usb"][number]) => Boolean(row.port) || usbTableRows(props.usbDmxUniverses).find(value => value.universe === row.universe)?.enabled !== row.enabled;
   return (
@@ -411,7 +411,7 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
                 </select>
               </Show>
             </td>
-            <td>{total()} outputs
+            <td>{total()} {total() === 1 ? "output" : "outputs"}
             </td>
             <td>
               <div

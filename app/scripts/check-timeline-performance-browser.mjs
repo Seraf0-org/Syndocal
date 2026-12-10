@@ -1511,7 +1511,7 @@ try {
     assert.match(state.followState, /transitioning 50%/);
     assert.deepEqual(
       [state.followRuntimeDetails, state.followRuntimeBadges >= 1, state.operatorFollowState, state.operatorFollowAbort, state.followAbortButtons >= 1, state.followAbortShortTargets],
-      [1, true, "Follow: transitioning 50%", 1, true, 0],
+      [1, true, "Follow: Transitioning 50%", 1, true, 0],
       "Visible Operator and Performance Timeline surfaces expose runtime Follow truth with 44px abort targets",
     );
     assert.equal(await evaluate(client, `(() => {

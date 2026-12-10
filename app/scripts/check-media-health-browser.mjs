@@ -77,16 +77,16 @@ try {
     assert.equal(await page.locator('[data-media-health-row]').count(), 8, `${label}: the camera asset is not listed as a file`);
     const headings = await page.$$eval('[data-media-health-group] > h3', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim()));
     assert.deepEqual(headings, ja
-      ? ['欠損 (4)', '読み取り不能 (1)', 'ハッシュ不一致 (1)', '未検証 (1)', '利用可能 (1)']
-      : ['Missing (4)', 'Unreadable (1)', 'Hash mismatch (1)', 'Not verified (1)', 'Available (1)'], `${label}: group headings`);
+      ? ['欠損 (4)', '読み取り不能 (1)', '保存後に変更 (1)', '未確認 (1)', '検証済み (1)']
+      : ['Missing (4)', 'Unreadable (1)', 'Changed since saved (1)', 'Not checked (1)', 'Verified (1)'], `${label}: group headings`);
 
     // Path, size and last check per asset.
     const intro = page.locator('[data-media-health-row="1"]');
     assert.equal(await intro.locator('.mediaHealthPath').innerText(), 'D:\\old\\Intro.mp4', `${label}: path`);
-    assert.equal(await intro.locator('[data-media-health-size]').innerText(), '1.0 MiB', `${label}: size`);
+    assert.equal(await intro.locator('[data-media-health-size]').innerText(), '1.0 MB', `${label}: size`);
     assert.equal(await intro.locator('[data-media-health-checked]').innerText(), tx('Not checked', '未確認'), `${label}: never checked`);
     const good = page.locator('[data-media-health-row="8"]');
-    assert.equal(await good.locator('[data-media-health-size]').innerText(), '5.0 GiB', `${label}: large size`);
+    assert.equal(await good.locator('[data-media-health-size]').innerText(), '5.0 GB', `${label}: large size`);
     assert.match(await good.locator('[data-media-health-checked]').innerText(), ja ? /^確認時刻\s+\d{2}:\d{2}:\d{2}$/ : /^Checked\s+\d{2}:\d{2}:\d{2}$/, `${label}: last check time`);
     assert.equal(await page.locator('[data-media-health-row="7"] [data-media-health-size]').innerText(), '', `${label}: unknown size is blank`);
     assert.match(await page.locator('[data-media-health-row="5"] .mediaHealthDetail').innerText(), /Access is denied/, `${label}: unreadable reason`);

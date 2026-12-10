@@ -653,7 +653,7 @@ for (const [source, expectedJapanese] of [
   ["Verified", "検証済み"],
   ["Available · not hash-verified", "利用可能・ハッシュ未検証"],
   ["Missing", "欠損"],
-  ["Hash mismatch", "ハッシュ不一致"],
+  ["Changed since saved", "保存後に変更"],
   ["Unreadable", "読み取り不能"],
   ["Live source · inspected", "ライブソース・検証済み"],
   ["Verify before placement", "配置前に検証"],

@@ -70,7 +70,7 @@ const mediaAssetAvailabilityLabel = (availability: MediaAssetAvailability | unde
     case "available_verified": return "Verified";
     case "available_unverified": return "Available · not hash-verified";
     case "missing": return "Missing";
-    case "hash_mismatch": return "Hash mismatch";
+    case "hash_mismatch": return "Changed since saved";
     case "unreadable": return "Unreadable";
     case "live_source": return "Live source · inspected";
     default: return "Verify before placement";
@@ -174,7 +174,7 @@ export function TimelineSourceShelf(props: TimelineSourceShelfProps) {
           <span class="sceneMatrixFlashBadge">FLASH</span>
         </Show>
         <Show when={cue.replace_group}>
-          <span class="sceneMatrixReplaceBadge">Replace group</span>
+          <span class="sceneMatrixReplaceBadge" title="Replace group" aria-label="Replace group">Replace</span>
         </Show>
         <Show when={cue.super_scene}>
           <span class="sceneMatrixKindBadge superScene timelineExternalSuperSceneMark" data-timeline-source-super-scene={cue.id} data-no-localize>

@@ -123,11 +123,22 @@ export function groupMediaHealthRows(rows: readonly MediaHealthRow[]): MediaHeal
     .filter((group) => group.rows.length > 0);
 }
 
-/** Binary-prefixed size (KiB, MiB, GiB) with one decimal; empty when unknown. */
+/**
+ * Path for an on-screen row: the file and its folder, without the leading
+ * folders that carry the Windows user name. The full path stays in a tooltip.
+ */
+export function compactMediaPath(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  if (parts.length <= 3) return path;
+  const separator = path.includes("\\") ? "\\" : "/";
+  return `…${separator}${parts.slice(-2).join(separator)}`;
+}
+
+/** Size in 1024-based KB, MB, GB as Windows Explorer shows it; empty when unknown. */
 export function formatMediaByteSize(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return "";
   if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const units = ["KiB", "MiB", "GiB", "TiB"];
+  const units = ["KB", "MB", "GB", "TB"];
   let value = bytes / 1024;
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }

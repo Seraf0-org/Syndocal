@@ -126,7 +126,7 @@ const mediaAvailabilityLabel = (availability: MediaAssetAvailability | undefined
     case "available_verified": return "Verified";
     case "available_unverified": return "Available · not hash-verified";
     case "missing": return "Missing";
-    case "hash_mismatch": return "Hash mismatch";
+    case "hash_mismatch": return "Changed since saved";
     case "unreadable": return "Unreadable";
     case "live_source": return "Live source";
     default: return "Not checked";

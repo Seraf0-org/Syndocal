@@ -144,7 +144,7 @@ export function VideoPerformDesk(props: VideoControlPanelProps) {
         titleId="video-perform-title"
         tools={<>
           <section class="videoPerformHealth" data-video-perform-region="health" aria-label="Media and monitor health">
-            <strong>Media health</strong><span title={errors() || undefined}><Show when={errors()} fallback={<><span>Assets</span>: <span data-no-localize>{props.mediaLibrary.assets.length}</span> · <span>Not verified</span>: <span data-no-localize>{unchecked()}</span></>}>{error => <span data-no-localize>{error()}</span>}</Show></span>
+            <strong>Media health</strong><span title={errors() || undefined}><Show when={errors()} fallback={<><span>Assets</span>: <span data-no-localize>{props.mediaLibrary.assets.length}</span> <Show when={unchecked() > 0}> · <span>Not checked</span>: <span data-no-localize>{unchecked()}</span></Show></>}>{error => <span data-no-localize>{error()}</span>}</Show></span>
             <button type="button" data-media-health-open title="See which media files are missing or changed, and fix them" onClick={() => mediaHealthDialog.showModal()}>Details</button>
             <Show when={fxProblems().length > 0}>
               <button type="button" data-fx-problems-open onClick={() => fxProblemsDialog.showModal()}>Effect problems</button>

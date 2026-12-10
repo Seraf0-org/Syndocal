@@ -16626,14 +16626,15 @@ function createAppView() {
     }
   };
 
+  // The status line is on screen during shows and screen shares: name the
+  // file only, never the folder path that carries the Windows user name.
   const loadedProjectMessage = (result: ProjectLoadResult) => {
-    const profileLabel = result.profiles.length === 1 ? "1 embedded profile" : `${result.profiles.length} embedded profiles`;
-    const mappingLabel = `${result.midi_mappings?.length ?? 0} MIDI / ${result.osc_mappings?.length ?? 0} OSC / ${result.dmx_mappings?.length ?? 0} DMX / ${result.dj_track_triggers?.length ?? 0} DJ Link mappings`;
+    const fileName = mediaFileName(result.path);
     const warnings = result.warnings ?? [];
     const warningLabel = warnings.length === 1 ? "1 validation warning" : `${warnings.length} validation warnings`;
     return warnings.length > 0
-      ? `Loaded project ${result.path} (${profileLabel}; ${mappingLabel}; ${warningLabel}): ${warnings.join(" | ")}`
-      : `Loaded project ${result.path} (${profileLabel}; ${mappingLabel})`;
+      ? `Loaded project ${fileName} (${warningLabel}): ${warnings.join(" | ")}`
+      : `Loaded project ${fileName}`;
   };
 
   const applyProjectAuthorityBundle = (

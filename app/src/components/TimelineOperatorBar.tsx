@@ -1,6 +1,7 @@
 import { createSignal, onCleanup, Show } from "solid-js";
 import type { TimelineContextDrawer, TimelineDeskSurface } from "../uiModes";
 import type {
+  TimelineFollowRuntimeStatus,
   TimelineFollowRuntimeSummary,
   TimelineFollowAbortFocusFence,
   TimelineFollowSummary,
@@ -151,9 +152,19 @@ export function TimelineOperatorBar(props: TimelineOperatorBarProps) {
       : { a_ms: Math.min(current?.a_ms ?? 0, Math.max(0, position - 1)), b_ms: Math.max(position, (current?.a_ms ?? 0) + 1), enabled: current?.enabled ?? false, musical_length_beats: current?.musical_length_beats ?? null };
     void props.onSetLoopRegion(next);
   };
+  const followStatusLabel: Record<TimelineFollowRuntimeStatus, string> = {
+    idle: "Idle",
+    pending: "Armed",
+    armed: "Armed",
+    transitioning: "Transitioning",
+    settling: "Settling",
+    held: "Held",
+    fault: "Fault",
+    aborting: "Aborting",
+  };
   const followStatus = () => props.followRuntime.waiting_for_pedal_start
     ? "Waiting for Pedal 1"
-    : props.followRuntime.status === "pending" ? "armed" : props.followRuntime.status;
+    : followStatusLabel[props.followRuntime.status];
   const abortFollowFromOperator = async (button: HTMLButtonElement) => {
     props.followAbortFocusFence.schedule(await props.onAbortFollow(), () => button.focus(), requestAnimationFrame);
   };

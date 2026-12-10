@@ -1,3 +1,4 @@
+import { mediaFileName } from "./mediaFileTypes";
 import {
   projectAuthorityHasDirtyMappings,
   type ProjectAuthoritySyncState,
@@ -285,7 +286,7 @@ export const applyProjectPublicationTerminalBridge = async (
     options.applyRuntimeStatus(saved);
     if (options.authorityIsCurrent(saved, options.currentAuthority())) {
       if (status.targetPath) options.rememberRecentPath(status.targetPath);
-      options.setMessage(status.targetPath ? `Saved project ${status.targetPath}` : "Saved project.");
+      options.setMessage(status.targetPath ? `Saved project ${mediaFileName(status.targetPath)}` : "Saved project.");
       return;
     }
   }

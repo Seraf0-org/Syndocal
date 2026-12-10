@@ -4,6 +4,7 @@ import { ndiInputHealthTitle, type NdiInputHealthRow } from "../ndiInputHealth";
 import {
   MEDIA_HEALTH_ATTENTION_STATES,
   buildMediaHealthRows,
+  compactMediaPath,
   formatMediaByteSize,
   groupMediaHealthRows,
   summarizeMediaHealth,
@@ -45,16 +46,16 @@ export interface MediaHealthDialogProps {
 const stateTitle: Record<MediaHealthState, string> = {
   missing: "Missing",
   unreadable: "Unreadable",
-  hash_mismatch: "Hash mismatch",
-  unverified: "Not verified",
-  available: "Available",
+  hash_mismatch: "Changed since saved",
+  unverified: "Not checked",
+  available: "Verified",
 };
 
 const stateExplanation: Record<MediaHealthState, string> = {
   missing: "The file is not at the path the project recorded.",
   unreadable: "The file is there but could not be read.",
   hash_mismatch: "The file at this path has different content than the project recorded. Relink the right file, or adopt a different one after confirming.",
-  unverified: "Not hash-checked on this machine yet. Use Verify All.",
+  unverified: "Not checked on this computer yet. Use Verify All.",
   available: "Present and matching the recorded content.",
 };
 
@@ -226,7 +227,7 @@ export function MediaHealthDialog(props: MediaHealthDialogProps) {
             <option value="missing">Missing</option>
             <option value="unreadable">Unreadable</option>
             <option value="hash_mismatch">Changed</option>
-            <option value="available">Available</option>
+            <option value="available">Verified</option>
           </select>
         </label>
         <Show when={props.onScanRelinkFolder && props.onApplyRelinkRequests}>
@@ -388,7 +389,7 @@ export function MediaHealthDialog(props: MediaHealthDialogProps) {
                     <li class="mediaHealthRow" data-media-health-row={row.assetId} data-state={row.state}>
                       <div class="mediaHealthRowMain">
                         <strong data-no-localize>{row.label}</strong>
-                        <span class="mediaHealthPath" data-no-localize title={row.path}>{row.path}</span>
+                        <span class="mediaHealthPath" data-no-localize title={row.path}>{compactMediaPath(row.path)}</span>
                         <Show when={row.detail}><small class="mediaHealthDetail" data-no-localize>{row.detail}</small></Show>
                       </div>
                       <div class="mediaHealthRowMeta">

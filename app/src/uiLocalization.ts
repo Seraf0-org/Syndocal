@@ -35,6 +35,8 @@ const japaneseText: Record<string, string> = {
   "Device unavailable": "デバイスを確認できません",
   "· Not applied": "· 未適用",
   "outputs": "出力",
+  "output": "出力",
+  "Not connected": "未接続",
   "Refresh status": "状態を更新",
   "Reload": "再読込",
   "Changes pending. Apply updates network outputs and USB-DMX devices. If a device fails, completed changes remain; reload the refreshed settings.": "変更は未適用です。「適用」でネットワーク出力とUSB-DMXを更新します。途中で失敗した場合は適用済みの変更が残るため、現在の設定を再読込してください。",
@@ -895,7 +897,7 @@ const japaneseText: Record<string, string> = {
   "Layer transport & capture": "レイヤーの再生とキャプチャ",
   PLAYING: "再生中",
   STOPPED: "停止中",
-  "Normal WASAPI is selected.": "通常のWASAPIを選択中です。",
+  "Using the Windows default output.": "Windowsの既定の出力を使用中です。",
   "Audio capture backend unavailable.": "音声入力のバックエンドを利用できません。",
   "Local-only mode: connections are restricted to this computer.": "ローカル専用モード：このPCからの接続だけを受け付けます。",
   "Control Learn closed. Existing mappings remain active.": "Control Learnを閉じました。既存の割り当ては有効のままです。",
@@ -1251,8 +1253,8 @@ const japaneseText: Record<string, string> = {
   "Normal WASAPI uses the Windows default PROGRAM output. Timeline media clips, Guide, and Click can use the exact Windows output selected below.":
     "通常WASAPIはWindowsの既定PROGRAM出力を使います。Timelineのメディア音源・Guide・Clickには、下で選択した正確なWindows出力を使えます。",
   "Choose the Windows output for Timeline media, Guide, and Click.": "Timelineメディア、Guide、Clickに使うWindows出力を選択します。",
-  "Devices are enumerated from the current Windows WDM output catalogue. Missing or duplicate names remain unselectable until an exact current endpoint is chosen.":
-    "デバイスは現在のWindows WDM出力一覧から取得します。見つからない名前や重複名は、現在の正確なエンドポイントを選ぶまで選択できません。",
+  "Only outputs Windows reports right now are listed. A missing device, or one whose name appears twice, can't be chosen until you pick the exact device.":
+    "Windowsが現在認識している出力だけを表示します。見つからない機器や同じ名前が2つある機器は、正確な機器を選ぶまで選択できません。",
   "Timeline route": "Timeline経路",
   "Timeline authoring audio route": "Timeline制作音声経路",
   "Follow PROGRAM output": "PROGRAM出力に追従",
@@ -1290,7 +1292,7 @@ const japaneseText: Record<string, string> = {
   "Loading settings": "設定を読み込み中",
   "Missing device": "デバイスが見つかりません",
   "Ambiguous device": "デバイスが曖昧です",
-  "Topology changed": "トポロジー変更",
+  "Audio devices changed": "音声デバイスが変わりました",
   Stalled: "停止中",
   "Restart required": "再起動が必要",
   Waiting: "待機中",
@@ -2459,7 +2461,7 @@ const japaneseText: Record<string, string> = {
   Cancelled: "取り消し済み",
   "Two Primary sessions were detected; recording stays off until only one remains.":
     "Primaryが2台検出されました。1台になるまで録画は停止したままです。",
-  "Hash mismatch": "ハッシュ不一致",
+  "Changed since saved": "保存後に変更",
   "Hashing / probing": "ハッシュ／メタデータ検査中",
   "Import media": "メディアを読み込み",
   "import issue(s)": "読み込み上の問題",
@@ -2511,7 +2513,7 @@ const japaneseText: Record<string, string> = {
   "The file is not at the path the project recorded.": "プロジェクトに記録されたパスにファイルがありません。",
   "The file is there but could not be read.": "ファイルはありますが、読み取れませんでした。",
   "The file at this path has different content than the project recorded. Relink the right file, or adopt a different one after confirming.": "このパスのファイルは、プロジェクトに記録された内容と異なります。正しいファイルを再リンクするか、確認のうえ別のファイルを採用してください。",
-  "Not hash-checked on this machine yet. Use Verify All.": "このマシンではまだハッシュを検証していません。「すべて検証」を実行してください。",
+  "Not checked on this computer yet. Use Verify All.": "このコンピューターではまだ確認していません。「すべて検証」を実行してください。",
   "Present and matching the recorded content.": "ファイルがあり、記録された内容と一致しています。",
   "Relink missing from folder…": "見つからないファイルをフォルダーから再リンク…",
   "No file is missing": "見つからないファイルはありません",
@@ -3078,6 +3080,9 @@ const japaneseText: Record<string, string> = {
   idle: "待機",
   armed: "待機準備",
   transitioning: "移行中",
+  Transitioning: "移行中",
+  Settling: "確定中",
+  Aborting: "中止中",
   settling: "確定中",
   held: "保持",
   fault: "異常",
@@ -3795,7 +3800,6 @@ const japaneseText: Record<string, string> = {
   "Open Edit > Video": "編集 > 映像を開く",
   "No video layer yet. Import media to prepare clips.": "映像レイヤーがありません。メディアを読み込んでクリップを準備してください。",
   "Choose a video layer to prepare clips.": "映像レイヤーを選んでクリップを準備してください。",
-  "No video layers. Add one in Setup &gt; Output.": "映像レイヤーがありません。セットアップ > 出力で追加してください。",
   "No video targets in this scope.": "この範囲に映像対象がありません。",
   "Node graph preview": "ノードグラフプレビュー",
   "Non-zero": "非ゼロ",
@@ -5683,13 +5687,13 @@ const japanesePatterns: Array<[RegExp, (...matches: string[]) => string]> = [
   [/^(\d+) MB downloaded$/, (megabytes) => `${megabytes} MB ダウンロード済み`],
   [/^Saved project (.+)$/, (path) => `プロジェクトを保存しました: ${path}`],
   [
-    /^Loaded project (.+) \((.+); (\d+) validation warnings?\): (.+)$/,
-    (path, profiles, count, detail) => {
+    /^Loaded project (.+) \((\d+) validation warnings?\): (.+)$/,
+    (path, count, detail) => {
       const warnings = detail.split(" | ").map((warning) => warning.replace(
         /^Cue (.+) '(.+)' references fixture group '(.+)', but no fixture carries that group$/,
         "キュー $1 '$2' が参照する灯体グループ '$3' を持つ灯体がありません",
       ));
-      return `プロジェクトを読み込みました: ${path}（${profiles}、検証警告 ${count}件）: ${warnings.join(" | ")}`;
+      return `プロジェクトを読み込みました: ${path}（検証警告 ${count}件）: ${warnings.join(" | ")}`;
     },
   ],
   [/^Loaded project (.+)$/, (detail) => `プロジェクトを読み込みました: ${detail}`],

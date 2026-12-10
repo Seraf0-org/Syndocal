@@ -1193,6 +1193,7 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
             selectedGroupId={selectedFixtureGroupFilter()}
             selectedGroupFixtureIds={filteredFixtures().map((fixture) => fixture.id)}
             selectedGroupLabel={selectedFixtureGroupLabel()}
+            hasPatchedFixtures={snapshot().fixtures.length > 0}
             valueForControl={(control) => {
               const fixture = selectedControlReferenceFixture();
               return fixture ? faderValue(fixture.id, control.attribute, control.default_value) : control.default_value;

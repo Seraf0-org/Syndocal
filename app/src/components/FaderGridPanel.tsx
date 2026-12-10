@@ -43,6 +43,8 @@ interface FaderGridPanelProps {
   /** Members a group-selected fader writes; Learn maps each of them. */
   selectedGroupFixtureIds?: readonly number[];
   selectedGroupLabel?: string | null;
+  /** With fixtures patched, the empty state points at selecting one rather than patching. */
+  hasPatchedFixtures?: boolean;
   valueForControl: (control: AttributeControl) => number;
   isControlWritten: (control: AttributeControl) => boolean;
   fullWidth?: boolean;
@@ -275,7 +277,7 @@ export function FaderGridPanel(props: FaderGridPanelProps) {
         }}
       </For>
       <Show when={!hasSelectedFixture()}>
-        <p class="empty">Select or patch a fixture.</p>
+        <p class="empty">{props.hasPatchedFixtures ? "Select a fixture on the stage or a group above." : "Select or patch a fixture."}</p>
       </Show>
       <Show when={hasSelectedFixture() && props.controls.length === 0}>
         <p class="empty">No controls in this category.</p>

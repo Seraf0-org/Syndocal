@@ -40,12 +40,22 @@ Not run: `check-media-health-browser.mjs` (Playwright is not installed here).
 - `check-vj-first-run.mjs` fails on the unchanged baseline too (its
   `createFirstRunVjShow` anchor no longer exists); not caused by this loop.
 
+## Round 3 — done
+
+- Sync: heading "Output from this computer"; while output is on, the greyed-out
+  Enable Output primary is replaced by an "Output is on" state in the same
+  slot, so Standby keeps its half width instead of becoming a full-width
+  primary. Standby/lease/takeover disclosures were already collapsed.
+- Edit > Lighting attributes: with fixtures patched the empty text says
+  "Select a fixture on the stage or a group above."
+- Perform shortcuts dialog: notes are spaced paragraphs and Close sits 24 px
+  below the last one.
+- The suspected blackout flicker was the verification probe pressing the
+  top-bar DMX button (its "DMX" text matched first); not an app bug.
+
 ## Next rounds
 
-Layout (viewport checks; check the completion flow before restructuring):
-- Sync tab: lead with this computer's output state, fold standby/lease/takeover
-  into one advanced disclosure; no disabled primary button.
-- DMX table: merge Refresh status / Rescan devices; "Safety blackout engaged"
-  pill reads as a button.
-- Shortcuts dialog Close overlaps its last paragraph.
-- Edit > Lighting attributes empty text with fixtures patched.
+- DMX table: Refresh status / Rescan devices are near-synonyms; the "Safety
+  blackout engaged" pill reads as a button.
+- Fresh Fable audit of screens not yet reviewed (Edit > Video, Setup >
+  Lighting patch, Security, Timeline inspector) before deciding the loop is done.

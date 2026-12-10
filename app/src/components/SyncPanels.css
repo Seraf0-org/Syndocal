@@ -9,6 +9,7 @@
 .syncOutputPanel .ioDeskHeader { min-height: 32px; }
 .syncOutputPanel .outputEnablePrimary { display: flex; gap: 8px; }
 .syncOutputPanel .outputEnablePrimary button { flex: 1; min-height: 44px; }
+.syncOutputPanel .outputEnableOn { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; color: var(--theme-ok, #4ade80); font-weight: 600; }
 .syncOutputStatus {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

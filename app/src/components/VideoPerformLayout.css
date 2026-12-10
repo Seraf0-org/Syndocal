@@ -221,6 +221,9 @@
 .videoPerformLegend dl { display: grid; grid-template-columns: auto 1fr; gap: 16px 24px; }
 .videoPerformLegend dt { font-weight: 400; }
 .videoPerformLegend dd { margin: 0; }
+/* Each note is its own paragraph, and Close sits apart from the last one. */
+.videoPerformLegend p { margin: 0 0 10px; line-height: 1.45; }
+.videoPerformLegend > button { margin-top: 14px; }
 .videoPerformLegend button { min-height: 44px; }
 
 /* Tally chrome frames the video without changing its black image surface. */

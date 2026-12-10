@@ -679,22 +679,26 @@ export function StandbySyncPanel(props: StandbySyncPanelProps) {
   return (
     <section class="standbySyncDesk syncOutputPanel">
       <header class="ioDeskHeader">
-        <h2 class="textBalance">Output ownership</h2>
+        <h2 class="textBalance">Output from this computer</h2>
         <Show when={outputEnabled()} fallback={<span class="tabularNums">{ownershipStatus().effective_role} · {ownershipStateLabel(ownershipStatus().state)}</span>}>
           <span class="outputEnableSuccess" role="status" aria-live="polite">Output enabled</span>
         </Show>
       </header>
 
       <div class="buttonRow outputEnablePrimary">
-        <button
-          class="primary"
-          data-io-control="enable-output"
-          aria-label="Enable lighting and video output"
-          onClick={() => void enableBothOutput()}
-          disabled={!props.backendAvailable || busy() || ownershipStatus().state === "Transitioning" || ownershipStatus().state === "Activating" || outputEnabled()}
-        >
-          Enable Output
-        </button>
+        {/* Once output is on, a greyed-out primary button there read as broken:
+            the slot states the fact instead, and Standby keeps its half width. */}
+        <Show when={!outputEnabled()} fallback={<span class="outputEnableOn" data-io-output-on>Output is on</span>}>
+          <button
+            class="primary"
+            data-io-control="enable-output"
+            aria-label="Enable lighting and video output"
+            onClick={() => void enableBothOutput()}
+            disabled={!props.backendAvailable || busy() || ownershipStatus().state === "Transitioning" || ownershipStatus().state === "Activating"}
+          >
+            Enable Output
+          </button>
+        </Show>
         <button data-io-control="standby-output" onClick={() => void changeMachineRole("Standby")}
           disabled={!props.backendAvailable || busy() || (ownershipStatus().effective_role === "Standby" && ownershipStatus().state === "Ready")}>Standby</button>
       </div>

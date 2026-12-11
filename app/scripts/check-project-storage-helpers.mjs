@@ -436,10 +436,13 @@ assert.equal(
 );
 // Perform keeps its own top/bottom and Output/Inspector ratios, clamped like the others.
 assert.deepEqual(
-  workspaceLayout.workspaceLayoutFromUnknown({ perform_top_split_ratio: 0.62, perform_lower_split_ratio: 0.55 }),
-  { ...workspaceLayout.defaultWorkspaceLayout, perform_top_split_ratio: 0.62, perform_lower_split_ratio: 0.55 },
+  workspaceLayout.workspaceLayoutFromUnknown({ perform_top_split_ratio: 0.62, perform_lower_split_ratio: 0.6 }),
+  { ...workspaceLayout.defaultWorkspaceLayout, perform_top_split_ratio: 0.62, perform_lower_split_ratio: 0.6 },
   "Perform persists its own pane ratios independently of the shared lower split",
 );
+// The pre-2026-12-11 default (0.67) was never dragged; it follows the wider-Inspector default.
+assert.equal(workspaceLayout.workspaceLayoutFromUnknown({ perform_lower_split_ratio: 0.67 }).perform_lower_split_ratio, workspaceLayout.defaultWorkspaceLayout.perform_lower_split_ratio);
+assert.equal(workspaceLayout.defaultWorkspaceLayout.perform_lower_split_ratio, 0.52);
 assert.deepEqual(
   workspaceLayout.workspaceLayoutFromUnknown({ perform_top_split_ratio: -1, perform_lower_split_ratio: "wide" }),
   { ...workspaceLayout.defaultWorkspaceLayout, perform_top_split_ratio: 0.15 },

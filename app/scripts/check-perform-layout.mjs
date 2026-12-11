@@ -536,7 +536,13 @@ try {
       const monitors = await cdp.evaluate('(()=>{const p=document.querySelector('+JSON.stringify(selectors.preview)+').getBoundingClientRect(),g=document.querySelector('+JSON.stringify(selectors.program)+').getBoundingClientRect();return {previewW:p.width,previewH:p.height,programW:g.width,programH:g.height,side:g.left>=p.right-1&&Math.abs(g.top-p.top)<=1}})()');
       assert.equal(monitors.side, true, label+': Preview and Program sit side by side '+JSON.stringify(monitors));
       assert.ok(Math.abs(monitors.previewW / monitors.previewH - 16 / 9) < 0.05 && Math.abs(monitors.programW / monitors.programH - 16 / 9) < 0.05, label+': monitors are 16:9 '+JSON.stringify(monitors));
-      assert.ok(monitors.previewW >= (width === 1366 ? 296 : width >= 1920 ? 400 : 240) && monitors.programW >= (width === 1366 ? 296 : width >= 1920 ? 400 : 240), label+': monitors are large '+JSON.stringify(monitors));
+      // Owner 2026-12-11: the Inspector takes 48% of the lower row and the
+      // controls sit in a strip under the monitors. On a 1366x768 the short
+      // lower row makes the monitors height-bound at ~279px (was ~304px
+      // beside a 256px controls column with a 33% Inspector), and on a
+      // 1280x720 at ~201px (was ~268px). The owner's 1280x752 desk grows
+      // from ~271px to ~307px.
+      assert.ok(monitors.previewW >= (width === 1366 ? 272 : width >= 1920 ? 400 : 196) && monitors.programW >= (width === 1366 ? 272 : width >= 1920 ? 400 : 196), label+': monitors are large '+JSON.stringify(monitors));
       // Matrix pane header: title, health and shortcuts; the removed desk header and 66px Quick FX strip are gone.
       assert.equal(await cdp.evaluate('document.querySelectorAll('+JSON.stringify(root+' .videoPerformDeskHeader, '+root+' .videoPerformQuickFxHeader strong')+').length'), 0, label+': legacy desk header and Quick FX strip are removed');
       // ---- Media health: the header readout opens the per-asset health view (competitive review item 5). ----
@@ -660,7 +666,7 @@ try {
       const aria = (kind) => cdp.evaluate('Number(document.querySelector("[data-video-perform-layout] [data-workspace-splitter=\\"'+kind+'\\"]").getAttribute("aria-valuenow"))');
       const drag = async (kind, dx, dy) => { const c = await handleCenter(kind); await mouse('mouseMoved', c.x, c.y, { buttons: 0 }); await mouse('mousePressed', c.x, c.y); for (let i = 1; i <= 6; i++) await mouse('mouseMoved', c.x + dx * i / 6, c.y + dy * i / 6); await mouse('mouseReleased', c.x + dx, c.y + dy); };
       const dblclick = async (kind) => { const c = await handleCenter(kind); await mouse('mouseMoved', c.x, c.y, { buttons: 0 }); await mouse('mousePressed', c.x, c.y); await mouse('mouseReleased', c.x, c.y); await mouse('mousePressed', c.x, c.y, { clickCount: 2 }); await mouse('mouseReleased', c.x, c.y, { clickCount: 2 }); };
-      const defaults = { top: 0.58, lower: 0.67 };
+      const defaults = { top: 0.58, lower: 0.52 };
       await waitFor(async () => (await stored()).top !== undefined, label+': Perform ratios reach layout storage');
       const before = { stored: await stored(), topAria: await aria('upper-lower'), lowerAria: await aria('lower-left-right') };
       assert.equal(before.stored.top, defaults.top, label+': persisted top ratio starts at the default '+JSON.stringify(before));

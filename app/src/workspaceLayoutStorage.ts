@@ -40,8 +40,15 @@ export const defaultWorkspaceLayout: WorkspaceLayout = {
   video_top_split_ratio: 0.68,
   lower_split_ratio: 0.44,
   perform_top_split_ratio: 0.58,
-  perform_lower_split_ratio: 0.67,
+  // Output keeps the monitors and one strip of controls; the Inspector gets
+  // the rest (owner 2026-12-11: the Inspector was too narrow at 0.67).
+  perform_lower_split_ratio: 0.52,
 };
+
+/** The Perform lower split default before 2026-12-11. A stored layout that
+ * still holds exactly this value was never dragged, so it follows the new
+ * default instead of pinning the narrow Inspector. */
+const previousPerformLowerSplitDefault = 0.67;
 
 export const workspaceLayoutStorageKey = "syndocal.workspaceLayout.v1";
 
@@ -149,10 +156,12 @@ export const workspaceLayoutFromUnknown = (candidate: unknown): WorkspaceLayout 
       value.perform_top_split_ratio,
       defaultWorkspaceLayout.perform_top_split_ratio,
     ),
-    perform_lower_split_ratio: ratioValue(
-      value.perform_lower_split_ratio,
-      defaultWorkspaceLayout.perform_lower_split_ratio,
-    ),
+    perform_lower_split_ratio: value.perform_lower_split_ratio === previousPerformLowerSplitDefault
+      ? defaultWorkspaceLayout.perform_lower_split_ratio
+      : ratioValue(
+        value.perform_lower_split_ratio,
+        defaultWorkspaceLayout.perform_lower_split_ratio,
+      ),
   };
 };
 

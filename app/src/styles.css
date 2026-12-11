@@ -5237,6 +5237,7 @@ progress {
 .liveVideoPerformanceBudget.warning, .liveVideoPerformanceWarning { color: var(--theme-queued); }
 .videoPerformPaneOutput .workspacePaneTools { min-width: 0; overflow: hidden; }
 
+.liveVideoMonitor > footer:empty { display: none; }
 .liveVideoMonitor > header,
 .liveVideoMonitor > footer {
   display: flex;

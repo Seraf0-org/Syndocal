@@ -112,11 +112,15 @@ function LiveVideoMonitorBus(props: BusProps) {
         </Show>
       </div>
       <footer>
-        <span class={`liveVideoMonitorStatus ${props.state.status}`}>{liveVideoMonitorStatusLabel(props.kind, props.state.status)}</span>
+        {/* With no frame the viewport already says why it is black; repeating
+            "No video source" / "Select a clip" in the footer only adds noise. */}
+        <Show when={props.state.frame || props.state.frameUrl || props.state.status === "starting" || props.state.status === "error" || props.state.status === "live"}>
+          <span class={`liveVideoMonitorStatus ${props.state.status}`}>{liveVideoMonitorStatusLabel(props.kind, props.state.status)}</span>
+        </Show>
         <Show when={timingLabel(props.state)}>
           {(timing) => <span class="tabularNums" title={`${(props.state.renderMs + props.state.encodeMs).toFixed(1)}ms · ${props.state.busyDrops} busy`}><span>Monitor</span> <span data-no-localize>{timing()}</span></span>}
         </Show>
-        <Show when={props.state.throttled}>
+        <Show when={props.state.throttled && (props.state.frame || props.state.frameUrl)}>
           <span class="liveVideoMonitorProtection" title="Monitor rate reduced to protect real output">Protecting output</span>
         </Show>
       </footer>

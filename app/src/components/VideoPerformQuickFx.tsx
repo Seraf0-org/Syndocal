@@ -208,18 +208,22 @@ export function VideoPerformQuickFx(props: VideoPerformQuickFxProps) {
             {item === "parameters" ? "Parameters" : "Chain"}
           </button>}</For>
         </div>
+        {/* With no layer selected there is nothing to scope, edit or undo:
+            the pane shows only the hint (owner 2026-12-11). */}
+        <Show when={props.layer}>
         <button type="button" class="videoPerformQuickFxScope" data-perform-fx-scope={audition() ? "preview" : "live"}
           aria-controls={`${viewId}-safety`} aria-label="FX output safety" onClick={showSafety}
           title={audition() ? "AUDITION · PREVIEW ONLY" : "LIVE — affects Program"}>{audition() ? "PREVIEW ONLY" : "LIVE"}</button>
         <button type="button" data-perform-fx-editor data-video-perform-fx-editor disabled={!props.layer} onClick={props.onOpenEditor}>
           Full FX editor
         </button>
+        </Show>
       </header>
       <div ref={body} class="videoPerformQuickFxBody" data-perform-fx-scroll data-fx-empty={stages.length === 0}>
         <div class="videoPerformQuickFxChain" data-perform-fx-panel="chain" id={`${viewId}-chain-panel`}
           role={compact() ? "tabpanel" : undefined} aria-label="Selected layer effect chain" aria-labelledby={compact() ? `${viewId}-chain-tab` : undefined}
           hidden={compact() && stages.length > 0 && view() !== "chain"}>
-          <div class="videoPerformQuickFxChainContext" hidden={!compact()}><strong data-no-localize>{props.layer?.label ?? ""}</strong><span><span data-no-localize>{stages.length}</span> <span>{stages.length === 1 ? "stage" : "stages"}</span></span></div>
+          <div class="videoPerformQuickFxChainContext" hidden={!compact() || stages.length === 0}><strong data-no-localize>{props.layer?.label ?? ""}</strong><span><span data-no-localize>{stages.length}</span> <span>{stages.length === 1 ? "stage" : "stages"}</span></span></div>
           <div class="videoPerformQuickFxStages" role="list" aria-label="Selected layer effect chain"><Show when={stages.length > 0} fallback={
             <Show when={props.layer && props.onOpenBrowser} fallback={
               <p class="emptyState">{props.layer ? "No layer FX. Add effects in the full editor." : "Select a layer for Quick FX."}</p>
@@ -305,7 +309,7 @@ export function VideoPerformQuickFx(props: VideoPerformQuickFxProps) {
             )}
           </Show>
         </div>
-        <div ref={safety} class="videoPerformQuickFxSafety" data-perform-fx-safety id={`${viewId}-safety`}>
+        <div ref={safety} class="videoPerformQuickFxSafety" data-perform-fx-safety id={`${viewId}-safety`} hidden={!props.layer}>
           <Show when={props.audition} fallback={null}>
             <VideoFxAuditionBar session={props.audition} layerId={props.layer?.id ?? null} locale={props.locale} />
           </Show>

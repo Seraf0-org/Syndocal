@@ -426,3 +426,31 @@ on the real machine:
   runtime, live...) are protocol identifiers, left as is.
 - Timeline toolbar Speed/Repeat: relabelled Stretch / Repeat (round 9).
 - Control > Both safety state: done (round 7).
+
+## Perform Output / Inspector space (owner 2026-12-11)
+
+Owner: the Output pane wasted space and the Inspector was too narrow.
+Measured at 1280x752 (dpr 2): the controls column (256px+) beside the
+monitors made them width-bound at 271x153 with a ~76px dead band below, and
+the Inspector sat at 414px, just above its 400px minimum.
+
+- Transition, P/Take and Master now move into one 44px strip under the
+  monitors whenever that gives larger monitors (container aspect below
+  ~3.9, or ~4.2 for short panes); a pane too narrow for one row wraps it to
+  two and the monitors leave room. The monitors then fill the height.
+- Perform lower split default 0.67 -> 0.52. A stored layout that still holds
+  exactly the old default (never dragged) follows the new one; dragged
+  values stay.
+- Monitor footers no longer repeat "No video source" / "Select a clip" (the
+  viewport already says it); "Protecting output" shows only with a frame.
+- Quick FX with no layer selected shows only "Select a layer for Quick FX."
+  (no LIVE scope, disabled Full FX editor, "0 stages" or LIVE safety text).
+- Results: 1280x752 empty desk monitors 271 -> 307 wide, Inspector 414 ->
+  ~600. With three first-run layers the lower row is shorter and the
+  monitors are height-bound at ~258. Trade-off on shorter screens: 1366x768
+  304 -> 279, 1280x720 268 -> 201 (check-perform-layout floors updated with
+  the reason). Output maximised: 614x345 monitors with one strip row.
+- A first build placed the new rules before the base control rules and lost
+  on source order (1920 Master clipped); the short-pane Master layout also
+  squeezed the slider. Both fixed; check-perform-layout passes all 6
+  viewport/locale and 5 focus cases, static chain 52/52.

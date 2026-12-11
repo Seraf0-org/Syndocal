@@ -608,3 +608,6 @@ a later-drawn fixture's target covered its neighbours' bodies.
   status pane). The status pane now stays empty in that case and only asks
   "Select an output to see its status." when outputs exist but none is
   selected (ja localized).
+- Edit > Video clip pane header puts the title and count on one line
+  ("Clips  0 layers"), matching "Media Library  2 assets" below it; the row
+  keeps its 40px contract. Checked natively.

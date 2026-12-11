@@ -5014,9 +5014,12 @@ progress {
   padding: 5px 9px;
 }
 
+/* Title and its count share one line ("Clips  0 layers"), like the other
+   pane headers. */
 .videoMixerPaneHeader > div {
-  display: grid;
-  gap: 1px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
 }
 

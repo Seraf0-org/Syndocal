@@ -592,3 +592,7 @@ a later-drawn fixture's target covered its neighbours' bodies.
   shelf card; now theme text, the Bank colour stays on the left edge), and the
   lane number had been shrunk to 11px (back to the control size, only dimmed).
   Theme check passes in all themes and both locales.
+- Disabled buttons keep a faint `--theme-line` outline. Their fill is nearly
+  the panel colour, so with a transparent border Setup's PATCH, Next Free,
+  Clear Selection, Move Selected and the Selections Add / Remove / Set read as
+  plain labels. Checked natively in VL2027 Setup; theme check passes.

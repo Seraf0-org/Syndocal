@@ -20574,10 +20574,12 @@ button.danger:not(:disabled), .app button.danger:not(:disabled) {
   box-shadow: inset 0 -3px 0 var(--theme-danger);
 }
 button.danger:not(:disabled):hover, .app button.danger:not(:disabled):hover { background-color: var(--theme-danger-hover); }
+/* A disabled button keeps a faint outline: its fill is almost the panel colour,
+   so without one "PATCH", "Move Selected", "Add" read as plain labels. */
 button:disabled, .app button:disabled {
   color: var(--theme-disabled-text);
   background: var(--theme-disabled-bg);
-  border-color: transparent;
+  border-color: var(--theme-line);
   box-shadow: none;
   cursor: not-allowed;
   opacity: 1;

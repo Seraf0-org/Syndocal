@@ -3976,15 +3976,9 @@ h3 {
 .timelineOverviewLayered .timelineUserLaneGutter[data-timeline-layer-expanded="true"] {
   align-items: start;
   padding-top: 2px;
-  padding-bottom: 17px;
 }
 
-.timelineOverviewLayered .timelineLaneNumber {
-  color: var(--theme-text);
-  font-size: var(--fs-control);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
+
 
 .timelineOverviewLayered .timelineLaneDetailsToggle,
 .timelineOverviewLayered .timelineLaneLock {
@@ -3993,28 +3987,6 @@ h3 {
 
 .timelineOverviewLayered .timelineLaneLock[aria-pressed="true"] {
   color: #e5bb62;
-}
-
-.timelineLaneExpandedDetails {
-  position: absolute;
-  right: 3px;
-  bottom: 1px;
-  left: 4px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px;
-  height: 15px;
-  min-width: 0;
-  border-top: 1px solid var(--theme-line);
-  color: var(--theme-muted);
-  font-size: var(--fs-text);
-  line-height: 1;
-  pointer-events: none;
-}
-
-.timelineLaneExpandedCount {
-  color: var(--theme-dim);
 }
 
 .timelineSceneBlockLabel {
@@ -33722,7 +33694,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 .timelineOverviewLayered .timelineUserLaneGutter[data-timeline-layer-expanded="true"] {
   align-items: start;
   padding-top: 2px;
-  padding-bottom: 17px;
 }
 
 .timelineOverviewLayered .timelineUserLaneGutter > button,
@@ -33746,11 +33717,20 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   background: var(--theme-key);
 }
 
+/* The lane number is an index, not a title: quieter than the lane name so
+   the two do not read as one heading (owner 2026-12-12). */
 .timelineOverviewLayered .timelineLaneNumber {
-  color: var(--theme-text);
-  font-size: var(--fs-control);
+  color: var(--theme-dim);
+  font-size: var(--fs-text);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+}
+
+/* Name shares the 24px control row so it lines up with the number and icons. */
+.timelineOverviewLayered .timelineUserLaneGutter > .timelineLaneInlineName {
+  height: 24px;
+  color: var(--theme-text);
+  line-height: 24px;
 }
 
 .timelineOverviewLayered .timelineLaneDetailsToggle,
@@ -33775,29 +33755,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   padding-left: 1px;
 }
 
-.timelineLaneExpandedDetails {
-  position: absolute;
-  right: 3px;
-  bottom: 1px;
-  left: 4px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px;
-  height: 15px;
-  min-width: 0;
-  border-top: 1px solid var(--theme-line);
-  color: var(--theme-muted);
-  font-size: var(--fs-text);
-  line-height: 1;
-  pointer-events: none;
-}
-
-.timelineLaneExpandedCount {
-  grid-column: 2;
-  justify-self: end;
-  color: var(--theme-dim);
-}
 
 .timelineRuler line {
   stroke: rgba(126, 136, 146, 0.1);

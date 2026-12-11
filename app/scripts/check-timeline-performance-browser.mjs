@@ -2160,10 +2160,11 @@ try {
     const label = section.querySelector('.timelineLayerSectionLabel');
     const icon = section.querySelector('.timelineLayerSectionKindIcon');
     return [label.textContent, label.title, label.getBoundingClientRect().left >= icon.getBoundingClientRect().right - 0.5,
-      section.querySelector('.timelineLaneExpandedDetails').textContent.trim()];
+      section.querySelector('.timelineLaneExpandedDetails') === null,
+      section.querySelector('[data-timeline-layer-id][aria-label]')?.getAttribute('aria-label')?.includes('2 items') ?? null];
   })()`);
-  assert.deepEqual(singleAudioHeading, ['Audio 1', 'Audio 1', true, '2'],
-    'single-track custom name is next to the icon and the expanded row contains only the item count');
+  assert.deepEqual(singleAudioHeading, ['Audio 1', 'Audio 1', true, true, true],
+    'single-track custom name is next to the icon, the expanded lane shows no item-count row, and the lane label still states the count');
   await dragTimelineResize(client, '[data-timeline-event-id="101"]', '.timelineSceneBlockResizeHandle.start', "start");
   await dragTimelineResize(client, '[data-timeline-event-id="102"]', '.timelineSceneBlockResizeHandle.end', "end");
   await dragTimelineResize(client, '[data-timeline-audio-clip-id="201"]', '[data-timeline-audio-resize="end"]', "end");

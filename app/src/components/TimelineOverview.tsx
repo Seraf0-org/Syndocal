@@ -3022,13 +3022,9 @@ export function TimelineOverview(props: TimelineOverviewProps) {
                           </Show>
                         </svg>
                       </button>
-                      <Show when={expanded()}>
-                        <div class="timelineLaneExpandedDetails" data-timeline-layer-details>
-                          <span class="timelineLaneExpandedCount tabularNums" data-no-localize>
-                            {props.layerItemCounts.get(layer.id) ?? 0}
-                          </span>
-                        </div>
-                      </Show>
+                      {/* No visible item count: it only repeated what the lane
+                          already shows (owner 2026-12-12). The lane's accessible
+                          label still states it. */}
                     </div>
                   );
                 }}

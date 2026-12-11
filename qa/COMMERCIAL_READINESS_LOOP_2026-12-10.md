@@ -587,3 +587,8 @@ a later-drawn fixture's target covered its neighbours' bodies.
   card words; were 65 px two-row cards saying "Replace" and "2000ms".
   `--timeline-slim-only` fails the same three checks on the base code
   (block two-line name, implicit layers, shelf local scroll at 2 sizes).
+- `check-theme-browser.mjs` caught two regressions from this loop: the shelf
+  TIMELINE badge kept the Bank identity text colour (3.65:1 on the neutral
+  shelf card; now theme text, the Bank colour stays on the left edge), and the
+  lane number had been shrunk to 11px (back to the control size, only dimmed).
+  Theme check passes in all themes and both locales.

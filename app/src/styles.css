@@ -33822,7 +33822,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
    the two do not read as one heading (owner 2026-12-12). */
 .timelineOverviewLayered .timelineLaneNumber {
   color: var(--theme-dim);
-  font-size: 11px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
@@ -39190,6 +39189,13 @@ button.timelineExternalSourceCard:active,
 .timelineExternalSourceShelfBankScenes .timelineExternalSourceCardMetaRow small {
   min-width: 2.5rem;
   text-align: right;
+}
+
+/* The identity text colour is tuned for the Scene Matrix card's tinted fill,
+   not the shelf's neutral card; the Bank colour already marks the left edge. */
+.timelineExternalSourceShelfBankScenes .sceneMatrixKindBadge.fx,
+.timelineExternalSourceShelfBankScenes .sceneMatrixKindBadge.super {
+  color: var(--theme-text);
 }
 
 /* A Shelf Scene is Bank-owned just like a Scene Matrix card.  The edge stays

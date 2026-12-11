@@ -582,3 +582,8 @@ a later-drawn fixture's target covered its neighbours' bodies.
   chip's count under its name and the chip overlapped its neighbour. Chips are
   one line again (glyph, name with ellipsis, count); checked natively by
   injecting the rule into VL2027.
+- Timeline Sources: Scene sources are one 36 px line (number + name left,
+  kind / Excl / TL badges + fade in seconds right), matching the Scene Matrix
+  card words; were 65 px two-row cards saying "Replace" and "2000ms".
+  `--timeline-slim-only` fails the same three checks on the base code
+  (block two-line name, implicit layers, shelf local scroll at 2 sizes).

@@ -174,14 +174,21 @@ export function TimelineSourceShelf(props: TimelineSourceShelfProps) {
           <span class="sceneMatrixFlashBadge">FLASH</span>
         </Show>
         <Show when={cue.replace_group}>
-          <span class="sceneMatrixReplaceBadge" title="Replace group" aria-label="Replace group">Replace</span>
+          <span
+            class="sceneMatrixReplaceBadge"
+            title="Exclusive: playing this scene releases the other scenes in its group"
+            aria-label="Exclusive in group"
+          >
+            Excl
+          </span>
         </Show>
         <Show when={cue.super_scene}>
           <span class="sceneMatrixKindBadge superScene timelineExternalSuperSceneMark" data-timeline-source-super-scene={cue.id} data-no-localize>
             TL
           </span>
         </Show>
-        <small>{displayNumber(cue.fade_ms, 0)}ms</small>
+        {/* Same badge words and fade-in-seconds as the Scene Matrix card. */}
+        <small title={`Fade ${displayNumber(cue.fade_ms, 0)} ms`}>{displayNumber(cue.fade_ms / 1000, 2)}s</small>
       </span>
     </button>;
   };

@@ -38953,12 +38953,12 @@ fn apply_media_asset_transaction_to_candidate_video(
             if output.id == 0
                 || output.kind != VideoOutputKind::Display
                 || output.composition_id != 1
-                || output.enabled
-                || !output.blackout
+                || !output.enabled
+                || output.blackout
                 || output.fullscreen
             {
                 return Err(
-                    "First-run VJ output must be a disabled, blacked-out windowed Display routed to Main"
+                    "First-run VJ output must be an enabled, windowed Display routed to Main"
                         .to_string(),
                 );
             }
@@ -42088,7 +42088,10 @@ fn commit_prepared_media_asset_layers_authoritative(
                     || state.engine.allocate_media_asset_id(),
                     || state.engine.allocate_video_layer_id(),
                     || state.engine.allocate_video_clip_slot_id(),
-                    !bootstrap,
+                    // First-run layers start hidden too: the Program output is
+                    // On, and three paused layers at 100% would cover the clip
+                    // the operator takes. Each launch reveals its own layer.
+                    true,
                 )?;
                 if bootstrap {
                     let output_id = state.engine.allocate_video_output_id();
@@ -42590,12 +42593,16 @@ fn commit_prepared_local_media_layers(
     Ok(media_asset_commit_receipt_layer_ids(&receipt))
 }
 
+/// The first-run Program output starts On (owner decision 2026-12-11): per-output
+/// Off/Blackout cannot be changed after creation, so an Off output left a new
+/// show with no way to send video. It stays windowed and is shown only when the
+/// operator opens its output window.
 fn safe_first_run_vj_output(output_id: VideoOutputId) -> VideoOutputSummary {
     VideoOutputSummary {
         id: output_id,
         label: "VJ Program".to_string(),
         kind: VideoOutputKind::Display,
-        enabled: false,
+        enabled: true,
         composition_id: 1,
         fullscreen: false,
         monitor_id: Some(0),
@@ -42604,7 +42611,7 @@ fn safe_first_run_vj_output(output_id: VideoOutputId) -> VideoOutputSummary {
         height: 1080,
         endpoint_name: None,
         opacity: 1.0,
-        blackout: true,
+        blackout: false,
         mapping: VideoOutputMapping::default(),
     }
 }
@@ -103992,8 +103999,8 @@ pub(crate) mod tests {
         assert_eq!(snapshot.video.outputs.len(), 1);
         assert_eq!(snapshot.video.outputs[0].id, output_id);
         assert_eq!(snapshot.video.outputs[0].composition_id, 1);
-        assert!(!snapshot.video.outputs[0].enabled);
-        assert!(snapshot.video.outputs[0].blackout);
+        assert!(snapshot.video.outputs[0].enabled);
+        assert!(!snapshot.video.outputs[0].blackout);
         assert_eq!(
             harness.state.engine.allocate_video_layer_id(),
             layer_id.saturating_add(1),
@@ -105293,8 +105300,9 @@ pub(crate) mod tests {
         assert_eq!(bootstrap.video.layers.len(), 1);
         assert_eq!(bootstrap.video.outputs.len(), 1);
         assert_eq!(bootstrap.video.outputs[0].id, 61);
-        assert!(!bootstrap.video.outputs[0].enabled);
-        assert!(bootstrap.video.outputs[0].blackout);
+        assert!(bootstrap.video.outputs[0].enabled);
+        assert!(!bootstrap.video.outputs[0].blackout);
+        assert!(!bootstrap.video.outputs[0].fullscreen);
     }
 
     #[test]
@@ -121008,8 +121016,9 @@ f 1 2 3
         assert_eq!(output.kind, VideoOutputKind::Display);
         assert_eq!(output.composition_id, 1);
         assert_eq!((output.width, output.height), (1920, 1080));
-        assert!(!output.enabled);
-        assert!(output.blackout);
+        // Owner decision 2026-12-11: On, but windowed (never fullscreen).
+        assert!(output.enabled);
+        assert!(!output.blackout);
         assert!(!output.fullscreen);
 
         let duplicate_error = bootstrap_vj_show_engine(

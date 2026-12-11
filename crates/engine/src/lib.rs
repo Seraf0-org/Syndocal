@@ -49435,12 +49435,14 @@ impl EngineRuntime {
         if output.id == 0
             || output.kind != VideoOutputKind::Display
             || output.composition_id != 1
-            || output.enabled
-            || !output.blackout
+            || !output.enabled
+            || output.blackout
             || output.fullscreen
         {
+            // Owner decision 2026-12-11: the first-run output starts On. It stays
+            // windowed, so nothing covers a screen until the operator opens it.
             return Err(
-                "First-run VJ output must be a disabled, blacked-out windowed Display routed to Main"
+                "First-run VJ output must be an enabled, windowed Display routed to Main"
                     .to_string(),
             );
         }
@@ -49604,12 +49606,12 @@ impl EngineRuntime {
                 if output.id == 0
                     || output.kind != VideoOutputKind::Display
                     || output.composition_id != 1
-                    || output.enabled
-                    || !output.blackout
+                    || !output.enabled
+                    || output.blackout
                     || output.fullscreen
                 {
                     return Err(
-                        "First-run VJ output must be a disabled, blacked-out windowed Display routed to Main"
+                        "First-run VJ output must be an enabled, windowed Display routed to Main"
                             .to_string(),
                     );
                 }
@@ -77736,7 +77738,7 @@ mod tests {
                             id: 1,
                             label: "Allocator bootstrap output".to_string(),
                             kind: VideoOutputKind::Display,
-                            enabled: false,
+                            enabled: true,
                             composition_id: 1,
                             fullscreen: false,
                             monitor_id: None,
@@ -77745,7 +77747,7 @@ mod tests {
                             height: 480,
                             endpoint_name: None,
                             opacity: 1.0,
-                            blackout: true,
+                            blackout: false,
                             mapping: VideoOutputMapping::default(),
                         }),
                     },
@@ -78518,7 +78520,7 @@ mod tests {
     #[test]
     fn project_snapshot_load_reserves_all_allocator_domains_before_publication_and_ack() {
         let mut runtime = EngineRuntime::new(DmxOutputConfig {
-            enabled: false,
+            enabled: true,
             ..DmxOutputConfig::default()
         });
         let published = Arc::new(RwLock::new(runtime.build_snapshot(0)));
@@ -78681,7 +78683,7 @@ mod tests {
     #[test]
     fn project_snapshot_load_cancellation_and_rejection_keep_allocator_reservations_monotonic() {
         let engine = EngineHandle::start_for_tests(DmxOutputConfig {
-            enabled: false,
+            enabled: true,
             ..DmxOutputConfig::default()
         });
         let previous = engine.snapshot();
@@ -94152,14 +94154,14 @@ mod tests {
             kind: VideoOutputKind::Display,
             enabled: true,
             composition_id: 1,
-            fullscreen: false,
+            fullscreen: true,
             monitor_id: Some(0),
             monitor_identity: None,
             width: 1920,
             height: 1080,
             endpoint_name: None,
             opacity: 1.0,
-            blackout: true,
+            blackout: false,
             mapping: VideoOutputMapping::default(),
         };
         let unsafe_error = engine
@@ -94168,11 +94170,11 @@ mod tests {
                 output.clone(),
             )
             .unwrap_err();
-        assert!(unsafe_error.contains("disabled, blacked-out"));
+        assert!(unsafe_error.contains("enabled, windowed Display"));
         assert!(engine.snapshot().video.layers.is_empty());
         assert!(engine.snapshot().video.outputs.is_empty());
 
-        output.enabled = false;
+        output.fullscreen = false;
         engine
             .bootstrap_vj_show(vec![(layer_id, "First Run".to_string(), source)], output)
             .unwrap();
@@ -94180,8 +94182,8 @@ mod tests {
         assert_eq!(snapshot.video.layers.len(), 1);
         assert_eq!(snapshot.video.outputs.len(), 1);
         assert!(!snapshot.video.layers[0].state.playing);
-        assert!(!snapshot.video.outputs[0].enabled);
-        assert!(snapshot.video.outputs[0].blackout);
+        assert!(snapshot.video.outputs[0].enabled);
+        assert!(!snapshot.video.outputs[0].blackout);
         assert!(!snapshot.video.outputs[0].fullscreen);
         assert_eq!(snapshot.video.compositions[0].layer_ids, vec![layer_id]);
     }
@@ -94204,7 +94206,7 @@ mod tests {
             id: 1,
             label: "VJ Program".to_string(),
             kind: VideoOutputKind::Display,
-            enabled: false,
+            enabled: true,
             composition_id: 1,
             fullscreen: false,
             monitor_id: Some(0),
@@ -94213,7 +94215,7 @@ mod tests {
             height: 1080,
             endpoint_name: None,
             opacity: 1.0,
-            blackout: true,
+            blackout: false,
             mapping: VideoOutputMapping::default(),
         };
         let (ack, receiver) = mpsc::sync_channel(1);
@@ -94263,7 +94265,7 @@ mod tests {
                 id: 2,
                 label: "VJ Program".to_string(),
                 kind: VideoOutputKind::Display,
-                enabled: false,
+                enabled: true,
                 composition_id: 1,
                 fullscreen: false,
                 monitor_id: Some(0),
@@ -94272,7 +94274,7 @@ mod tests {
                 height: 1080,
                 endpoint_name: None,
                 opacity: 1.0,
-                blackout: true,
+                blackout: false,
                 mapping: VideoOutputMapping::default(),
             },
             expires_at: Instant::now() + Duration::from_secs(1),
@@ -96237,7 +96239,7 @@ mod tests {
             id: output_id,
             label: "Legacy batch program".to_string(),
             kind: VideoOutputKind::Display,
-            enabled: false,
+            enabled: true,
             composition_id: 1,
             fullscreen: false,
             monitor_id: Some(0),
@@ -96246,7 +96248,7 @@ mod tests {
             height: 720,
             endpoint_name: None,
             opacity: 1.0,
-            blackout: true,
+            blackout: false,
             mapping: VideoOutputMapping::default(),
         };
 
@@ -96449,7 +96451,7 @@ mod tests {
                     id: output_id,
                     label: "Bootstrap B program".to_string(),
                     kind: VideoOutputKind::Display,
-                    enabled: false,
+                    enabled: true,
                     composition_id: 1,
                     fullscreen: false,
                     monitor_id: Some(0),
@@ -96458,7 +96460,7 @@ mod tests {
                     height: 720,
                     endpoint_name: None,
                     opacity: 1.0,
-                    blackout: true,
+                    blackout: false,
                     mapping: VideoOutputMapping::default(),
                 }),
             })

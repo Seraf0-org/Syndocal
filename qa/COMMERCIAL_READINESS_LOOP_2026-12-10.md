@@ -380,6 +380,21 @@ media generated with ffmpeg, project copies in the session scratchpad):
   the first-run output on (still behind Standby/Enable Output and the VID
   blackout), or add a canonical per-output enable operation. Not changed
   here: it is an output-safety decision.
+- **Owner decision 2026-12-11: create it On.** `safe_first_run_vj_output`
+  now builds an enabled, non-blacked-out, windowed Display routed to Main,
+  and the engine's first-run guard requires exactly that (it rejected
+  anything but disabled + blacked-out before). Nothing appears on a screen
+  until the operator opens the output window; Standby/Enable Output and the
+  VID blackout still gate it. Older projects keep whatever Off output they
+  hold, and the Program note still points at Add display output for them.
+- Turning the output On exposed an S: the three first-run layers were born
+  paused at 100 %, so the top paused frame (life) covered Program and Take
+  on bars changed nothing visible. First-run layers now start at 0 % like
+  library Add layer; each launch reveals its own layer. Native on a blank
+  project: first run -> output On / not blacked out / windowed, no gate
+  note; Program black (1,1,1) -> Take bars shows the bars frame (layer 1
+  0 -> 100 %) -> Take mandel on layer 2 shows mandel (layer 2 0 -> 100 %).
+  Engine 1216 and app 2362 unit tests pass.
 - Stale checks repaired (both failed on the unchanged baseline; not in
   CI): `check-video-clip-slot-bank.mjs` now reads the workspace view and
   `fileDropRouting.ts` where the bank mount and drop routing moved, and

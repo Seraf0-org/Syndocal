@@ -148,9 +148,8 @@ assert.match(
   );
 }
 assert.ok(!workflow.includes("setVideoPreviewLayerId("), "first-run Preview must be staged by the runtime backend");
-assert.ok(backend.includes("enabled: false"));
-assert.ok(backend.includes("blackout: true"));
-assert.ok(backend.includes("fullscreen: false"));
+// Owner decision 2026-12-11: the first-run Program output starts On, windowed.
+assert.match(backend, /fn safe_first_run_vj_output\(output_id: VideoOutputId\) -> VideoOutputSummary \{[\s\S]*?enabled: true,[\s\S]*?fullscreen: false,[\s\S]*?blackout: false,/, "first-run Program output starts On, windowed, not blacked out");
 assert.ok(engine.includes("EngineCommand::BootstrapVjShow"));
 assert.ok(engine.includes("let publication_barrier = matches!("));
 assert.ok(
@@ -241,3 +240,7 @@ assert.ok(liveMonitors.includes("props.onClearPreview"));
 }
 
 console.log("safe first-run VJ workflow and independent Preview transport ok");
+
+// With the first-run Program output On, paused first-run layers at 100% would
+// cover the clip the operator takes; they start hidden and a launch reveals each.
+assert.match(backend, /build_media_asset_layer_import_candidate\([\s\S]{0,600}?\/\/ First-run layers start hidden too[\s\S]{0,400}?true,\s*\)\?;/, "first-run layers start hidden until launched");

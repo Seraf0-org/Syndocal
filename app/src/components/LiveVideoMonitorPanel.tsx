@@ -60,8 +60,8 @@ interface BusProps {
 /** Why a running Program monitor is black: the output itself is gated. */
 const programGateNote = (state: "on" | "off" | "blackout" | null | undefined) =>
   // An output's own Off/Blackout is fixed when it is created (the first-run
-  // VJ Program output starts Off and blacked out); a display output added in
-  // Set up outputs starts on. Point at the action that exists.
+  // VJ Program output and display outputs added in Set up outputs start on).
+  // Older projects may still hold an Off output; point at the action that exists.
   state === "off" ? "Output off, so Program stays black. To send video, use Add display output in Set up outputs."
     : state === "blackout" ? "Output blacked out, so Program stays black. To send video, use Add display output in Set up outputs." : null;
 

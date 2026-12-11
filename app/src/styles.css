@@ -8168,6 +8168,28 @@ progress {
   color: var(--theme-dim);
 }
 
+/* One line per type chip: glyph, name (ellipsis), count. A broader button
+   grid rule dropped the count under the name and the chip overlapped its
+   neighbour (owner 2026-12-12). */
+.app .mappingTypeStrip > button {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.app .mappingTypeStrip > button > span[data-no-localize] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app .mappingTypeStrip > button > .mappingTypeGlyph,
+.app .mappingTypeStrip > button > small {
+  flex: 0 0 auto;
+}
+
 .mappingStageShell {
   display: grid;
   position: relative;

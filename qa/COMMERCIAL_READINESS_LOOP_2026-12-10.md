@@ -578,3 +578,7 @@ a later-drawn fixture's target covered its neighbours' bodies.
   blocks conform to tempo. `check:viewport --cue-recall-only` covers the switch.
 - Control live strip: Speed, Size, Phase and Play are boxed groups so a value
   no longer reads as the next label ("x1 Size").
+- Setup Stage Settings type chips: a broader button grid rule dropped each
+  chip's count under its name and the chip overlapped its neighbour. Chips are
+  one line again (glyph, name with ellipsis, count); checked natively by
+  injecting the rule into VL2027.

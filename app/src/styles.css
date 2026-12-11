@@ -31678,13 +31678,15 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   border-color: #a85b16;
 }
 
+/* EDIT, Blind (eye) and LIVE are three equal segments (owner 2026-12-12:
+   the narrower eye made the toggle look uneven). */
 .controlFaderWriteMode {
   display: grid;
-  grid-template-columns: 48px 28px 48px;
-  flex: 0 0 124px;
+  grid-template-columns: repeat(3, 48px);
+  flex: 0 0 144px;
   align-self: center;
-  width: 124px;
-  min-width: 124px;
+  width: 144px;
+  min-width: 144px;
   height: 24px;
   min-height: 24px;
   max-height: 24px;
@@ -31780,8 +31782,8 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 }
 
 .controlFaderWriteHeader .controlFaderWriteMode > .controlBlindToggle {
-  width: 28px;
-  min-width: 28px;
+  width: 48px;
+  min-width: 48px;
   padding-inline: 0;
 }
 

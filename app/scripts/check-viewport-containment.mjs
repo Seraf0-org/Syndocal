@@ -26721,7 +26721,8 @@ async function runSceneMatrixPaneCheck(client, viewport) {
         layout.timeInMetaRow &&
         layout.superSceneAlignedWithMetaRow &&
         /^(STATIC|FX|TIMELINE)$/.test(layout.kindLabel) &&
-        /^\d+ms$/.test(layout.timeLabel))],
+        // Fade shows in seconds so badges and time share one row (owner 2026-12-12).
+        /^\d+(\.\d+)?s$/.test(layout.timeLabel))],
     ["matrixLongShowNamesFullyDisplayAtCompressedWidth", () =>
       viewport.width !== 1920 ||
       (

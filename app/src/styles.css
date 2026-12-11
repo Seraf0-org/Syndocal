@@ -13891,60 +13891,97 @@ input[type="color"] {
   flex: 1 1 150px;
 }
 
+/* Daslight-style step table: one 32px line per step (owner 2026-12-12). */
 .cueStepList {
   display: grid;
-  gap: 6px;
-  max-height: min(240px, 34vh);
+  gap: 2px;
+  max-height: min(300px, 40vh);
   min-height: 0;
-  margin-block: 8px;
+  margin-block: 6px;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 3px;
   scrollbar-gutter: stable;
 }
 
+.cueStepHeader,
 .cueStepRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 72px 72px auto;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
+}
+
+.cueStepHeader {
+  padding: 0 4px;
+  color: var(--theme-dim);
+  font-size: var(--fs-text);
+}
+
+.cueStepHeader > span:nth-child(n + 3) {
+  text-align: right;
+}
+
+.cueStepRow {
   border: 1px solid var(--theme-line);
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--theme-panel);
-  padding: 6px;
+  padding: 2px 4px;
 }
 
 .cueStepRow > strong {
-  align-self: center;
-  flex: 0 0 52px;
   color: var(--theme-text);
   font-size: var(--fs-text);
+  text-align: center;
 }
 
 .cueStepRow > span {
-  align-self: center;
-  flex: 1 1 126px;
   min-width: 0;
+  overflow: hidden;
   color: var(--theme-dim);
   font-size: var(--fs-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.cueStepRow > label {
-  display: grid;
-  flex: 0 1 86px;
-  gap: 3px;
-  min-width: 72px;
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
-.cueStepRow > label input {
+.cueStepRow > input {
   width: 100%;
+  min-width: 0;
   min-height: 28px;
+  text-align: right;
 }
 
-.cueStepRow > button,
+.cueStepActions {
+  display: flex;
+  gap: 2px;
+}
+
+.app .cueStepActions > button {
+  width: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+
+.cueStepTimingMode {
+  display: inline-flex;
+}
+
+.app .cueStepTimingMode > button {
+  min-height: 28px;
+  border-radius: 0;
+  padding: 0 10px;
+}
+
+.app .cueStepTimingMode > button:first-child {
+  border-radius: 3px 0 0 3px;
+}
+
+.app .cueStepTimingMode > button:last-child {
+  border-radius: 0 3px 3px 0;
+}
+
 .cueStepToolbar > button,
 .cueStepFooter > button {
   min-height: 28px;

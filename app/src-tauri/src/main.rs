@@ -126429,6 +126429,8 @@ f 1 2 3
                 }],
                 fade_ms: 250,
                 hold_ms: 750,
+                fade_beats: None,
+                hold_beats: None,
             },
             protocol::CueStepSummary {
                 values: vec![protocol::CueFixtureTarget {
@@ -126440,6 +126442,8 @@ f 1 2 3
                 }],
                 fade_ms: 500,
                 hold_ms: 500,
+                fade_beats: None,
+                hold_beats: None,
             },
         ];
         project.snapshot.cues = vec![protocol::CueSummary {

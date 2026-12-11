@@ -32682,7 +32682,7 @@ async function runCueRecallViewport(client, viewport) {
       stepFadeValues: stepRows.map((row) => Number(row.querySelector('[data-cue-step-fade]')?.value)),
       stepHoldValues: stepRows.map((row) => Number(row.querySelector('[data-cue-step-hold]')?.value)),
       stepTotalLabel: (stepEditor?.querySelector('summary small')?.textContent || '').trim(),
-      stepDerivedLabel: (stepEditor?.querySelector('.cueStepToolbar span')?.textContent || '').trim(),
+      stepDerivedLabel: (stepEditor?.querySelector('.cueStepToolbar > span')?.textContent || '').trim(),
       stepListOverflowY: stepList ? getComputedStyle(stepList).overflowY : '',
       addButtonCount: stepEditor?.querySelectorAll('[data-cue-step-add]').length ?? 0,
       duplicateButtonCount: stepEditor?.querySelectorAll('[data-cue-step-duplicate]').length ?? 0,
@@ -32704,6 +32704,24 @@ async function runCueRecallViewport(client, viewport) {
   })()`);
   await clickVisibleSelector(client, '[data-scene-settings-surface-control="details"]');
   await sleep(80);
+  // Beat timing (owner 2026-12-12): on the saved three-step fixture, Beats
+  // shows each step's length in beats at 120 BPM; ms restores the ms values.
+  const stepBeatTiming = await client.evaluate(`(async () => {
+    const raf2 = () => new Promise((resolveFrame) => requestAnimationFrame(() => requestAnimationFrame(resolveFrame)));
+    const editor = document.querySelector('.cueItem [data-cue-step-editor]');
+    if (!(editor instanceof HTMLDetailsElement)) return null;
+    editor.open = true;
+    await raf2();
+    const fades = () => [...editor.querySelectorAll('[data-cue-step-fade]')].map((input) => Number(input.value));
+    editor.querySelector('[data-cue-step-timing="beats"]')?.click();
+    await raf2();
+    const beatFades = fades();
+    const beatSummary = (editor.querySelector('summary small')?.textContent || '').trim();
+    const rowHeights = [...editor.querySelectorAll('.cueStepRow')].map((row) => row.getBoundingClientRect().height);
+    editor.querySelector('[data-cue-step-timing="ms"]')?.click();
+    await raf2();
+    return { beatFades, beatSummary, msFades: fades(), maxRowHeight: Math.max(0, ...rowHeights) };
+  })()`);
   if (shouldCaptureViewport(viewport)) {
     mkdirSync(screenshotDir, { recursive: true });
     const screenshot = await client.send("Page.captureScreenshot", { format: "png", fromSurface: true });
@@ -32742,6 +32760,10 @@ async function runCueRecallViewport(client, viewport) {
     ["cueStepEditedTotal", () => stats.stepTotalLabel === "5375 ms total"],
     ["cueStepDerivedBeatsVisible", () => stats.stepDerivedLabel === "10.75 beats at 120.0 BPM"],
     ["cueStepAuthoredBeatsApplied", () => sceneSurfaceAfterSteps.authoredBeatsValue === 10.75],
+    ["cueStepBeatTimingShowsBeats", () => JSON.stringify(stepBeatTiming?.beatFades) === JSON.stringify([0.5, 1, 2])],
+    ["cueStepBeatTimingSummary", () => stepBeatTiming?.beatSummary === "6.5 beats"],
+    ["cueStepMsTimingRestores", () => JSON.stringify(stepBeatTiming?.msFades) === JSON.stringify([250, 500, 1000])],
+    ["cueStepRowsAreOneLine", () => (stepBeatTiming?.maxRowHeight ?? 99) <= 40],
     ["cueStepUsesInternalScrollport", () => stats.stepListOverflowY === "auto" || stats.stepListOverflowY === "scroll"],
     ["cueStepAddControlRendered", () => stats.addButtonCount === 1],
     ["cueStepDuplicateControlsRendered", () => stats.duplicateButtonCount === 5],

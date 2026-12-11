@@ -579,6 +579,13 @@ pub struct CueStepSummary {
     pub values: Vec<CueFixtureTarget>,
     pub fade_ms: u64,
     pub hold_ms: u64,
+    /// Beat-domain fade. When present the engine derives `fade_ms` from it at
+    /// the project tempo and re-derives it whenever the tempo changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade_beats: Option<f32>,
+    /// Beat-domain hold, derived into `hold_ms` like `fade_beats`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_beats: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -13706,6 +13713,8 @@ mod tests {
                     }],
                     fade_ms: 250,
                     hold_ms: 750,
+                    fade_beats: None,
+                    hold_beats: None,
                 },
                 super::CueStepSummary {
                     values: vec![super::CueFixtureTarget {
@@ -13717,6 +13726,8 @@ mod tests {
                     }],
                     fade_ms: 500,
                     hold_ms: 500,
+                    fade_beats: None,
+                    hold_beats: None,
                 },
             ],
             ..Default::default()

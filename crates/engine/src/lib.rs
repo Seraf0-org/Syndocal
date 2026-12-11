@@ -13454,6 +13454,9 @@ enum RuntimeCueStepClock {
 
 #[derive(Clone)]
 struct RuntimeCueStepActivation {
+    /// The Cue whose steps built `sequence`; beat-timed steps are retimed in
+    /// place by Cue when the project tempo changes.
+    cue_id: CueId,
     sequence: RuntimeCueStepSequence,
     key: Option<RuntimeEffectActivationKey>,
     rate: f32,
@@ -20772,6 +20775,9 @@ struct EngineRuntime {
     active_effect_activation_indices: Vec<usize>,
     step_activations: Vec<RuntimeCueStepActivation>,
     active_step_activation_indices: Vec<usize>,
+    /// Project tempo that beat-timed Cue steps were last derived at. NaN forces
+    /// the next tick to re-derive them.
+    beat_step_timing_bpm: f32,
     timeline_effect_activation_ranges: Vec<RuntimeEffectActivationRange>,
     timeline_step_activation_ranges: Vec<RuntimeCueStepActivationRange>,
     child_transports: Vec<RuntimeChildTransport>,
@@ -21262,6 +21268,7 @@ impl EngineRuntime {
             active_effect_activation_indices: Vec::new(),
             step_activations: Vec::new(),
             active_step_activation_indices: Vec::new(),
+            beat_step_timing_bpm: f32::NAN,
             timeline_effect_activation_ranges: Vec::new(),
             timeline_step_activation_ranges: Vec::new(),
             child_transports: Vec::new(),
@@ -22800,6 +22807,8 @@ impl EngineRuntime {
     }
 
     fn sanitize_loaded_show_references(&mut self, now: Instant) -> Result<(), String> {
+        // A loaded show's beat-timed steps are re-derived at its tempo next tick.
+        self.beat_step_timing_bpm = f32::NAN;
         let cues = std::mem::take(&mut self.cues);
         self.cues = cues
             .into_iter()
@@ -33318,6 +33327,7 @@ impl EngineRuntime {
         self.synchronize_requested_live_audio_clear();
         self.expire_live_audio_spectrum(now);
         self.advance_video_isf_event_resets(now);
+        self.sync_beat_step_timing(now);
         self.advance_timeline(now);
         self.advance_timeline_follow(now);
         self.advance_timeline_click_scheduler();
@@ -34853,7 +34863,24 @@ impl EngineRuntime {
     fn resolve_cue_steps(&self, steps: Vec<CueStepSummary>) -> Result<Vec<CueStepSummary>, String> {
         let mut elapsed_ms = 0_u64;
         let mut resolved = Vec::with_capacity(steps.len());
-        for (index, step) in steps.into_iter().enumerate() {
+        let bpm = self.clock.project_bpm;
+        for (index, mut step) in steps.into_iter().enumerate() {
+            for (label, beats) in [("fade", step.fade_beats), ("hold", step.hold_beats)] {
+                if beats.is_some_and(|beats| {
+                    !beats.is_finite() || !(0.0..=MAX_CUE_STEP_BEATS).contains(&beats)
+                }) {
+                    return Err(format!(
+                        "Cue step {} {label} must be between 0 and {MAX_CUE_STEP_BEATS} beats",
+                        index + 1
+                    ));
+                }
+            }
+            if let Some(beats) = step.fade_beats {
+                step.fade_ms = cue_step_beats_to_ms(beats, bpm);
+            }
+            if let Some(beats) = step.hold_beats {
+                step.hold_ms = cue_step_beats_to_ms(beats, bpm);
+            }
             elapsed_ms = elapsed_ms
                 .checked_add(step.fade_ms)
                 .and_then(|value| value.checked_add(step.hold_ms))
@@ -34891,6 +34918,8 @@ impl EngineRuntime {
                 values,
                 fade_ms: step.fade_ms,
                 hold_ms: step.hold_ms,
+                fade_beats: step.fade_beats,
+                hold_beats: step.hold_beats,
             });
         }
         Ok(resolved)
@@ -35994,6 +36023,7 @@ impl EngineRuntime {
                     .filter(|index| !self.cues[*index].step_sequence.steps.is_empty())
             }) {
                 self.step_activations.push(RuntimeCueStepActivation {
+                    cue_id: self.cues[cue_index].id,
                     sequence: self.cues[cue_index].step_sequence.clone(),
                     key: None,
                     rate: 1.0,
@@ -36046,6 +36076,7 @@ impl EngineRuntime {
             let start = self.step_activations.len();
             if !live_sequence.steps.is_empty() {
                 self.step_activations.push(RuntimeCueStepActivation {
+                    cue_id: self.cues[cue_index].id,
                     sequence: live_sequence,
                     key: None,
                     rate: 1.0,
@@ -36071,6 +36102,7 @@ impl EngineRuntime {
                 .filter(|index| !self.cues[*index].step_sequence.steps.is_empty())
             {
                 self.step_activations.push(RuntimeCueStepActivation {
+                    cue_id: self.cues[cue_index].id,
                     sequence: self.cues[cue_index].step_sequence.clone(),
                     key: None,
                     rate: 1.0,
@@ -36220,6 +36252,74 @@ impl EngineRuntime {
         }
         self.active_step_activation_indices
             .retain(|index| *index < range.start || *index >= end);
+    }
+
+    /// Keep beat-timed Cue steps on the beat: when the project tempo changes,
+    /// re-derive their ms and retime every built sequence in place. Free-running
+    /// (realtime) step clocks are rescaled so playback keeps its musical
+    /// position; timeline clocks follow the timeline's own re-conform.
+    fn sync_beat_step_timing(&mut self, now: Instant) {
+        let bpm = self.clock.project_bpm;
+        if bpm.to_bits() == self.beat_step_timing_bpm.to_bits() {
+            return;
+        }
+        self.beat_step_timing_bpm = bpm;
+        if !bpm.is_finite() || bpm <= 0.0 {
+            return;
+        }
+        for cue_index in 0..self.cues.len() {
+            let cue = &mut self.cues[cue_index];
+            if !cue
+                .steps
+                .iter()
+                .any(|step| step.fade_beats.is_some() || step.hold_beats.is_some())
+            {
+                continue;
+            }
+            let old_total_ms = cue
+                .step_sequence
+                .steps
+                .last()
+                .map(|step| step.ends_at_ms)
+                .unwrap_or(0);
+            if !retime_beat_cue_steps(&mut cue.steps, bpm) {
+                continue;
+            }
+            retime_runtime_cue_step_sequence(&mut cue.step_sequence, &cue.steps);
+            let new_total_ms = cue
+                .step_sequence
+                .steps
+                .last()
+                .map(|step| step.ends_at_ms)
+                .unwrap_or(0);
+            let cue_id = cue.id;
+            let steps = &self.cues[cue_index].steps;
+            for activation in self
+                .step_activations
+                .iter_mut()
+                .filter(|activation| activation.cue_id == cue_id)
+            {
+                retime_runtime_cue_step_sequence(&mut activation.sequence, steps);
+                if old_total_ms == 0 || new_total_ms == 0 {
+                    continue;
+                }
+                if let RuntimeCueStepClock::Realtime {
+                    started_at,
+                    position_offset_ms,
+                } = activation.clock
+                {
+                    let elapsed_ms = position_offset_ms.saturating_add(
+                        now.saturating_duration_since(started_at).as_millis() as u64,
+                    );
+                    activation.clock = RuntimeCueStepClock::Realtime {
+                        started_at: now,
+                        position_offset_ms: ((elapsed_ms as f64) * (new_total_ms as f64)
+                            / (old_total_ms as f64))
+                            .round() as u64,
+                    };
+                }
+            }
+        }
     }
 
     fn cue_step_activation_position_ms(
@@ -57031,6 +57131,53 @@ fn cue_target_values(targets: &[CueFixtureTarget]) -> HashMap<(FixtureId, String
         }
     }
     values
+}
+
+const MAX_CUE_STEP_BEATS: f32 = 1024.0;
+
+/// Milliseconds for a beat-timed Cue step at `bpm`.
+fn cue_step_beats_to_ms(beats: f32, bpm: f32) -> u64 {
+    let bpm = clamp_bpm(bpm);
+    (f64::from(beats.max(0.0)) * 60_000.0 / f64::from(bpm))
+        .round()
+        .clamp(0.0, u64::MAX as f64) as u64
+}
+
+/// Re-derive ms for beat-timed steps at `bpm`. Returns true when any changed.
+fn retime_beat_cue_steps(steps: &mut [CueStepSummary], bpm: f32) -> bool {
+    let mut changed = false;
+    for step in steps {
+        if let Some(beats) = step.fade_beats {
+            let fade_ms = cue_step_beats_to_ms(beats, bpm);
+            changed |= fade_ms != step.fade_ms;
+            step.fade_ms = fade_ms;
+        }
+        if let Some(beats) = step.hold_beats {
+            let hold_ms = cue_step_beats_to_ms(beats, bpm);
+            changed |= hold_ms != step.hold_ms;
+            step.hold_ms = hold_ms;
+        }
+    }
+    changed
+}
+
+/// Retime a built sequence (any direction) from its source steps' current ms.
+fn retime_runtime_cue_step_sequence(
+    sequence: &mut RuntimeCueStepSequence,
+    steps: &[CueStepSummary],
+) {
+    let mut starts_at_ms = 0_u64;
+    for runtime in &mut sequence.steps {
+        let Some(step) = steps.get(runtime.source_index) else {
+            continue;
+        };
+        runtime.starts_at_ms = starts_at_ms;
+        runtime.fade_ms = step.fade_ms;
+        runtime.ends_at_ms = starts_at_ms
+            .saturating_add(step.fade_ms)
+            .saturating_add(step.hold_ms);
+        starts_at_ms = runtime.ends_at_ms;
+    }
 }
 
 fn runtime_cue_step_sequence(steps: &[CueStepSummary]) -> RuntimeCueStepSequence {
@@ -117794,10 +117941,13 @@ mod tests {
                         .collect(),
                     fade_ms: 50,
                     hold_ms: 50,
+                    fade_beats: None,
+                    hold_beats: None,
                 })
                 .collect::<Vec<_>>();
             let sequence = runtime_cue_step_sequence_with_direction(&steps, direction);
             runtime.step_activations.push(RuntimeCueStepActivation {
+                cue_id: activation_index as CueId + 1,
                 sequence,
                 key: Some(RuntimeEffectActivationKey::CueList {
                     cue_list_id: DEFAULT_CUE_LIST_ID,
@@ -123745,6 +123895,8 @@ mod tests {
                     }],
                     fade_ms: 25,
                     hold_ms: 500,
+                    fade_beats: None,
+                    hold_beats: None,
                 }],
             )
             .unwrap();
@@ -133546,6 +133698,8 @@ mod tests {
                 }],
                 fade_ms,
                 hold_ms,
+                fade_beats: None,
+                hold_beats: None,
             })
             .collect()
     }
@@ -133613,6 +133767,56 @@ mod tests {
             cue_step_test_dimmer(&runtime, started_at + Duration::from_millis(550)),
             0
         );
+    }
+
+    #[test]
+    fn cue_step_beat_timing_follows_tempo_and_keeps_musical_position() {
+        let mut runtime = cue_step_test_runtime();
+        runtime.apply_command(EngineCommand::SetBpm(120.0));
+        let steps = cue_step_test_steps()
+            .into_iter()
+            .map(|step| CueStepSummary {
+                fade_beats: Some(0.5),
+                hold_beats: Some(0.5),
+                ..step
+            })
+            .collect::<Vec<_>>();
+        runtime.set_cue_steps_state(1, steps).unwrap();
+        let cue = runtime.cues.iter().find(|cue| cue.id == 1).unwrap();
+        assert_eq!((cue.steps[0].fade_ms, cue.steps[0].hold_ms), (250, 250));
+
+        let started_at = Instant::now();
+        runtime.rebuild_effect_activations(started_at);
+        runtime.sync_beat_step_timing(started_at);
+        runtime.start_cue(1, started_at, PendingCueTriggerSource::Manual);
+        // End of step 1's half-beat fade at 120 BPM.
+        let half_beat = started_at + Duration::from_millis(250);
+        assert_eq!(cue_step_test_dimmer(&runtime, half_beat), 10_000);
+
+        // Halve the tempo mid-sequence: steps stretch and playback stays at
+        // the same musical position (end of step 1's fade).
+        runtime.apply_command(EngineCommand::SetBpm(60.0));
+        runtime.sync_beat_step_timing(half_beat);
+        let cue = runtime.cues.iter().find(|cue| cue.id == 1).unwrap();
+        assert_eq!((cue.steps[0].fade_ms, cue.steps[0].hold_ms), (500, 500));
+        assert_eq!(cue_step_test_dimmer(&runtime, half_beat), 10_000);
+        // 0.75 s later: step 1's hold ends at 1000 ms, so this is halfway
+        // through step 2's 500 ms (half-beat) fade.
+        assert_eq!(
+            cue_step_test_dimmer(&runtime, half_beat + Duration::from_millis(750)),
+            20_000
+        );
+
+        let error = runtime
+            .set_cue_steps_state(
+                1,
+                vec![CueStepSummary {
+                    hold_beats: Some(2_000.0),
+                    ..cue_step_test_steps().remove(0)
+                }],
+            )
+            .unwrap_err();
+        assert!(error.contains("beats"), "{error}");
     }
 
     #[test]

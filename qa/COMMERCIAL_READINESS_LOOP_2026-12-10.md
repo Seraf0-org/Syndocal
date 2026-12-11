@@ -563,3 +563,16 @@ a later-drawn fixture's target covered its neighbours' bodies.
   mode sit in one strip. Pane controls are 32 px (were 40 px); fonts unchanged.
 - `check:fx-scroll` and the scene-settings viewport contracts now expect the
   swatch strip, one stop row and 32 px controls.
+
+## Static steps in beats (owner 2026-12-12)
+
+- "拍指定にする": steps may carry `fade_beats` / `hold_beats`. The engine derives
+  `fade_ms` / `hold_ms` at the project tempo and re-derives them whenever the
+  tempo changes (set, tap, MIDI, timeline tempo), retiming built sequences in
+  place; a free-running scene keeps its musical position across the change.
+  Engine test `cue_step_beat_timing_follows_tempo_and_keeps_musical_position`
+  halves the tempo mid-sequence.
+- The step editor has a Beats / ms switch and one 32 px line per step
+  (number, values, fade, hold, icon actions). Saving a fully beat-timed
+  sequence fills the scene's Beats length when it was Auto, so timeline
+  blocks conform to tempo. `check:viewport --cue-recall-only` covers the switch.

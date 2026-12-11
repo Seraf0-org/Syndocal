@@ -3047,6 +3047,9 @@ export interface CueStepSummary {
   values: CueFixtureTarget[];
   fade_ms: number;
   hold_ms: number;
+  /** Beat-domain timing; the engine derives fade_ms/hold_ms at the project tempo. */
+  fade_beats?: number | null;
+  hold_beats?: number | null;
 }
 
 export interface CueNodeGraphTarget {

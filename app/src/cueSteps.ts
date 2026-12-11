@@ -5,12 +5,63 @@ const cloneTargets = (targets: CueFixtureTarget[]): CueFixtureTarget[] => target
   values: target.values.map((value) => ({ ...value })),
 }));
 
+const beatTiming = (step: CueStepSummary) => ({
+  ...(step.fade_beats == null ? {} : { fade_beats: step.fade_beats }),
+  ...(step.hold_beats == null ? {} : { hold_beats: step.hold_beats }),
+});
+
 export const cloneCueSteps = (steps: CueStepSummary[] | null | undefined): CueStepSummary[] =>
   (steps ?? []).map((step) => ({
     values: cloneTargets(step.values),
     fade_ms: step.fade_ms,
     hold_ms: step.hold_ms,
+    ...beatTiming(step),
   }));
+
+/** A sequence is beat-timed when any step carries beat timing. */
+export const cueStepsUseBeats = (steps: CueStepSummary[] | null | undefined) =>
+  (steps ?? []).some((step) => step.fade_beats != null || step.hold_beats != null);
+
+export const msToStepBeats = (ms: number, bpm: number) =>
+  Math.round((Math.max(0, ms) * bpm / 60_000) * 1_000) / 1_000;
+
+export const stepBeatsToMs = (beats: number, bpm: number) =>
+  Math.max(0, Math.round(beats * 60_000 / bpm));
+
+export const sanitizeCueStepBeats = (value: number) =>
+  Math.min(1024, Math.max(0, Number.isFinite(value) ? Math.round(value * 1_000) / 1_000 : 0));
+
+/** Switch every step to beat timing (or back to ms), keeping the current lengths. */
+export const setCueStepsBeatTiming = (
+  steps: CueStepSummary[],
+  beats: boolean,
+  bpm: number,
+): CueStepSummary[] =>
+  cloneCueSteps(steps).map((step) => {
+    if (!beats) {
+      const { fade_beats: _fade, hold_beats: _hold, ...msStep } = step;
+      return msStep;
+    }
+    const fade_beats = step.fade_beats ?? msToStepBeats(step.fade_ms, bpm);
+    const hold_beats = step.hold_beats ?? msToStepBeats(step.hold_ms, bpm);
+    return {
+      ...step,
+      fade_beats,
+      hold_beats,
+      fade_ms: stepBeatsToMs(fade_beats, bpm),
+      hold_ms: stepBeatsToMs(hold_beats, bpm),
+    };
+  });
+
+/** Exact beat length of a fully beat-timed sequence, else null. */
+export const cueStepsBeatTotal = (steps: CueStepSummary[] | null | undefined) => {
+  const list = steps ?? [];
+  if (list.length === 0 || list.some((step) => step.fade_beats == null || step.hold_beats == null)) {
+    return null;
+  }
+  const total = list.reduce((sum, step) => sum + (step.fade_beats ?? 0) + (step.hold_beats ?? 0), 0);
+  return total >= 0.25 && total <= 1024 ? Math.round(total * 1_000) / 1_000 : null;
+};
 
 export const cueStepsTotalDurationMs = (steps: CueStepSummary[] | null | undefined) =>
   (steps ?? []).reduce(
@@ -34,13 +85,16 @@ export const appendCueStep = (
   cueTargets: CueFixtureTarget[],
   cueFadeMs: number,
 ) => {
-  const sourceValues = steps.at(-1)?.values ?? cueTargets;
+  const last = steps.at(-1);
+  const sourceValues = last?.values ?? cueTargets;
   return [
     ...cloneCueSteps(steps),
     {
       values: cloneTargets(sourceValues),
-      fade_ms: Math.max(0, Math.round(cueFadeMs)),
-      hold_ms: 0,
+      fade_ms: last && cueStepsUseBeats(steps) ? last.fade_ms : Math.max(0, Math.round(cueFadeMs)),
+      hold_ms: last && cueStepsUseBeats(steps) ? last.hold_ms : 0,
+      // A beat-timed sequence keeps new steps on the beat (copying the last step).
+      ...(last && cueStepsUseBeats(steps) ? beatTiming(last) : {}),
     },
   ];
 };

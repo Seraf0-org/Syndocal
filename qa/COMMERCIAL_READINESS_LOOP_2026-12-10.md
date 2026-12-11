@@ -603,3 +603,8 @@ a later-drawn fixture's target covered its neighbours' bodies.
   "toggle keeps the 48px Touch target" on HEAD without this change: the
   rc.1 rule `.layoutTouch .touchSurfaceToolbar button` caps the Scenes
   toggle at the pane-header height (30px); not changed here.
+- Setup > Video with no outputs said "No configured video outputs. Add an
+  available video output to send a composition." twice (Outputs list and the
+  status pane). The status pane now stays empty in that case and only asks
+  "Select an output to see its status." when outputs exist but none is
+  selected (ja localized).

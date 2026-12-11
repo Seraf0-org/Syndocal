@@ -127,7 +127,11 @@ export function VideoOutputListPanel(props: VideoOutputListPanelProps) {
       <Show when={selectedOutput()} fallback={
         <main class="videoSetupMapPane videoOutputNoSelection" aria-live="polite">
           <h3>Video output status</h3>
-          <p>No configured video outputs. Add an available video output to send a composition.</p>
+          {/* The Outputs list already says there are none; only prompt for a
+              selection when there is something to select. */}
+          <Show when={props.outputs.length > 0}>
+            <p>Select an output to see its status.</p>
+          </Show>
         </main>
       }>
         {(output) => {

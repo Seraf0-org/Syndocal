@@ -156,6 +156,7 @@ const japaneseText: Record<string, string> = {
   "Video output updated.": "映像出力を更新しました。",
   "Video output removed. Undo is available.": "映像出力を削除しました。「元に戻す」で復元できます。",
   "Output change committed, but refresh is pending. Refresh the output list.": "出力の変更は確定しましたが、一覧の更新が完了していません。出力一覧を更新してください。",
+  "Select an output to see its status.": "出力を選ぶと状態を表示します。",
   "Add an available video output to send a composition.": "利用できる映像出力を追加して、コンポジションを送出できます。",
   "No configured video outputs. Add an available video output to send a composition.": "映像出力が設定されていません。利用できる映像出力を追加して、コンポジションを送出できます。",
   "This output type is unavailable on this computer or in this build.": "このコンピューターまたはビルドでは、この出力形式を利用できません。",

@@ -5865,26 +5865,6 @@ progress {
   width: 100%;
 }
 
-.cueEffectRecallRow {
-  grid-template-columns: minmax(0, 1fr) 46px;
-}
-
-.cueEffectRecallRow > label {
-  grid-column: 1;
-  grid-row: 1;
-}
-
-.cueEffectRecallRow > .effectGraphicalPreview {
-  grid-column: 1;
-  grid-row: 2;
-  margin: 0 4px 4px;
-}
-
-.cueEffectRecallRow > .cueEffectRecallState {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-}
-
 .moveEffectPointGhost circle {
   fill: rgb(18 21 24 / 0.25);
   stroke: #d5dadd;
@@ -13982,7 +13962,7 @@ input[type="color"] {
 
 .cueEffectRecallToolbar {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 6px;
   margin-top: 6px;
@@ -13998,8 +13978,8 @@ input[type="color"] {
 }
 
 .cueEffectRecallToolbar .buttonRow {
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
 }
 
 .cueEffectRecallApplyHint {
@@ -14038,11 +14018,13 @@ input[type="color"] {
   text-align: center;
 }
 
+/* One 32px line per Effect: include, name, FX fade, ON/OFF (owner
+   2026-12-12: each Effect used to take a ~156px card). */
 .cueEffectRecallList {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
-  gap: 4px;
-  max-height: 184px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  max-height: 238px;
   margin-top: 6px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -14050,8 +14032,8 @@ input[type="color"] {
 
 .cueEffectRecallRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 46px;
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) 84px 52px;
+  align-items: center;
   min-width: 0;
   border: 1px solid var(--theme-line);
   border-radius: 4px;
@@ -14065,12 +14047,20 @@ input[type="color"] {
 
 .cueEffectRecallRow > label {
   display: grid;
+  grid-column: 1;
+  grid-row: 1;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 4px 6px;
+  padding: 0 6px;
   cursor: pointer;
+}
+
+.cueEffectRecallRow > .effectGraphicalPreview {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin: 0 4px 4px;
 }
 
 .cueEffectRecallRow > label input {
@@ -14079,8 +14069,20 @@ input[type="color"] {
   margin: 0;
 }
 
-.cueEffectRecallRow > label span {
-  display: grid;
+.cueEffectRecallRow > label > span {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cueEffectRecallRow > label > span > b {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.cueEffectRecallRow > label > span > small {
+  flex: 1 1 0;
   min-width: 0;
 }
 
@@ -14103,7 +14105,7 @@ input[type="color"] {
 
 .cueEffectRecallRow > label .cueEffectRecallMeta {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 2px 4px;
   overflow: visible;
@@ -14172,22 +14174,19 @@ input[type="color"] {
 }
 
 .cueEffectRecallRow > .cueEffectTransitionField {
-  grid-column: 1;
-  grid-row: 3;
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
   min-width: 0;
-  border-top: 1px solid var(--theme-line);
-  padding: 3px 6px;
+  padding: 0 4px 0 0;
   color: var(--theme-dim);
   font-size: var(--fs-text);
   cursor: default;
 }
 
 .cueEffectRecallRow > .cueEffectTransitionField input {
-  width: 78px;
+  width: 100%;
   min-height: 28px;
   margin: 0;
   padding: 2px 5px;
@@ -14195,7 +14194,9 @@ input[type="color"] {
 }
 
 .cueEffectRecallRow > .cueEffectRecallState {
-  grid-row: 1 / span 3;
+  grid-column: 3;
+  grid-row: 1;
+  align-self: stretch;
 }
 
 @media (max-width: 760px) {
@@ -23793,7 +23794,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
 .colorEffectGradientPreview {
   position: relative;
-  height: 46px;
+  height: 24px;
   min-width: 0;
   border: 1px solid var(--theme-line-strong);
   background: var(--theme-bg);
@@ -23811,20 +23812,58 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   pointer-events: none;
 }
 
-.colorEffectStopList {
-  display: grid;
+/* Palette as Daslight shows it: one strip of swatches, then one 32px row for
+   the picked stop (owner 2026-12-12). */
+.colorEffectSwatchStrip {
+  display: flex;
+  flex-wrap: wrap;
   gap: 3px;
   min-width: 0;
 }
 
+.colorEffectSwatch,
+.colorEffectSwatchAdd {
+  width: 32px;
+  min-width: 32px;
+  height: 24px;
+  min-height: 24px;
+  border: 1px solid var(--theme-line-strong);
+  border-radius: 2px;
+  padding: 0;
+}
+
+.colorEffectSwatch {
+  background: var(--stop-color);
+  cursor: pointer;
+}
+
+/* Swatches are a strip, not form rows: stay 24px under the pane's 32px floor. */
+.sceneSettingsPane .colorEffectSwatch,
+.sceneSettingsPane .colorEffectSwatchAdd {
+  min-height: 24px !important;
+}
+
+.colorEffectSwatch.selected,
+.app button.colorEffectSwatch[aria-pressed="true"] {
+  border-color: var(--theme-line-strong);
+  background: var(--stop-color);
+  outline: 2px solid var(--theme-text);
+  outline-offset: 1px;
+}
+
+.colorEffectSwatchAdd {
+  background: transparent;
+  color: var(--theme-muted);
+  font-size: var(--fs-control);
+  line-height: 1;
+}
+
 .colorEffectStopRow {
   display: grid;
-  grid-template-columns: 22px 32px minmax(72px, 1fr) 72px repeat(3, 32px);
-  align-items: end;
+  grid-template-columns: 16px 32px minmax(64px, 1fr) minmax(96px, 120px) 32px;
+  align-items: center;
   gap: 4px;
   min-width: 0;
-  border-bottom: 1px solid var(--theme-line);
-  padding: 3px 0;
 }
 
 .colorEffectStopNumber {
@@ -23852,16 +23891,16 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
 .colorEffectStopPosition {
   display: grid;
-  gap: 1px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
   min-width: 0;
 }
 
 .colorEffectStopPosition > span {
-  overflow: hidden;
   color: var(--theme-dim);
   font-size: var(--fs-text);
   line-height: 1;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -23878,7 +23917,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   color: #ed8585;
 }
 
-.colorEffectPaletteFooter,
 .colorEffectClockHeader {
   display: flex;
   align-items: center;
@@ -23887,17 +23925,9 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   min-width: 0;
 }
 
-.colorEffectPaletteFooter > span,
 .colorEffectClockHeader > span {
   color: var(--theme-dim);
   font-size: var(--fs-text);
-}
-
-.colorEffectPaletteFooter button {
-  min-height: 30px;
-  border-radius: 1px;
-  padding: 0 10px;
-  font-size: var(--fs-control);
 }
 
 .colorEffectModeGrid {
@@ -35608,15 +35638,17 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
   fill: currentColor;
 }
 
+/* Scene settings rows are 32px, Daslight's one-line density (owner
+   2026-12-12, "無駄に縦行とりすぎ"); local to this pane. */
 .sceneSettingsPane button,
 .sceneSettingsPane input,
 .sceneSettingsPane select,
 .sceneSettingsPane summary {
-  min-height: 40px !important;
+  min-height: 32px !important;
 }
 
 .sceneSettingsPane button {
-  min-width: 40px;
+  min-width: 32px;
 }
 
 .sceneSettingsPane button,
@@ -36059,17 +36091,18 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
   min-width: 40px;
 }
 
-.sceneFxEditor .colorEffectStopRow {
-  grid-template-columns: 16px 40px minmax(42px, 1fr) 40px repeat(3, 40px);
-  gap: 2px;
+.sceneFxEditor .colorEffectStopPicker,
+.sceneFxEditor .colorEffectStopAction,
+.sceneFxEditor .colorEffectStopHex,
+.sceneFxEditor .colorEffectStopPosition input {
+  height: 32px;
+  min-height: 32px;
 }
 
 .sceneFxEditor .colorEffectStopPicker,
 .sceneFxEditor .colorEffectStopAction {
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
-  min-height: 40px;
+  width: 32px;
+  min-width: 32px;
 }
 
 .sceneFxEditor .colorEffectPeriodInput,

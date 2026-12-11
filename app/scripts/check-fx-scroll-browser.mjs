@@ -80,7 +80,7 @@ const measurePointLists = (page) => page.locator('[data-scene-settings]').evalua
     }
     result.push({label:list.getAttribute('aria-label'),controls:dimensions, naturalHeight:list.scrollHeight<=list.clientHeight+1,
       horizontalContained:dimensions.length>0&&dimensions.every(item=>item.horizontalContained),
-      sizesPreserved:dimensions.length>0&&dimensions.every(item=>item.width>=39.5&&item.height>=39.5&&item.font>=14),
+      sizesPreserved:dimensions.length>0&&dimensions.every(item=>item.width>=31.5&&item.height>=31.5&&item.font>=14),
       lastAction});
   }
   owner.scrollTop=beforeTop;
@@ -164,10 +164,13 @@ const reachSave = async (page, family) => {
   const colorStops = family.replace(/ wide$/, "") === "COLOR FX" ? await measureColorStops(page) : [];
   if(family.replace(/ wide$/, "") === "COLOR FX") {
     assert(colorStops.length>0, family + " has lost its palette stop rows");
+    // One editor row for the picked stop (Daslight-style swatch strip above it):
+    // picker, hex, position and remove, 32px tall (owner 2026-12-12).
+    assert(colorStops.length===1, family + " shows more than the picked stop's editor row: " + colorStops.length);
     assert(colorStops.every(stop=>stop.labels.length===2&&stop.labels.every(label=>label.fullInk&&label.lines===1&&label.font>=14)
-      &&stop.number?.domainPreserved&&stop.number.completeValueFits&&stop.actions===3&&stop.onlyOwnerVerticalScroll
-      &&stop.controls.length===6&&stop.controls.every(control=>control.width>=39.5&&control.height>=39.5&&control.font>=14&&control.horizontalContained&&control.contained&&control.hit)),
-      family + " palette labels, four-decimal positions or 40px actions are clipped: " + JSON.stringify(colorStops));
+      &&stop.number?.domainPreserved&&stop.number.completeValueFits&&stop.actions===1&&stop.onlyOwnerVerticalScroll
+      &&stop.controls.length===4&&stop.controls.every(control=>control.width>=31.5&&control.height>=31.5&&control.font>=14&&control.horizontalContained&&control.contained&&control.hit)),
+      family + " palette labels, four-decimal positions or 32px controls are clipped: " + JSON.stringify(colorStops));
   }
   assert(before.editorNatural, family + " editor has clipped or internally scrolling form content");
   assert.equal(before.horizontal.length, 0, family + " has a horizontal scrollport");

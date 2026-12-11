@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { buildColorGradient } from "../effectVisualization";
 import { DASLIGHT_FX_PALETTE_MAX_STOPS, DASLIGHT_FX_PALETTE_MIN_STOPS } from "../fxColorPalettes";
 import type {
@@ -220,6 +220,13 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
       .map(normalizedStop)
       .sort((first, second) => first.position - second.position),
   );
+  // Daslight shows a palette as one row of swatches; only the picked stop
+  // opens its color/position fields (owner 2026-12-12: the per-stop rows
+  // wasted vertical space).
+  const [pickedStop, setPickedStop] = createSignal(0);
+  const selectedStopIndex = createMemo(() =>
+    Math.min(Math.max(0, pickedStop()), Math.max(0, orderedStops().length - 1)));
+  const selectedStop = createMemo(() => orderedStops()[selectedStopIndex()]);
   const spatialKind = createMemo<ColorSpatialKind>(() => {
     const recipe = props.spatialPattern?.recipe;
     if (!recipe) return "PaletteFlow";
@@ -371,19 +378,10 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
     publishStops(next);
   };
 
-  const moveStop = (index: number, direction: -1 | 1) => {
-    const targetIndex = index + direction;
-    const next = orderedStops().map((stop) => ({ ...stop, color: { ...stop.color } }));
-    if (!next[index] || !next[targetIndex]) return;
-    const color = next[index].color;
-    next[index] = { ...next[index], color: next[targetIndex].color };
-    next[targetIndex] = { ...next[targetIndex], color };
-    publishStops(next);
-  };
-
   const removeStop = (index: number) => {
     if (orderedStops().length <= currentPalettePolicy().minStops) return;
     publishStops(orderedStops().filter((_, candidateIndex) => candidateIndex !== index));
+    setPickedStop(Math.max(0, index - 1));
   };
 
   const addStop = () => {
@@ -458,96 +456,99 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
             )}
           </For>
         </div>
-        <div class="colorEffectStopList" aria-label="Color palette stops">
+        <div class="colorEffectSwatchStrip" role="group" aria-label="Color palette stops">
           <For each={orderedStops()}>
-            {(stop, index) => {
-              const stopNumber = () => index() + 1;
-              const hex = () => colorToHex(stop.color);
-              return (
-                <div class="colorEffectStopRow">
-                  <span class="colorEffectStopNumber tabularNums" aria-hidden="true">{stopNumber()}</span>
-                  <input
-                    class="colorEffectStopPicker"
-                    type="color"
-                    value={hex()}
-                    aria-label={`Color for palette stop ${stopNumber()}`}
-                    onInput={(event) => {
-                      const color = colorFromHex(event.currentTarget.value);
-                      if (color) updateStop(index(), { color });
-                    }}
-                  />
-                  <input
-                    class="colorEffectStopHex tabularNums"
-                    type="text"
-                    value={hex()}
-                    inputMode="text"
-                    maxLength={7}
-                    pattern="#[0-9A-Fa-f]{6}"
-                    spellcheck={false}
-                    aria-label={`Hex color for palette stop ${stopNumber()}`}
-                    onChange={(event) => commitHex(index(), event.currentTarget)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        commitHex(index(), event.currentTarget);
-                        event.currentTarget.blur();
-                      } else if (event.key === "Escape") {
-                        event.currentTarget.value = hex();
-                        event.currentTarget.blur();
-                      }
-                    }}
-                  />
-                  <label class="colorEffectStopPosition">
-                    <span>Position</span>
-                    <input
-                      class="tabularNums"
-                      type="number"
-                      min="0"
-                      max="1"
-                      step="0.0001"
-                      value={stop.position.toFixed(4)}
-                      aria-label={`Position for palette stop ${stopNumber()}`}
-                      onChange={(event) => updateStop(index(), { position: Number(event.currentTarget.value) })}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    class="colorEffectStopAction"
-                    aria-label={`Move palette stop ${stopNumber()} up`}
-                    title="Move stop up"
-                    disabled={index() === 0}
-                    onClick={() => moveStop(index(), -1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    class="colorEffectStopAction"
-                    aria-label={`Move palette stop ${stopNumber()} down`}
-                    title="Move stop down"
-                    disabled={index() === orderedStops().length - 1}
-                    onClick={() => moveStop(index(), 1)}
-                  >
-                    ↓
-                  </button>
-                  <button
-                    type="button"
-                    class="colorEffectStopAction remove"
-                    aria-label={`Remove palette stop ${stopNumber()}`}
-                    title="Remove stop"
-                    disabled={orderedStops().length <= currentPalettePolicy().minStops}
-                    onClick={() => removeStop(index())}
-                  >
-                    ×
-                  </button>
-                </div>
-              );
-            }}
+            {(stop, index) => (
+              <button
+                type="button"
+                class="colorEffectSwatch"
+                classList={{ selected: index() === selectedStopIndex() }}
+                style={{ "--stop-color": colorToHex(stop.color) }}
+                data-color-effect-swatch={index()}
+                aria-pressed={index() === selectedStopIndex()}
+                aria-label={`Palette stop ${index() + 1}: ${colorToHex(stop.color)}`}
+                title={`Stop ${index() + 1}: ${colorToHex(stop.color)} at ${Math.round(stop.position * 100)}%`}
+                onClick={() => setPickedStop(index())}
+              />
+            )}
           </For>
+          <button
+            type="button"
+            class="colorEffectSwatchAdd"
+            data-color-effect-add-stop
+            aria-label="Add stop"
+            title={`Add stop (${orderedStops().length} / ${currentPalettePolicy().maxStops})`}
+            disabled={orderedStops().length >= currentPalettePolicy().maxStops}
+            onClick={addStop}
+          >
+            +
+          </button>
         </div>
-        <div class="colorEffectPaletteFooter">
-          <span class="tabularNums">{orderedStops().length} / {currentPalettePolicy().maxStops} stops</span>
-          <button type="button" onClick={addStop} disabled={orderedStops().length >= currentPalettePolicy().maxStops}>Add stop</button>
-        </div>
+        <Show when={selectedStop()}>
+          {(stop) => {
+            const index = () => selectedStopIndex();
+            const stopNumber = () => index() + 1;
+            const hex = () => colorToHex(stop().color);
+            return (
+              <div class="colorEffectStopRow" data-color-effect-stop-row={index()}>
+                <span class="colorEffectStopNumber tabularNums" aria-hidden="true">{stopNumber()}</span>
+                <input
+                  class="colorEffectStopPicker"
+                  type="color"
+                  value={hex()}
+                  aria-label={`Color for palette stop ${stopNumber()}`}
+                  onInput={(event) => {
+                    const color = colorFromHex(event.currentTarget.value);
+                    if (color) updateStop(index(), { color });
+                  }}
+                />
+                <input
+                  class="colorEffectStopHex tabularNums"
+                  type="text"
+                  value={hex()}
+                  inputMode="text"
+                  maxLength={7}
+                  pattern="#[0-9A-Fa-f]{6}"
+                  spellcheck={false}
+                  aria-label={`Hex color for palette stop ${stopNumber()}`}
+                  onChange={(event) => commitHex(index(), event.currentTarget)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      commitHex(index(), event.currentTarget);
+                      event.currentTarget.blur();
+                    } else if (event.key === "Escape") {
+                      event.currentTarget.value = hex();
+                      event.currentTarget.blur();
+                    }
+                  }}
+                />
+                <label class="colorEffectStopPosition" title="Position along the palette (0 to 1)">
+                  <span>Pos</span>
+                  <input
+                    class="tabularNums"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.0001"
+                    value={stop().position.toFixed(4)}
+                    aria-label={`Position for palette stop ${stopNumber()}`}
+                    onChange={(event) => updateStop(index(), { position: Number(event.currentTarget.value) })}
+                  />
+                </label>
+                <button
+                  type="button"
+                  class="colorEffectStopAction remove"
+                  aria-label={`Remove palette stop ${stopNumber()}`}
+                  title="Remove stop"
+                  disabled={orderedStops().length <= currentPalettePolicy().minStops}
+                  onClick={() => removeStop(index())}
+                >
+                  ×
+                </button>
+              </div>
+            );
+          }}
+        </Show>
         <Show when={stopError()}>
           {(error) => <p class="fieldError textPretty" role="alert">{error()}</p>}
         </Show>

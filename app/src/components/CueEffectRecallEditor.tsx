@@ -108,16 +108,13 @@ export function CueEffectRecallEditor(props: CueEffectRecallEditorProps) {
       open={props.expanded}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>
+      <summary title="Included Effects recall their stored ON/OFF state on GO. Effects not listed here are left unchanged.">
         <span>Effect Recall</span>
         <small class="tabularNums">{includedCount()} / {rows().length}</small>
       </summary>
       <Show when={props.expanded || open()}>
         <div class="cueEffectRecallBody">
           <div class="cueEffectRecallToolbar">
-            <p>
-              Included Effects recall their stored ON/OFF state on GO. Effects not listed here are left unchanged.
-            </p>
             <div class="buttonRow" role="group" aria-label="Effect Recall selection tools">
               <button
                 type="button"
@@ -173,7 +170,6 @@ export function CueEffectRecallEditor(props: CueEffectRecallEditorProps) {
                 <For each={visibleRows()}>
                   {(row, index) => {
                     const target = () => targetById().get(row.id);
-                    const currentEffect = () => effectById().get(row.id);
                     const included = () => Boolean(target());
                     return (
                       <div
@@ -205,14 +201,9 @@ export function CueEffectRecallEditor(props: CueEffectRecallEditorProps) {
                             </small>
                           </span>
                         </label>
-                        <Show
-                          when={target()?.params}
-                          fallback={
-                            <Show when={currentEffect()}>
-                              {(effect) => <EffectGraphicalPreview effect={effect()} compact />}
-                            </Show>
-                          }
-                        >
+                        {/* One line per Effect (owner 2026-12-12). Only cue-owned params get a
+                            preview: a shared Effect already shows in the FX rack. */}
+                        <Show when={target()?.params}>
                           {(params) => <EffectGraphicalPreview params={params()} compact />}
                         </Show>
                         <button
@@ -233,14 +224,13 @@ export function CueEffectRecallEditor(props: CueEffectRecallEditorProps) {
                         >
                           {target()?.enabled ? "ON" : "OFF"}
                         </button>
-                        <label class="cueEffectTransitionField">
-                          <span>FX fade ms</span>
+                        <label class="cueEffectTransitionField" title="FX fade ms (empty = snap)">
                           <input
                             type="number"
                             min="0"
                             max="600000"
                             step="10"
-                            placeholder="Snap"
+                            placeholder="Snap ms"
                             value={target()?.transition_ms ?? ""}
                             data-cue-effect-transition={row.id}
                             disabled={!included() || target()?.params == null}

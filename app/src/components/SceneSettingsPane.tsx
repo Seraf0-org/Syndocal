@@ -420,8 +420,11 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                 </label>
               </div>
               <div class="scenePropGroup">
+                {/* Short numeric fields share a row (owner 2026-12-12: the pane
+                    spent a full row on each). */}
+                <div class="scenePropPair">
                 <label class="scenePropRow">
-                  <span>Fade in / out (ms)</span>
+                  <span title="Fade in / out (ms)">Fade ms</span>
                   <input
                     type="number"
                     class="tabularNums"
@@ -439,7 +442,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                   />
                 </label>
                 <label class="scenePropRow">
-                  <span>Duration (beats)</span>
+                  <span title="Duration (beats)">Beats</span>
                   <input
                     type="number"
                     class="tabularNums"
@@ -461,11 +464,13 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     }}
                   />
                 </label>
+                </div>
                 <Show when={authoredBeatsInvalid()}>
                   <small class="scenePropError">Use 0.25 to 1024.</small>
                 </Show>
+                <div class="scenePropPair">
                 <label class="scenePropRow">
-                  <span>Pre-wait (ms)</span>
+                  <span>Pre-wait ms</span>
                   <input
                     type="number"
                     class="tabularNums"
@@ -485,7 +490,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                   />
                 </label>
                 <label class="scenePropRow">
-                  <span>Follow (ms)</span>
+                  <span>Follow ms</span>
                   <input
                     type="number"
                     class="tabularNums"
@@ -505,6 +510,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     }}
                   />
                 </label>
+                </div>
               </div>
             </section>
             <Show when={props.running}>
@@ -673,6 +679,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
           <Show when={props.activeSurface === "settings"}>
             <section class="sceneSettingsSection sceneAdvancedSurface" data-scene-advanced-settings>
               <div class="scenePropGroup">
+                <div class="scenePropPair">
                 <label class="scenePropRow">
                   <span>Cue number</span>
                   <input
@@ -695,6 +702,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     </For>
                   </select>
                 </label>
+                </div>
                 <label class="scenePropRow">
                   <span>Group</span>
                   <select
@@ -726,6 +734,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     <option value="ReplaceGroup">Replace group</option>
                   </select>
                 </label>
+                <div class="scenePropToggleStrip">
                 <label class="scenePropToggleRow">
                   <span>Tracking</span>
                   <input
@@ -751,6 +760,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     onChange={(event) => setLiveModifierDefault({ flash: event.currentTarget.checked })}
                   />
                 </label>
+                </div>
               </div>
               <div class="scenePropGroup scenePropGroupFlush">
                 <details class="scenePropDisclosure" data-cue-live-defaults={props.cue.id}>

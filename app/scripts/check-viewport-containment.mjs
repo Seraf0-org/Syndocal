@@ -11541,14 +11541,11 @@ async function measure(client, label) {
       activeEffectFamily: document.querySelector('.effectFamilyChooser button.active[aria-pressed="true"]')
         ?.getAttribute('data-effect-family') ?? '',
       visibleColorEffectEditorCount: visibleCount('.colorEffectEditor'),
-      visibleColorEffectStopCount: visibleCount('.colorEffectStopRow'),
-      visibleColorEffectAddButtonCount: [...document.querySelectorAll('.colorEffectPaletteFooter button')]
-        .filter((button) => {
-          const rect = button.getBoundingClientRect();
-          const style = window.getComputedStyle(button);
-          return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden' &&
-            (button.textContent || '').trim().toLowerCase() === 'add stop';
-        }).length,
+      // Daslight-style palette: one swatch per stop, one editor row for the
+      // picked stop (owner 2026-12-12).
+      visibleColorEffectStopCount: visibleCount('.colorEffectSwatch'),
+      visibleColorEffectStopRowCount: visibleCount('.colorEffectStopRow'),
+      visibleColorEffectAddButtonCount: visibleCount('[data-color-effect-add-stop]'),
       visibleColorEffectRemoveButtonCount: visibleCount('.colorEffectStopAction.remove'),
       visibleColorEffectGradientCount: visibleCount('.colorEffectGradientPreview'),
       colorEffectGradientRenderedCount: [...document.querySelectorAll('.colorEffectGradientPreview')]
@@ -12998,8 +12995,9 @@ function hasExpectedControlModeSurface(result) {
         result.activeSceneSettingsEditorType === "Color" &&
         result.visibleColorEffectEditorCount === 1 &&
         result.visibleColorEffectStopCount === 3 &&
+        result.visibleColorEffectStopRowCount === 1 &&
         result.visibleColorEffectAddButtonCount === 1 &&
-        result.visibleColorEffectRemoveButtonCount === 3 &&
+        result.visibleColorEffectRemoveButtonCount === 1 &&
         result.visibleColorEffectGradientCount === 1 &&
         result.colorEffectGradientRenderedCount === 1 &&
         result.visibleColorEffectAlgorithmSelectCount === 1 &&
@@ -18469,12 +18467,18 @@ async function runViewport(client, viewport, { recycleForLayeredTimeline = null 
         client,
         'control-live-scene-fx-authoring',
       );
-      await clickVisibleByText(client, ".colorEffectPaletteFooter button", "Add stop");
+      await clickVisibleSelector(client, '[data-scene-settings-effect-editor="Color"] [data-color-effect-add-stop]');
       await client.evaluate(`(() => {
-        const removeButtons = [...document.querySelectorAll(
+        const editor = '[data-scene-settings-effect-editor="Color"]';
+        const swatches = [...document.querySelectorAll(editor + ' .colorEffectSwatch')]
+          .filter((button) => button.getBoundingClientRect().width > 0);
+        (swatches[1] || swatches[0])?.click();
+      })()`);
+      await sleep(80);
+      await client.evaluate(`(() => {
+        document.querySelector(
           '[data-scene-settings-effect-editor="Color"] .colorEffectStopAction.remove:not(:disabled)',
-        )].filter((button) => button.getBoundingClientRect().width > 0);
-        (removeButtons[1] || removeButtons[0])?.click();
+        )?.click();
       })()`);
       await selectVisibleOption(client, ".colorEffectModeGrid select", "Random");
       await selectVisibleOption(client, ".colorEffectModeGrid select", "HsvLongest");

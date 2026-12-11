@@ -536,3 +536,30 @@ a later-drawn fixture's target covered its neighbours' bodies.
   settle" on the base code too; not caused by this change.
 - `check-scene-rename-browser` needs `PLAYWRIGHT_MODULE_PATH` pointed at an
   installed Playwright on this machine.
+
+## Timeline lanes, Stage icon, write-mode toggle (owner 2026-12-12)
+
+- "このitems数を出す行は不要では": the expanded lane's item-count row is gone
+  (the lane's aria label still states the count). The lane number is 11 px dim,
+  the lane name 13 px bright, both centred on the same line.
+- "バグってる": the Edit in Stage icon was redrawn (box with an outward arrow).
+- "なんか大きさが違うな？": EDIT, Blind (eye) and LIVE were 48 / 28 / 48 px;
+  all three are now 48 px.
+
+## Scene settings density: palette, Effect Recall, Scene/Props (owner 2026-12-12)
+
+- "でかすぎんだろ ... Daslightとちゃんと見ろ" and "Scene,Props,Cueもだな":
+  the owner chose to merge, fold and use 32 px rows in this pane (Daslight's FX
+  panel uses ~28 px one-line rows and one strip of palette swatches).
+- Colour palette: one strip of 32 x 24 swatches plus "+", and one 32 px editor
+  row (colour, hex, position, remove) for the picked swatch. Six stops went
+  from about 600 px to 125 px. Selecting a swatch keeps its own colour with an
+  outline (the pressed-button fill used to paint it white).
+- Effect Recall: one ~34 px line per Effect (include, name, #id and kind, FX
+  fade ms, ON/OFF); was a ~156 px card. Only cue-owned params keep a preview.
+  The explanation moved into the header tooltip.
+- Scene: Fade ms + Beats and Pre-wait ms + Follow ms share rows (full labels in
+  tooltips). Props: Cue number + Bank share a row; Tracking, Mark and Flash
+  mode sit in one strip. Pane controls are 32 px (were 40 px); fonts unchanged.
+- `check:fx-scroll` and the scene-settings viewport contracts now expect the
+  swatch strip, one stop row and 32 px controls.

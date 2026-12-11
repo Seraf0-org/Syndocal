@@ -23,6 +23,8 @@ type StageFixtureGlyphProps = {
   hitTargetRadius?: number;
   /** Margin the hit target adds around the drawn body (stage units). */
   hitTargetPadding?: number;
+  /** Stage units per CSS pixel; keeps the facing tick screen sized when set. */
+  worldPerCssPixel?: number;
   showFacingMark?: boolean;
   segments?: FixtureLiveColorSegment[];
   physicalCells?: MappingFixturePhysicalCell2d[];
@@ -37,12 +39,25 @@ type StageFixtureGlyphProps = {
 export const stageFixtureHasFacingTick = (visualKind: MappingFixtureVisualKind) =>
   visualKind === "moving" || visualKind === "laser";
 
-export const stageFixtureFacingTickLength = (width: number, height: number) =>
-  Math.max(width, height) / 2 + 1.3;
+export const stageFixtureFacingTickLength = (width: number, height: number, extension = 1.3) =>
+  Math.max(width, height) / 2 + extension;
+
+/** Stage-unit size for a screen-pixel size, never above the stage-unit cap. */
+const screenSizedStageUnits = (px: number, stageCap: number, worldPerCssPixel?: number) =>
+  worldPerCssPixel !== undefined && Number.isFinite(worldPerCssPixel) && worldPerCssPixel > 0
+    ? Math.min(stageCap, px * worldPerCssPixel)
+    : stageCap;
 
 export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
   const shapeClass = () => props.shapeClass ?? "stageFixtureShape";
-  const tickLength = () => stageFixtureFacingTickLength(props.width, props.height);
+  // The facing tick is a marker, not geometry: past a few pixels it hides
+  // the plan, so its overhang and dot stop growing when zoomed in.
+  const tickLength = () => stageFixtureFacingTickLength(
+    props.width,
+    props.height,
+    screenSizedStageUnits(7, 1.3, props.worldPerCssPixel),
+  );
+  const facingMarkRadius = () => screenSizedStageUnits(3, 0.6, props.worldPerCssPixel);
   const segments = () => props.segments?.length && props.segments.length > 1 ? props.segments : null;
   const segmentColumns = () => {
     const count = segments()?.length ?? 1;
@@ -214,7 +229,7 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
             class={props.facingMarkClass ?? "stageFixtureLaserMark"}
             cx="0"
             cy={-tickLength()}
-            r="0.6"
+            r={facingMarkRadius()}
           />
         </Show>
       </Show>

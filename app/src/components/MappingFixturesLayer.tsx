@@ -198,6 +198,7 @@ export function MappingFixturesLayer(props: MappingFixturesLayerProps) {
                   segmentOrder={fixture().segmentOrder}
                   hitTargetRadius={fixtureHitTargetRadius()}
                   hitTargetPadding={fixtureHitTargetPadding()}
+                  worldPerCssPixel={props.worldPerCssPixel}
                   title={`${fixture().label} / ${fixture().dmxLabel} / ${fixture().groupLabel}`}
                 />
               </g>

@@ -576,3 +576,5 @@ a later-drawn fixture's target covered its neighbours' bodies.
   (number, values, fade, hold, icon actions). Saving a fully beat-timed
   sequence fills the scene's Beats length when it was Auto, so timeline
   blocks conform to tempo. `check:viewport --cue-recall-only` covers the switch.
+- Control live strip: Speed, Size, Phase and Play are boxed groups so a value
+  no longer reads as the next label ("x1 Size").

@@ -252,7 +252,7 @@ export function ControlStageToolbar(props: ControlStageToolbarProps) {
         onClick={props.onOpenMapping}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2.5 3.5h6v6h-6zM7.5 8.5l5.7-5.7M9.5 2.8h3.7v3.7" />
+          <path d="M6.5 3.5h-3v9h9v-3M8 8l5.5-5.5M9.5 2.5h4v4" />
         </svg>
         <span>Stage</span>
       </button>

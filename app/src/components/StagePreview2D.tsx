@@ -252,7 +252,7 @@ export function StagePreview2D(props: StagePreview2DProps) {
               depth={object.depth}
               color={object.color}
               label={object.label}
-              showLabel={object.kind === "Screen" || !props.compact}
+              showLabel={props.showLabels !== false && (object.kind === "Screen" || !props.compact)}
             />
           </g>
         )}

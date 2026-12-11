@@ -497,3 +497,15 @@ a later-drawn fixture's target covered its neighbours' bodies.
   `multiSegmentHitTargetHugsBodyWhenZoomed`.
 - `check:stage-middle-pan` and `check:control-stage-fixture-edit` fail
   ("did not settle") on the parent commit too; not from this change.
+
+## Stage plan: thin object outlines, object names follow Labels (owner 2026-12-12)
+
+- "トラスとかステージ？オブジェクトの線が太すぎて邪魔": stage object outlines
+  were 0.75 stage units with 2/1.2-unit dashes, so they grew with zoom. They are
+  now 1.5 CSS px (selected 2 px) with `vector-effect: non-scaling-stroke`.
+  Native VL2027 at 364% and 711%: truss and stage edges stay thin dashed lines.
+- "ラベルを消しているのに出ている": the Labels toggle hid fixture labels only.
+  Stage object names now follow it in the Setup/Control stage and the stage
+  preview. Native: Labels off → 0 object names, on → 7.
+- Screen L / Screen R stage objects were removed from VL2027 at the owner's
+  request ("スクリーンとかいうオブジェクトはいらん"); the LED screen stays.

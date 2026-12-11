@@ -26,6 +26,8 @@ export interface MappingStageObject2D {
 type MappingStageObjectsLayerProps = {
   objects: MappingStageObject2D[];
   readOnly?: boolean;
+  /** The stage Labels toggle: object names follow it like fixture labels. */
+  showLabels: boolean;
   worldPerCssPixel: number;
   isDragging: (objectId: number) => boolean;
   onBeginDrag: (event: PointerEvent, objectId: number) => void;
@@ -58,6 +60,7 @@ export function MappingStageObjectsLayer(props: MappingStageObjectsLayerProps) {
                 depth={object.depth}
                 color={object.color}
                 label={object.label}
+                showLabel={props.showLabels}
                 worldPerCssPixel={props.worldPerCssPixel}
               />
             </g>

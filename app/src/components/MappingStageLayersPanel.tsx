@@ -73,6 +73,7 @@ export function MappingStageLayersPanel(props: MappingStageLayersPanelProps) {
         <MappingStageObjectsLayer
           objects={props.stageObjects}
           readOnly={props.readOnly}
+          showLabels={props.showLabels}
           worldPerCssPixel={screenWorldPerCssPixel()}
           isDragging={props.isDraggingStageObject}
           onBeginDrag={props.onBeginStageObjectDrag}

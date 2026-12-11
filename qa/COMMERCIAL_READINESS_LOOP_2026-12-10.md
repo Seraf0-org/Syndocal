@@ -509,3 +509,30 @@ a later-drawn fixture's target covered its neighbours' bodies.
   preview. Native: Labels off → 0 object names, on → 7.
 - Screen L / Screen R stage objects were removed from VL2027 at the owner's
   request ("スクリーンとかいうオブジェクトはいらん"); the LED screen stays.
+
+## Stage plan: facing tick stays small (owner 2026-12-12)
+
+- "ムービングの向きを表すやつ？がでかい": the moving-head facing tick overhang
+  (1.3 units) and dot (0.6 units radius) were stage sized, so zooming in made a
+  large white disc and thick bar. The overhang is now at most 7 CSS px, the dot
+  at most 3 CSS px radius, strokes non-scaling. Native VL2027: dot 5.2 px at the
+  default zoom, 6 px after six zoom-ins (was growing with zoom).
+
+## Scene Matrix: name plays, one-row meta, Excl badge (owner 2026-12-12)
+
+- "名前のところをクリックすると選択？になってしまって再生されない": the scene
+  name selected the scene instead of playing it. The whole card now plays; the
+  name no longer swallows the click. Rename stays on F2 and right-click >
+  Rename (double-click on the name was the old path and would now also fire
+  the scene). `check-scene-rename-browser` renames through the context menu and
+  asserts a name click triggers (fails on the old code). Native: clicking LX01's
+  name played it, clicking again released it.
+- "縦に長い。Staticと2000msは同じ縦位置に": kind badge, recall badge and fade
+  time share one row; fade shows seconds (2s, 1.5s, 0.3s, ms in the tooltip).
+- "REPLACEは言い換えろ。背景つけてラベル的な感じに": the Replace-group badge
+  reads EXCL (exclusive in its group, JA 排他) with a tooltip; kind and recall
+  badges have a filled background. Native at the default layout: no badge clipped.
+- `check:scene-matrix-strip-drag` fails "cross-bank Undo restoration did not
+  settle" on the base code too; not caused by this change.
+- `check-scene-rename-browser` needs `PLAYWRIGHT_MODULE_PATH` pointed at an
+  installed Playwright on this machine.

@@ -1477,15 +1477,13 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
                                   data-scene-matrix-primary-row
                                 >
                                   <span data-no-localize class="sceneMatrixCueNumber">{cue.cue_number || cue.id}</span>
+                                  {/* The name is part of the pad: clicking it plays the
+                                      scene like the rest of the card (owner 2026-12-12).
+                                      Rename is F2 or right-click > Rename, so renaming
+                                      never fires a scene on stage. */}
                                   <strong
                                     data-no-localize
                                     data-scene-matrix-cue-name
-                                    title="Double-click to rename scene"
-                                    onPointerDown={(event) => event.stopPropagation()}
-                                    onPointerUp={(event) => event.stopPropagation()}
-                                    onPointerCancel={(event) => event.stopPropagation()}
-                                    onClick={(event) => { event.stopPropagation(); props.onSelectCue(cue.id); }}
-                                    onDblClick={(event) => { event.preventDefault(); event.stopPropagation(); beginSceneRename(cue); }}
                                   >
                                     {cue.label}
                                   </strong>
@@ -1510,9 +1508,17 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
                                     </span>
                                   </Show>
                                   <Show when={(cue.recall_mode ?? "Coexist") === "ReplaceGroup"}>
-                                    <span class="sceneMatrixReplaceBadge" title="Replace group" aria-label="Replace group">Replace</span>
+                                    <span
+                                      class="sceneMatrixReplaceBadge"
+                                      title="Exclusive: playing this scene releases the other scenes in its group"
+                                      aria-label="Exclusive in group"
+                                    >
+                                      Excl
+                                    </span>
                                   </Show>
-                                  <small data-scene-matrix-time>{displayNumber(cue.fade_ms, 0)}ms</small>
+                                  <small data-scene-matrix-time title={`Fade ${displayNumber(cue.fade_ms, 0)} ms`}>
+                                    {displayNumber(cue.fade_ms / 1000, 2)}s
+                                  </small>
                                 </span>
                               </button>
                               <Show when={sceneRename()?.cueId === cue.id}>

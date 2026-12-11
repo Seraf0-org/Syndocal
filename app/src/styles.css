@@ -10645,15 +10645,18 @@ progress {
   opacity: 0.6;
 }
 
+/* Facing tick strokes are screen sized so zoom does not thicken them. */
 .editableStage .stageFixtureCenterLine {
   stroke: rgba(231, 238, 246, 0.72);
-  stroke-width: 0.4;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
 }
 
 .editableStage .stageFixtureLaserMark {
   fill: var(--theme-text);
   stroke: var(--theme-bg);
-  stroke-width: 0.35;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
 }
 
 .stageGeometryNode {
@@ -29941,11 +29944,8 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 }
 
 .sceneMatrixReplaceBadge {
-  max-width: 34px;
   overflow: hidden;
   color: var(--cue-identity-text);
-  font-size: var(--fs-chrome);
-  line-height: 1.1;
   text-align: center;
   text-transform: uppercase;
 }
@@ -32926,9 +32926,11 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   -webkit-line-clamp: 2;
 }
 
+/* One row: kind and recall badges sit beside the fade time so a scene card
+   stays two lines tall (owner 2026-12-12). Badges give way, the time never. */
 .sceneMatrixCueMetaRow {
-  flex-wrap: wrap;
-  gap: 3px;
+  flex-wrap: nowrap;
+  gap: 4px;
   min-height: 15px;
   color: var(--theme-muted);
 }
@@ -32958,8 +32960,9 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 .sceneMatrixReplaceBadge {
   overflow: hidden;
   border: 0;
-  border-radius: 1px;
-  padding: 0 2px;
+  border-radius: 3px;
+  padding: 1px 5px;
+  background: rgba(231, 238, 246, 0.1);
   color: var(--theme-muted);
   letter-spacing: 0.04em;
   text-overflow: ellipsis;
@@ -33022,10 +33025,9 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
 .sceneMatrixReplaceBadge {
   flex: 0 1 auto;
-  max-width: 72px;
-  padding-inline: 2px;
-  color: var(--theme-muted);
-  line-height: 1.05;
+  min-width: 0;
+  background: color-mix(in srgb, var(--cue-identity) 30%, transparent);
+  color: var(--cue-identity-text);
   white-space: nowrap;
 }
 

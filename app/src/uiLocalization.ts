@@ -76,6 +76,7 @@ const japaneseText: Record<string, string> = {
   "Position detail": "位置の詳細",
   Presets: "プリセット",
   Replace: "置換",
+  Excl: "排他",
   Settings: "設定",
   "Video context": "映像コンテキスト",
   "Video live control surface": "映像ライブ操作面",

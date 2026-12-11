@@ -33721,7 +33721,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
    the two do not read as one heading (owner 2026-12-12). */
 .timelineOverviewLayered .timelineLaneNumber {
   color: var(--theme-dim);
-  font-size: var(--fs-text);
+  font-size: 11px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }

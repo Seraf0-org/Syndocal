@@ -3495,6 +3495,9 @@ pub struct StageFixtureTransform {
     pub fixture_id: FixtureId,
     pub position: Vec3,
     pub rotation: Rotation3,
+    /// `None` keeps the fixture's stage-plan length; `Some(None)` returns it to
+    /// the automatic grid size; `Some(Some(length))` sets it.
+    pub plan_length: Option<Option<f32>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -12838,6 +12841,8 @@ fn validate_current_schema_snapshot_reference_integrity_for_load(
     for fixture in &snapshot.fixtures {
         protocol::validate_fixture_stage_layout(fixture)
             .map_err(|error| format!("project snapshot stage layout integrity: {error}"))?;
+        protocol::validate_fixture_plan_length(fixture.id, fixture.plan_length)
+            .map_err(|error| format!("project snapshot plan length integrity: {error}"))?;
     }
     if snapshot.timeline_bank.is_empty() {
         return Ok(());
@@ -13289,6 +13294,7 @@ struct RuntimeFixture {
     limits: FixtureLimits,
     color_binding: Option<RuntimeColorBinding>,
     stage_layout: Option<FixtureStageLayout>,
+    plan_length: Option<f32>,
 }
 
 /// Fully validated fixture runtimes and their authored default values. This
@@ -21689,6 +21695,7 @@ impl EngineRuntime {
                 limits: FixtureLimits::default(),
                 color_binding,
                 stage_layout: None,
+                plan_length: None,
             };
             occupied.push(runtime_fixture.clone());
             prepared.push(runtime_fixture);
@@ -21901,6 +21908,9 @@ impl EngineRuntime {
                             transform.fixture_id
                         ));
                     }
+                    if let Some(plan_length) = transform.plan_length {
+                        protocol::validate_fixture_plan_length(transform.fixture_id, plan_length)?;
+                    }
                     if !seen.insert(transform.fixture_id) {
                         return Err(format!(
                             "Fixture transform batch contains duplicate fixture {}",
@@ -21923,6 +21933,9 @@ impl EngineRuntime {
                         let fixture = &self.fixtures[*index];
                         fixture.request.position != transform.position
                             || fixture.request.rotation != transform.rotation
+                            || transform
+                                .plan_length
+                                .is_some_and(|plan_length| fixture.plan_length != plan_length)
                     });
                 if !changed {
                     return Ok(StageProjectMutationOutcome::Unchanged);
@@ -21932,6 +21945,9 @@ impl EngineRuntime {
                     let fixture = &mut self.fixtures[index];
                     fixture.request.position = transform.position;
                     fixture.request.rotation = transform.rotation;
+                    if let Some(plan_length) = transform.plan_length {
+                        fixture.plan_length = plan_length;
+                    }
                 }
                 Ok(StageProjectMutationOutcome::Applied)
             }
@@ -23445,6 +23461,7 @@ impl EngineRuntime {
                     limits: FixtureLimits::default(),
                     color_binding,
                     stage_layout: None,
+                    plan_length: None,
                 });
                 self.rebuild_lfo_effect_targets();
                 self.rebuild_color_effect_targets();
@@ -51285,6 +51302,7 @@ impl EngineRuntime {
                     geometries: fixture.profile.geometries.clone(),
                     controls: mode.controls.clone(),
                     stage_layout: fixture.stage_layout.clone(),
+                    plan_length: fixture.plan_length,
                     attribute_values: self
                         .fixture_attribute_values(fixture, mode.controls.as_slice()),
                     limits: fixture.limits,
@@ -53863,6 +53881,7 @@ fn runtime_fixture_from_snapshot(fixture: &PatchedFixtureSummary) -> RuntimeFixt
         limits: normalized_fixture_limits(fixture.limits),
         color_binding,
         stage_layout: fixture.stage_layout.clone(),
+        plan_length: fixture.plan_length,
     }
 }
 
@@ -71407,6 +71426,7 @@ mod tests {
             geometries: sample_geometries(),
             controls: sample_profile().dmx_modes[0].controls.clone(),
             stage_layout: None,
+            plan_length: None,
             attribute_values: vec![AttributeValueSummary {
                 attribute: "Dimmer".to_string(),
                 value: 40_000,
@@ -73028,6 +73048,7 @@ mod tests {
                 geometries: sample_geometries(),
                 controls: vec![dimmer.clone()],
                 stage_layout: None,
+                plan_length: None,
                 attribute_values: vec![AttributeValueSummary {
                     attribute: "Dimmer".to_string(),
                     value: 40_000,
@@ -73303,6 +73324,45 @@ mod tests {
         assert!(engine.allocate_video_output_id() > 46);
         assert!(engine.allocate_effect_id() > 47);
         assert!(engine.allocate_node_graph_id() > 48);
+    }
+
+    #[test]
+    fn project_load_snapshot_save_preserves_plan_length_and_rejects_invalid() {
+        let mut source = EngineSnapshot::default();
+        let mut fixture = sample_patched_fixture(1, "Bar", 1);
+        fixture.plan_length = Some(10.0);
+        source.fixtures = vec![fixture];
+
+        let mut runtime = EngineRuntime::new(DmxOutputConfig {
+            enabled: false,
+            ..DmxOutputConfig::default()
+        });
+        runtime
+            .load_project_snapshot_checked(source.clone())
+            .expect("a valid plan length loads");
+        assert_eq!(runtime.build_snapshot(0).fixtures[0].plan_length, Some(10.0));
+        let persisted = runtime.build_persistence_snapshot();
+        assert_eq!(persisted.fixtures[0].plan_length, Some(10.0));
+        let encoded = serde_json::to_string(&persisted).expect("persist plan length");
+        assert!(encoded.contains("\"plan_length\":10.0"));
+        let decoded: EngineSnapshot = serde_json::from_str(&encoded).expect("decode plan length");
+        assert_eq!(decoded.fixtures[0].plan_length, Some(10.0));
+
+        // Projects written before the field load as automatic (grid) length.
+        let mut legacy = source.clone();
+        legacy.fixtures[0].plan_length = None;
+        let legacy_json = serde_json::to_string(&legacy).unwrap();
+        assert!(!legacy_json.contains("plan_length"));
+
+        for bad in [0.0, -2.0, f32::INFINITY] {
+            let mut invalid = source.clone();
+            invalid.fixtures[0].plan_length = Some(bad);
+            let mut runtime = EngineRuntime::new(DmxOutputConfig {
+                enabled: false,
+                ..DmxOutputConfig::default()
+            });
+            assert!(runtime.load_project_snapshot_checked(invalid).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -74519,6 +74579,7 @@ mod tests {
                 geometries: sample_geometries(),
                 controls,
                 stage_layout: None,
+                plan_length: None,
                 attribute_values: Vec::new(),
                 limits: FixtureLimits::default(),
                 highlighted: false,
@@ -106687,6 +106748,7 @@ mod tests {
             limits: FixtureLimits::default(),
             color_binding,
             stage_layout: None,
+            plan_length: None,
         }
     }
 
@@ -137044,6 +137106,7 @@ mod tests {
             geometries: sample_geometries(),
             controls: sample_profile().dmx_modes[0].controls.clone(),
             stage_layout: None,
+            plan_length: None,
             attribute_values: Vec::new(),
             limits: FixtureLimits::default(),
             highlighted: false,

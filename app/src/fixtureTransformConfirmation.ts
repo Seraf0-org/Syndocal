@@ -3,6 +3,8 @@ import type { PatchFixtureRequest, PatchedFixtureSummary } from "./types";
 export type FixtureTransformExpectation = {
   position?: PatchFixtureRequest["position"];
   rotation?: PatchFixtureRequest["rotation"];
+  /** `undefined` leaves the plan length alone; `null` expects the grid size. */
+  plan_length?: number | null;
 };
 
 export const fixtureTransformConfirmationTolerance = 0.01;
@@ -30,5 +32,10 @@ export const fixtureTransformMatchesExpectation = (
     && approximatelyEqual(fixture.rotation.yaw, expected.rotation.yaw)
     && approximatelyEqual(fixture.rotation.roll, expected.rotation.roll)
   )) return false;
+  if (expected.plan_length !== undefined) {
+    const actual = fixture.plan_length ?? null;
+    if (expected.plan_length === null ? actual !== null
+      : actual === null || !approximatelyEqual(actual, expected.plan_length)) return false;
+  }
   return true;
 };

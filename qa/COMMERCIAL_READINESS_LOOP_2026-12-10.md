@@ -454,3 +454,26 @@ the Inspector sat at 414px, just above its 400px minimum.
   on source order (1920 Master clipped); the short-pane Master layout also
   squeezed the slider. Both fixed; check-perform-layout passes all 6
   viewport/locale and 5 focus cases, static chain 52/52.
+
+## Stage plan: fixtures at real length (owner 2026-12-12)
+
+Owner: "barの向きおかしい" — the six MEGA BARs on Setup > Lighting drew as
+40-unit glyphs (one 5-unit grid square per cell) in a rig where one unit is
+about 10 cm, so they could not sit end to end in front of the LED wall. The
+owner picked "draw at real size".
+
+- `PatchedFixtureSummary.plan_length` (optional, stage units): the length the
+  fixture's cell columns span on the plan. Cells stay square, centred on the
+  fixture position, with no half-cell grid shift. Ignored when the fixture
+  carries imported exact `stage_layout` cells.
+- Validated finite, > 0, <= the stage-layout world cap at the request, at the
+  engine mutation and on every project load path. Absent in older projects.
+- Set through `set_fixture_transforms` items: `planLength` absent keeps it,
+  `null` returns to the grid size, a number sets it. One transaction, one
+  history entry; undo/redo restore it (app test
+  `stage_fixture_plan_length_batch_is_one_undo_redo_entry`).
+- Inspector: "Plan length" / 「プラン上の長さ」 beside X/Z/Y/Yaw, empty =
+  grid. Editing it with several fixtures selected sets them all.
+- Live colour cells, cell marquee picking and the hit target follow the drawn
+  size (picking reads the rendered cells). Colour mapping uses fixture
+  positions only, so it is unaffected.

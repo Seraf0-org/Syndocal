@@ -14,6 +14,7 @@ import {
   mappingFixtureSegmentGrid,
   mappingFixtureSegmentOrder,
   mappingFixtureGridUnit,
+  mappingFixturePlanCellSize,
   mappingFixtureStageSize,
   mappingFixtureWorldToSvgScale,
 } from "./fixtureVisuals";
@@ -393,9 +394,13 @@ export const createMappingRenderModel = (options: MappingRenderModelOptions) => 
       // cell count along an axis has no centre cell, so it extends half a cell
       // further right/down; positions on grid square centres then keep every
       // cell on a grid square. Exact Daslight cells already carry offsets.
+      // A plan length draws the cells at the fixture's real length instead,
+      // centred on its position, so it needs no grid alignment shift.
+      const planCellWorld = !physicalCells?.length ? mappingFixturePlanCellSize(fixture, segmentGrid) : null;
       const glyphCellSvg = mappingFixtureGridUnit * fixtureWorldToSvgScale;
-      const glyphShiftX = !physicalCells?.length && segmentGrid.columns % 2 === 0 ? glyphCellSvg / 2 : 0;
-      const glyphShiftZ = !physicalCells?.length && segmentGrid.rows % 2 === 0 ? glyphCellSvg / 2 : 0;
+      const gridAligned = !physicalCells?.length && planCellWorld === null;
+      const glyphShiftX = gridAligned && segmentGrid.columns % 2 === 0 ? glyphCellSvg / 2 : 0;
+      const glyphShiftZ = gridAligned && segmentGrid.rows % 2 === 0 ? glyphCellSvg / 2 : 0;
       const yawRadians = (yaw * Math.PI) / 180;
       const glyphCenter = {
         x: point.x + glyphShiftX * Math.cos(yawRadians) - glyphShiftZ * Math.sin(yawRadians),
@@ -405,6 +410,11 @@ export const createMappingRenderModel = (options: MappingRenderModelOptions) => 
         ? {
             width: physicalBounds.maxX - physicalBounds.minX,
             height: physicalBounds.maxZ - physicalBounds.minZ,
+          }
+        : planCellWorld !== null
+        ? {
+            width: planCellWorld * fixtureWorldToSvgScale * segmentGrid.columns,
+            height: planCellWorld * fixtureWorldToSvgScale * segmentGrid.rows,
           }
         : mappingFixtureStageSize(
             visualKind,

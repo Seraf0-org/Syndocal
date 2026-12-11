@@ -596,6 +596,7 @@ fn snapshot_delta_uses_lightweight_timeline_position_and_fixture_value_fast_path
         geometries: Vec::new(),
         controls: Vec::new(),
         stage_layout: None,
+        plan_length: None,
         attribute_values: vec![protocol::AttributeValueSummary {
             attribute: "Dimmer".into(),
             value: 0,

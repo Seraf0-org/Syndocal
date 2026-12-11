@@ -45,6 +45,7 @@ fn batch_mutation() -> StageProjectMutation {
                     yaw: 20.0,
                     roll: 30.0,
                 },
+                plan_length: None,
             },
             StageFixtureTransform {
                 fixture_id: 2,
@@ -58,6 +59,7 @@ fn batch_mutation() -> StageProjectMutation {
                     yaw: 42.0,
                     roll: -13.0,
                 },
+                plan_length: None,
             },
         ],
     }
@@ -82,6 +84,7 @@ fn set_fixture_transforms_request_validation_is_bounded_and_exact() {
         fixture_id: 1,
         position: Vec3::default(),
         rotation: Rotation3::default(),
+        plan_length: None,
     };
     assert!(validate_fixture_transform_batch(std::slice::from_ref(&valid)).is_ok());
     assert!(validate_fixture_transform_batch(&[]).is_err());
@@ -90,6 +93,38 @@ fn set_fixture_transforms_request_validation_is_bounded_and_exact() {
     let mut non_finite = valid.clone();
     non_finite.rotation.yaw = f32::INFINITY;
     assert!(validate_fixture_transform_batch(&[non_finite]).is_err());
+
+    for bad in [0.0, -1.0, f32::NAN, f32::INFINITY, 1_001.0] {
+        let mut bad_length = valid.clone();
+        bad_length.plan_length = Some(Some(bad));
+        assert!(
+            validate_fixture_transform_batch(&[bad_length]).is_err(),
+            "{bad} plan length"
+        );
+    }
+    let mut set_length = valid.clone();
+    set_length.plan_length = Some(Some(10.0));
+    assert!(validate_fixture_transform_batch(&[set_length]).is_ok());
+
+    // Absent keeps, null clears, a number sets.
+    let keep: SetFixtureTransformBatchItem = serde_json::from_value(serde_json::json!({
+        "fixtureId": 1, "position": {"x": 0.0, "y": 0.0, "z": 0.0},
+        "rotation": {"pitch": 0.0, "yaw": 0.0, "roll": 0.0}
+    }))
+    .unwrap();
+    assert_eq!(keep.plan_length, None);
+    let clear: SetFixtureTransformBatchItem = serde_json::from_value(serde_json::json!({
+        "fixtureId": 1, "position": {"x": 0.0, "y": 0.0, "z": 0.0},
+        "rotation": {"pitch": 0.0, "yaw": 0.0, "roll": 0.0}, "planLength": null
+    }))
+    .unwrap();
+    assert_eq!(clear.plan_length, Some(None));
+    let set: SetFixtureTransformBatchItem = serde_json::from_value(serde_json::json!({
+        "fixtureId": 1, "position": {"x": 0.0, "y": 0.0, "z": 0.0},
+        "rotation": {"pitch": 0.0, "yaw": 0.0, "roll": 0.0}, "planLength": 10.0
+    }))
+    .unwrap();
+    assert_eq!(set.plan_length, Some(Some(10.0)));
 
     let oversize = vec![valid; engine::MAX_FIXTURE_TRANSFORM_BATCH + 1];
     let error = validate_fixture_transform_batch(&oversize).unwrap_err();
@@ -310,11 +345,13 @@ fn stage_fixture_transform_batch_missing_last_preserves_image_and_history() {
                         z: 0.0,
                     },
                     rotation: Rotation3::default(),
+                    plan_length: None,
                 },
                 StageFixtureTransform {
                     fixture_id: 999,
                     position: Vec3::default(),
                     rotation: Rotation3::default(),
+                    plan_length: None,
                 },
             ],
         },
@@ -353,3 +390,94 @@ fn stage_fixture_transform_batch_missing_last_preserves_image_and_history() {
 }
 
 include!("continuous_fixture_fader_history_tests.rs");
+
+#[test]
+fn stage_fixture_plan_length_batch_is_one_undo_redo_entry() {
+    let harness = MediaAssetA6CommandHarness::new();
+    let state = &harness.state;
+    let window_label = "stage-plan-length-history-window";
+    let owner_id = "stage-plan-length-history-owner";
+    register_project_transaction_owner_for_window_label(state, window_label, owner_id.to_string())
+        .unwrap();
+    seed_two_stage_fixtures(state);
+    let plan_length = |image: &EngineSnapshot, fixture_id: FixtureId| {
+        image
+            .fixtures
+            .iter()
+            .find(|fixture| fixture.id == fixture_id)
+            .unwrap()
+            .plan_length
+    };
+
+    let image_a = stage_image(state);
+    assert_eq!(plan_length(&image_a, 1), None);
+    let status_a = stage_history_status(state);
+    let ticket =
+        d4_begin_stage_ticket(state, window_label, owner_id, "set_fixture_transforms", 403);
+    let transforms = [1, 2]
+        .into_iter()
+        .map(|fixture_id| {
+            let (position, rotation) = fixture_transform(&image_a, fixture_id);
+            StageFixtureTransform {
+                fixture_id,
+                position,
+                rotation,
+                plan_length: Some(Some(10.0)),
+            }
+        })
+        .collect();
+    let result = d4_apply_stage_mutation(
+        state,
+        window_label,
+        owner_id,
+        "set_fixture_transforms",
+        &ticket,
+        json!({ "transforms": [{ "fixtureId": 1, "planLength": 10.0 }, { "fixtureId": 2, "planLength": 10.0 }] }),
+        StageProjectMutation::SetFixtureTransforms { transforms },
+        None,
+        None,
+        &AtomicU64::new(0),
+    )
+    .unwrap();
+    assert_eq!(
+        d4_stage_result_outcome(&result, "set_fixture_transforms"),
+        StageProjectMutationReceiptOutcome::Applied
+    );
+    d4_commit_stage_ticket(
+        state,
+        window_label,
+        owner_id,
+        "set_fixture_transforms",
+        &ticket,
+    );
+
+    let status_b = stage_history_status(state);
+    assert_eq!(status_b.undo_depth, status_a.undo_depth + 1);
+    let image_b = stage_image(state);
+    assert_eq!(plan_length(&image_b, 1), Some(10.0));
+    assert_eq!(plan_length(&image_b, 2), Some(10.0));
+    assert_eq!(
+        fixture_transform(&image_b, 1),
+        fixture_transform(&image_a, 1)
+    );
+
+    let undone = navigate_stage_history(
+        state,
+        true,
+        status_b.project_epoch,
+        status_b.undo_entry_id,
+        Some(status_b.checkpoint_hash.clone()),
+    );
+    assert_eq!(plan_length(&stage_image(state), 1), None);
+    assert_eq!(plan_length(&stage_image(state), 2), None);
+
+    navigate_stage_history(
+        state,
+        false,
+        undone.history_status.project_epoch,
+        undone.history_status.redo_entry_id,
+        Some(undone.history_status.redo_checkpoint_hash.clone().unwrap()),
+    );
+    assert_eq!(plan_length(&stage_image(state), 1), Some(10.0));
+    assert_eq!(plan_length(&stage_image(state), 2), Some(10.0));
+}

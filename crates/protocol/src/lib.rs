@@ -44,7 +44,7 @@ pub use timeline_audio_policy::{
     TimelineAudioSeekPolicy, TimelineAudioUnderrunPolicy, TIMELINE_AUDIO_POLICY_VERSION,
 };
 
-pub use fixture_stage_layout::validate_fixture_stage_layout;
+pub use fixture_stage_layout::{validate_fixture_plan_length, validate_fixture_stage_layout};
 pub use fixture_stage_layout::{
     FixtureStageColorBinding, FixtureStageColorRole, FixtureStageLayout, FixtureStageLayoutCell,
     FixtureStageLogicalSegment, FIXTURE_STAGE_LAYOUT_MAX_ENTRIES, FIXTURE_STAGE_LAYOUT_WORLD_CAP,
@@ -499,6 +499,11 @@ pub struct PatchedFixtureSummary {
     /// marker for snapshots authored before stage-layout support.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage_layout: Option<FixtureStageLayout>,
+    /// Length of the fixture's local X axis (the axis its cells run along) on
+    /// the stage plan, in stage units. `None` draws one grid square per cell.
+    /// Ignored when `stage_layout` carries exact imported cells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_length: Option<f32>,
     pub attribute_values: Vec<AttributeValueSummary>,
     #[serde(default)]
     pub limits: FixtureLimits,
@@ -10651,6 +10656,12 @@ pub fn validate_current_engine_snapshot_reference_integrity(
     )?;
     for fixture in &snapshot.fixtures {
         validate_fixture_stage_layout(fixture)?;
+        validate_fixture_plan_length(fixture.id, fixture.plan_length).map_err(|detail| {
+            ProjectReferenceIntegrityError::ReferenceMismatch {
+                owner: format!("fixture {} plan length", fixture.id),
+                detail,
+            }
+        })?;
     }
     let palettes = project_index_nonzero_u64(
         snapshot
@@ -20196,6 +20207,7 @@ mod tests {
                 value: 0,
             }],
             stage_layout: None,
+            plan_length: None,
             limits: super::FixtureLimits::default(),
             highlighted: false,
             soloed: false,

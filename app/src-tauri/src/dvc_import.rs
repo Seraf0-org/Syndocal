@@ -627,6 +627,7 @@ fn parse_patch(
                 geometries: profile.summary.geometries.clone(),
                 controls,
                 stage_layout: stage_projection.layout,
+                plan_length: None,
                 attribute_values,
                 limits: protocol::FixtureLimits::default(),
                 highlighted: false,

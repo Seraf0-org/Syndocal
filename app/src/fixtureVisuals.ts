@@ -107,6 +107,20 @@ export const mappingFixtureStageSize = (
   height: mappingFixtureGridUnit * worldToSvgScale * Math.max(1, Math.floor(segmentRows)),
 });
 
+/**
+ * World-unit cell pitch when the fixture has an authored stage-plan length:
+ * the length runs along the cell columns and cells stay square. `null` keeps
+ * the one-grid-square-per-cell glyph.
+ */
+export const mappingFixturePlanCellSize = (
+  fixture: PatchedFixtureSummary,
+  grid: MappingFixtureSegmentGrid,
+): number | null => {
+  const length = fixture.plan_length;
+  if (typeof length !== "number" || !Number.isFinite(length) || length <= 0) return null;
+  return length / Math.max(1, Math.floor(grid.columns));
+};
+
 export const fixtureTypeKey = (fixture: PatchedFixtureSummary) =>
   `${fixture.manufacturer}::${fixture.profile_name}::${fixture.mode_name}`;
 

@@ -2243,6 +2243,9 @@ const japaneseText: Record<string, string> = {
   Tap: "タップ",
   "2D fixture and projection surface mapping stage": "灯体と投影面の2Dマッピングステージ",
   "2D Mapping": "2Dマッピング",
+  "Plan length": "プラン上の長さ",
+  "Length the fixture's cells span on the stage plan. Empty draws one grid square per cell.":
+    "ステージプラン上でセルが並ぶ長さ。空欄なら1セル1マスで描きます。",
   Action: "操作",
   "Add a keyframe at the current playhead": "現在の再生位置へキーフレームを追加",
   Align: "整列",

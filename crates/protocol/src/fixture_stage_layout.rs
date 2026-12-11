@@ -149,6 +149,23 @@ fn validate_rotated_cell_footprint(
     Ok(())
 }
 
+/// Validate a fixture's optional stage-plan length: finite, greater than zero
+/// and within the stage-layout world cap.
+pub fn validate_fixture_plan_length(
+    fixture_id: FixtureId,
+    plan_length: Option<f32>,
+) -> Result<(), String> {
+    let Some(length) = plan_length else {
+        return Ok(());
+    };
+    if !length.is_finite() || length <= 0.0 || length > FIXTURE_STAGE_LAYOUT_WORLD_CAP {
+        return Err(format!(
+            "Fixture {fixture_id} plan length must be finite, greater than zero, and at most {FIXTURE_STAGE_LAYOUT_WORLD_CAP}"
+        ));
+    }
+    Ok(())
+}
+
 /// Validate the optional v1 stage-layout projection carried by one patched
 /// fixture. `None` is an explicit legacy marker and is valid for pre-layout
 /// snapshots. A present layout is never repaired, truncated, or inferred:
@@ -472,6 +489,7 @@ mod tests {
                 global_dimmer_control_index: Some(3),
                 global_strobe_control_index: Some(4),
             }),
+            plan_length: None,
             attribute_values: Vec::new(),
             limits: crate::FixtureLimits::default(),
             highlighted: false,

@@ -90,6 +90,7 @@ export interface MappingSelectionPanelProps {
     fixture: PatchedFixtureSummary,
     updates: Partial<Pick<PatchedFixtureSummary, "position" | "rotation">>,
   ) => MaybePromise;
+  onSetFixturePlanLength: (fixture: PatchedFixtureSummary, planLength: number | null) => MaybePromise;
   onControlFixture: () => void;
   onPatchFixture: () => void;
   onSelectFixture: (fixture: PatchedFixtureSummary, event: MappingSelectionEvent) => void;
@@ -197,6 +198,7 @@ export function MappingSetupContextPanel(props: MappingSetupContextPanelProps) {
           unresolvedGeometryReferences={props.unresolvedGeometryReferences}
           filteredFixtureCount={props.filteredFixtureCount}
           onSetTransform={props.onSetFixtureTransform}
+          onSetPlanLength={props.onSetFixturePlanLength}
           onLayoutFixtures={props.onLayoutFixtures}
           onControl={props.onControlFixture}
           onPatch={props.onPatchFixture}

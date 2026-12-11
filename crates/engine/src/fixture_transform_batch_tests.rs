@@ -33,6 +33,7 @@ fn batch_mutation() -> StageProjectMutation {
                     yaw: 20.0,
                     roll: 30.0,
                 },
+                plan_length: None,
             },
             StageFixtureTransform {
                 fixture_id: 2,
@@ -46,6 +47,7 @@ fn batch_mutation() -> StageProjectMutation {
                     yaw: 42.0,
                     roll: -13.0,
                 },
+                plan_length: None,
             },
         ],
     }
@@ -104,11 +106,13 @@ fn fixture_transform_batch_rejects_missing_last_without_partial_apply() {
                     z: 0.0,
                 },
                 rotation: Rotation3::default(),
+                plan_length: None,
             },
             StageFixtureTransform {
                 fixture_id: 999,
                 position: Vec3::default(),
                 rotation: Rotation3::default(),
+                plan_length: None,
             },
         ],
     };
@@ -130,6 +134,7 @@ fn fixture_transform_batch_limit_and_unchanged_preserve_snapshot() {
                 fixture_id: 1,
                 position: Vec3::default(),
                 rotation: Rotation3::default(),
+                plan_length: None,
             };
             MAX_FIXTURE_TRANSFORM_BATCH + 1
         ],
@@ -165,11 +170,13 @@ fn fixture_transform_batch_validation_rejects_invalid_shapes_before_any_write() 
                     fixture_id: 1,
                     position: Vec3::default(),
                     rotation: Rotation3::default(),
+                    plan_length: None,
                 },
                 StageFixtureTransform {
                     fixture_id: 1,
                     position: Vec3::default(),
                     rotation: Rotation3::default(),
+                    plan_length: None,
                 },
             ],
         },
@@ -182,6 +189,7 @@ fn fixture_transform_batch_validation_rejects_invalid_shapes_before_any_write() 
                     z: 0.0,
                 },
                 rotation: Rotation3::default(),
+                plan_length: None,
             }],
         },
     ];
@@ -206,4 +214,67 @@ fn fixture_transform_batch_publication_failure_restores_both_fixtures() {
     assert!(publish_batch(&mut runtime, &shared, batch_mutation()).is_err());
     assert_eq!(runtime.build_persistence_snapshot(), before);
     assert_eq!(*shared.read().unwrap(), before);
+}
+
+#[test]
+fn fixture_transform_batch_sets_keeps_and_clears_plan_length() {
+    let mut runtime = fixture_transform_batch_runtime();
+    let shared = RwLock::new(runtime.build_persistence_snapshot());
+    let item = |fixture_id, plan_length| StageFixtureTransform {
+        fixture_id,
+        position: Vec3::default(),
+        rotation: Rotation3::default(),
+        plan_length,
+    };
+    assert_eq!(
+        publish_batch(
+            &mut runtime,
+            &shared,
+            StageProjectMutation::SetFixtureTransforms {
+                transforms: vec![item(1, Some(Some(10.0))), item(2, Some(Some(10.0)))],
+            },
+        ),
+        Ok(StageProjectMutationOutcome::Applied)
+    );
+    assert_eq!(runtime.fixtures[0].plan_length, Some(10.0));
+    assert_eq!(shared.read().unwrap().fixtures[1].plan_length, Some(10.0));
+
+    // Absent keeps the length: a pure move does not reset it.
+    assert_eq!(
+        publish_batch(
+            &mut runtime,
+            &shared,
+            StageProjectMutation::SetFixtureTransforms {
+                transforms: vec![item(1, None)],
+            },
+        ),
+        Ok(StageProjectMutationOutcome::Unchanged)
+    );
+    assert_eq!(runtime.fixtures[0].plan_length, Some(10.0));
+
+    // Null returns it to the automatic grid size.
+    assert_eq!(
+        publish_batch(
+            &mut runtime,
+            &shared,
+            StageProjectMutation::SetFixtureTransforms {
+                transforms: vec![item(1, Some(None))],
+            },
+        ),
+        Ok(StageProjectMutationOutcome::Applied)
+    );
+    assert_eq!(runtime.fixtures[0].plan_length, None);
+    assert_eq!(runtime.fixtures[1].plan_length, Some(10.0));
+
+    // An invalid length rejects the whole batch.
+    let before = runtime.build_persistence_snapshot();
+    assert!(publish_batch(
+        &mut runtime,
+        &shared,
+        StageProjectMutation::SetFixtureTransforms {
+            transforms: vec![item(1, Some(Some(5.0))), item(2, Some(Some(0.0)))],
+        },
+    )
+    .is_err());
+    assert_eq!(runtime.build_persistence_snapshot(), before);
 }

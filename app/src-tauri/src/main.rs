@@ -4316,6 +4316,23 @@ struct SetFixtureTransformBatchItem {
     fixture_id: FixtureId,
     position: Vec3,
     rotation: Rotation3,
+    /// Absent keeps the stage-plan length; `null` returns it to the automatic
+    /// grid size; a number sets it.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_plan_length",
+        skip_serializing_if = "Option::is_none"
+    )]
+    plan_length: Option<Option<f32>>,
+}
+
+/// A present `planLength` (number or `null`) becomes `Some(..)`; serde's
+/// `default` keeps an absent one `None`, so "unchanged" and "clear" differ.
+fn deserialize_present_plan_length<'de, D>(deserializer: D) -> Result<Option<Option<f32>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<f32>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -30017,6 +30034,7 @@ fn set_fixture_transforms(
                                 fixture_id: transform.fixture_id,
                                 position: transform.position,
                                 rotation: transform.rotation,
+                                plan_length: transform.plan_length,
                             })
                             .collect(),
                     },
@@ -89023,6 +89041,9 @@ fn validate_fixture_transform_batch(
     let mut seen = HashSet::with_capacity(transforms.len());
     for transform in transforms {
         validate_fixture_transform(&transform.position, &transform.rotation)?;
+        if let Some(plan_length) = transform.plan_length {
+            protocol::validate_fixture_plan_length(transform.fixture_id, plan_length)?;
+        }
         if !seen.insert(transform.fixture_id) {
             return Err(format!(
                 "Fixture transform batch contains duplicate fixture {}",
@@ -111306,6 +111327,7 @@ pub(crate) mod tests {
                     functions: Vec::new(),
                 }],
                 stage_layout: None,
+                plan_length: None,
                 attribute_values: Vec::new(),
                 limits: FixtureLimits::default(),
                 highlighted: false,
@@ -125098,6 +125120,7 @@ f 1 2 3
                 },
             ],
             stage_layout: None,
+            plan_length: None,
             attribute_values: Vec::new(),
             limits: FixtureLimits::default(),
             highlighted: false,
@@ -127587,6 +127610,7 @@ f 1 2 3
             geometries: Vec::new(),
             controls: Vec::new(),
             stage_layout: None,
+            plan_length: None,
             attribute_values: vec![protocol::AttributeValueSummary {
                 attribute: "Dimmer".to_string(),
                 value: 10_000,
@@ -127611,6 +127635,7 @@ f 1 2 3
             geometries: Vec::new(),
             controls: Vec::new(),
             stage_layout: None,
+            plan_length: None,
             attribute_values: vec![protocol::AttributeValueSummary {
                 attribute: "Dimmer".to_string(),
                 value: 20_000,
@@ -127897,6 +127922,7 @@ f 1 2 3
             geometries: Vec::new(),
             controls: Vec::new(),
             stage_layout: None,
+            plan_length: None,
             attribute_values: vec![protocol::AttributeValueSummary {
                 attribute: "Dimmer".to_string(),
                 value: 30_000,
@@ -127921,6 +127947,7 @@ f 1 2 3
             geometries: Vec::new(),
             controls: Vec::new(),
             stage_layout: None,
+            plan_length: None,
             attribute_values: vec![protocol::AttributeValueSummary {
                 attribute: "Dimmer".to_string(),
                 value: 40_000,
@@ -128484,6 +128511,7 @@ f 1 2 3
             geometries: profile.geometries.clone(),
             controls: profile.dmx_modes[0].controls.clone(),
             stage_layout: None,
+            plan_length: None,
             attribute_values: Vec::new(),
             limits: FixtureLimits::default(),
             highlighted: false,

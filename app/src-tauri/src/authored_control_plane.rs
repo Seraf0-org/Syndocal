@@ -1129,6 +1129,7 @@ mod tests {
                 functions: Vec::new(),
             }],
             stage_layout: None,
+            plan_length: None,
             attribute_values: Vec::new(),
             limits: FixtureLimits::default(),
             highlighted: false,

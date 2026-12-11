@@ -155,6 +155,7 @@ fn fixture_structure_equal(before: &PatchedFixtureSummary, after: &PatchedFixtur
         geometries: b_geometries,
         controls: b_controls,
         stage_layout: b_stage_layout,
+        plan_length: b_plan_length,
         attribute_values: _,
         limits: b_limits,
         highlighted: b_highlighted,
@@ -176,6 +177,7 @@ fn fixture_structure_equal(before: &PatchedFixtureSummary, after: &PatchedFixtur
         geometries: a_geometries,
         controls: a_controls,
         stage_layout: a_stage_layout,
+        plan_length: a_plan_length,
         attribute_values: _,
         limits: a_limits,
         highlighted: a_highlighted,
@@ -196,6 +198,7 @@ fn fixture_structure_equal(before: &PatchedFixtureSummary, after: &PatchedFixtur
         && b_geometries == a_geometries
         && b_controls == a_controls
         && b_stage_layout == a_stage_layout
+        && b_plan_length == a_plan_length
         && b_limits == a_limits
         && b_highlighted == a_highlighted
         && b_soloed == a_soloed

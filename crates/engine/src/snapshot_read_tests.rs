@@ -75,6 +75,7 @@ fn publication(token: u64) -> EngineSnapshot {
         geometries: Vec::new(),
         controls: Vec::new(),
         stage_layout: None,
+        plan_length: None,
         attribute_values: Vec::new(),
         limits: protocol::FixtureLimits::default(),
         highlighted: false,

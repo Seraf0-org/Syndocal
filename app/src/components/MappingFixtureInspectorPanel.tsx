@@ -19,6 +19,7 @@ type MappingFixtureInspectorPanelProps = {
     fixture: PatchedFixtureSummary,
     updates: Partial<Pick<PatchedFixtureSummary, "position" | "rotation">>,
   ) => MaybePromise;
+  onSetPlanLength: (fixture: PatchedFixtureSummary, planLength: number | null) => MaybePromise;
   onLayoutFixtures: (mode: FixtureLayoutMode) => MaybePromise;
   onControl: () => void;
   onPatch: () => void;
@@ -104,6 +105,23 @@ export function MappingFixtureInspectorPanel(props: MappingFixtureInspectorPanel
                   }
                 />
               </label>
+              <Show when={!fixture().stage_layout}>
+                <label title="Length the fixture's cells span on the stage plan. Empty draws one grid square per cell.">
+                  Plan length
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.1"
+                    placeholder="Grid"
+                    data-fixture-plan-length
+                    value={fixture().plan_length ?? ""}
+                    onChange={(event) => {
+                      const text = event.currentTarget.value.trim();
+                      void props.onSetPlanLength(fixture(), text === "" ? null : Number(text));
+                    }}
+                  />
+                </label>
+              </Show>
             </div>
             <details class="mappingCoordinateAdvanced" data-fixture-coordinate-advanced>
               <summary>Advanced</summary>

@@ -827,6 +827,8 @@ export interface PatchedFixtureSummary {
   geometries: GeometrySummary[];
   controls: AttributeControl[];
   stage_layout?: FixtureStageLayout | null;
+  /** Stage-plan length of the local X axis (cells run along it); absent = one grid square per cell. */
+  plan_length?: number | null;
   attribute_values: AttributeValueSummary[];
   limits: FixtureLimits;
   highlighted: boolean;

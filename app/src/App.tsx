@@ -24555,6 +24555,9 @@ function createAppView() {
     return false;
   };
 
+  const commitMappingFixtureTransformGroup = createMappingFixtureTransformGroupCommit({
+    commit: (args) => invoke("set_fixture_transforms", args), refreshSnapshot, setMessage,
+  });
   const {
     handleMappingStageWheel,
     beginMappingFixtureDrag,
@@ -24576,9 +24579,7 @@ function createAppView() {
       pickMappingUnitsFromMarquee(units, additive);
       return true;
     },
-    commitFixtureTransformGroup: createMappingFixtureTransformGroupCommit({
-      commit: (args) => invoke("set_fixture_transforms", args), refreshSnapshot, setMessage,
-    }),
+    commitFixtureTransformGroup: commitMappingFixtureTransformGroup,
     snapshot,
     mappingViewportBox,
     stageWorldBounds,
@@ -24622,6 +24623,40 @@ function createAppView() {
     setVideoOutputMapping,
     visualizerFixtures,
   });
+
+  /**
+   * Stage-plan length for the selected fixture, or for the whole mapping
+   * selection when the edited fixture is part of it. One admitted
+   * transaction and one history entry; `null` returns to grid-sized cells.
+   */
+  const setFixturePlanLength = async (
+    fixture: PatchedFixtureSummary,
+    planLength: number | null,
+  ): Promise<boolean> => {
+    if (planLength !== null && !(Number.isFinite(planLength) && planLength > 0)) {
+      setMessage("Plan length must be greater than zero, or empty for the grid size.");
+      return false;
+    }
+    const selected = selectedMappingFixtureIdSet();
+    // Imported exact cells already carry their real size; leave them alone.
+    const targets = (selected.has(fixture.id) && selected.size > 1
+      ? snapshot().fixtures.filter((candidate) => selected.has(candidate.id))
+      : [fixture]).filter((candidate) => !candidate.stage_layout);
+    if (targets.length === 0) return false;
+    const projectEpoch = projectMappingsAuthority().project_epoch;
+    const persisted = await commitMappingFixtureTransformGroup(
+      targets.map((target) => ({ fixture: target, update: { plan_length: planLength } })),
+      projectEpoch,
+      () => projectMappingsAuthority().project_epoch === projectEpoch,
+    );
+    if (persisted) {
+      const subject = targets.length === 1 ? fixture.label : `${targets.length} fixtures`;
+      setMessage(planLength === null
+        ? `${subject}: plan length follows the grid.`
+        : `${subject}: plan length ${planLength}.`);
+    }
+    return persisted;
+  };
 
   const fitVideoOutputToStageObject = async (output: VideoOutputSummary, object: StageObjectSummary) => {
     setMessage(`Fitting ${output.label} to ${object.label} is unavailable until a canonical path exists; no state changed.`);
@@ -28631,6 +28666,7 @@ function createAppView() {
     layoutFixturePositions,
     openSceneFxFromMapping,
     setFixtureTransform,
+    setFixturePlanLength,
     timelineDeskSurface,
     timelineContextDrawer,
     editDeskSurface,

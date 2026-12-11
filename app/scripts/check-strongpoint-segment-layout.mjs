@@ -234,6 +234,17 @@ try {
   assert.match(renderSource, /fixture\.stage_layout\?\.cells/);
   assert.match(renderSource, /cell\.offset_x \* fixtureWorldToSvgScale/);
 
+  // Stage-plan length: the authored length spans the cell columns with
+  // square cells, centred on the fixture (no grid half-cell shift).
+  const planBar = fixtureFromRequest(
+    { name: "Plan Bar", manufacturer: "Test", mode_name: "8 cell", attributes: ["Dimmer@1"] },
+    90,
+  );
+  assert.equal(visuals.mappingFixturePlanCellSize(planBar, { columns: 8, rows: 1 }), null);
+  assert.equal(visuals.mappingFixturePlanCellSize({ ...planBar, plan_length: 10 }, { columns: 8, rows: 1 }), 1.25);
+  assert.equal(visuals.mappingFixturePlanCellSize({ ...planBar, plan_length: 0 }, { columns: 8, rows: 1 }), null);
+  assert.match(renderSource, /const gridAligned = !physicalCells\?\.length && planCellWorld === null;/);
+
   console.log(
     "pass strongpoint segment layout " +
       "13ch=4x1 25ch=4x2 61ch=4x5 121ch=4x10 " +

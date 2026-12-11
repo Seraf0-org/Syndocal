@@ -4252,6 +4252,7 @@ f -4 -3 -2 -1
             geometries: Vec::new(),
             controls,
             stage_layout: None,
+            plan_length: None,
             attribute_values,
             limits: Default::default(),
             highlighted: false,

@@ -22,6 +22,7 @@ export function createMappingFixtureTransformGroupCommit(ports: {
           fixtureId: fixture.id,
           position: update.position ?? fixture.position,
           rotation: update.rotation ?? fixture.rotation,
+          ...(update.plan_length !== undefined ? { planLength: update.plan_length } : {}),
         })),
         __expectedProjectEpoch: expectedEpoch,
         __shouldAbortProjectMutation: () => !isCurrent(),

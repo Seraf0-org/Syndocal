@@ -41749,16 +41749,22 @@ async function main() {
               0.05,
             )
           ),
-        multiSegmentHitTargetRemainsStageScaled:
+        multiSegmentHitTargetHugsBodyWhenZoomed:
           result.initial.mega.hitTargetCount === 1
           && result.auditZoom.mega.hitTargetCount === 1
           && result.structureOnly.mega.hitTargetCount === 1
           && result.initial.mega.hitTargetMinCssPx > 0
-          && closePx(
-            result.auditZoom.mega.hitTargetMinCssPx / result.initial.mega.hitTargetMinCssPx,
-            result.auditZoom.zoom / result.initial.zoom,
-            0.1,
-          ),
+          // Zoomed in, the invisible target hugs the drawn body (4 CSS px
+          // margin, 24 CSS px floor) instead of growing with the stage, so it
+          // cannot cover a neighbouring fixture (owner 2026-12-12).
+          && result.auditZoom.mega.hitTargetMinCssPx >= 12
+          && result.auditZoom.mega.hitTargetMinCssPx <= Math.max(
+            24,
+            Math.min(
+              result.auditZoom.mega.outlineScreenRect.width,
+              result.auditZoom.mega.outlineScreenRect.height,
+            ) + 8,
+          ) + 8, // screen-space bounding boxes of the rotated glyph widen the margin
       };
       const checks = mappingLiveColorOnlyMode
         ? {

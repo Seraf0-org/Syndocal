@@ -21,6 +21,8 @@ type StageFixtureGlyphProps = {
   facingMarkClass?: string;
   hitTargetClass?: string;
   hitTargetRadius?: number;
+  /** Margin the hit target adds around the drawn body (stage units). */
+  hitTargetPadding?: number;
   showFacingMark?: boolean;
   segments?: FixtureLiveColorSegment[];
   physicalCells?: MappingFixturePhysicalCell2d[];
@@ -91,6 +93,7 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
       { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity },
     );
   };
+  const hitTargetPadding = () => props.hitTargetPadding ?? 1.5;
   const cellIsPicked = (cell: number | null) =>
     cell !== null && (props.pickedCells?.includes(cell) ?? false);
   const physicalCellColor = (cell: MappingFixturePhysicalCell2d) => {
@@ -104,12 +107,12 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
         {(radius) => (
           <rect
             class={props.hitTargetClass ?? "stageFixtureHitTarget"}
-            x={Math.min(-radius(), physicalBounds().minX - 1.5)}
-            y={Math.min(-radius(), physicalBounds().minZ - 1.5)}
-            width={Math.max(radius(), physicalBounds().maxX + 1.5)
-              - Math.min(-radius(), physicalBounds().minX - 1.5)}
-            height={Math.max(radius(), physicalBounds().maxZ + 1.5)
-              - Math.min(-radius(), physicalBounds().minZ - 1.5)}
+            x={Math.min(-radius(), physicalBounds().minX - hitTargetPadding())}
+            y={Math.min(-radius(), physicalBounds().minZ - hitTargetPadding())}
+            width={Math.max(radius(), physicalBounds().maxX + hitTargetPadding())
+              - Math.min(-radius(), physicalBounds().minX - hitTargetPadding())}
+            height={Math.max(radius(), physicalBounds().maxZ + hitTargetPadding())
+              - Math.min(-radius(), physicalBounds().minZ - hitTargetPadding())}
             rx="1"
             ry="1"
           />

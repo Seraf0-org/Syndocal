@@ -75,6 +75,38 @@ type MappingFixturesLayerProps = {
 };
 
 export function MappingFixturesLayer(props: MappingFixturesLayerProps) {
+  // The hit target guarantees a clickable floor on screen, so it is sized in
+  // CSS pixels: a stage-unit size grows with zoom and a later fixture's
+  // invisible target would cover a neighbour's drawn body.
+  const screenUnits = (px: number, stageCap: number) => {
+    const perPixel = props.worldPerCssPixel;
+    return Number.isFinite(perPixel) && perPixel > 0 ? Math.min(stageCap, px * perPixel) : stageCap;
+  };
+  const fixtureHitTargetRadius = () => screenUnits(12, 6);
+  const fixtureHitTargetPadding = () => screenUnits(4, 1.5);
+  // A drawn body always wins over a neighbour's invisible hit margin: when
+  // the press lands on a margin, take the topmost fixture whose drawn shape
+  // contains the point. Shapes do not take pointer events themselves, so this
+  // tests their geometry in each shape's own (rotated) space.
+  const drawnFixtureIdAt = (event: PointerEvent, fallbackId: number) => {
+    const target = event.target;
+    if (!(target instanceof SVGElement) || !target.classList.contains("stageFixtureHitTarget")) return fallbackId;
+    const svg = target.ownerSVGElement;
+    if (!svg) return fallbackId;
+    const shapes = [...svg.querySelectorAll<SVGGeometryElement>(
+      "[data-stage-fixture-id] [data-stage-fixture-shape], [data-stage-fixture-id] [data-stage-fixture-cell]",
+    )];
+    for (let index = shapes.length - 1; index >= 0; index -= 1) {
+      const shape = shapes[index];
+      const matrix = shape.getScreenCTM?.();
+      if (!matrix || typeof shape.isPointInFill !== "function") continue;
+      const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+      if (!shape.isPointInFill(point)) continue;
+      const drawnId = Number(shape.closest("[data-stage-fixture-id]")?.getAttribute("data-stage-fixture-id"));
+      if (Number.isInteger(drawnId) && drawnId > 0) return drawnId;
+    }
+    return fallbackId;
+  };
   let stageMarker: SVGGElement | undefined;
   const [hoveredFixtureId, setHoveredFixtureId] = createSignal<number | null>(null);
   onMount(() => {
@@ -139,7 +171,7 @@ export function MappingFixturesLayer(props: MappingFixturesLayerProps) {
                 data-live-segment-order={fixture().segmentOrder}
                 data-stage-fixture-drag-threshold={MAPPING_FIXTURE_DRAG_THRESHOLD_PX}
                 transform={`translate(${fixture().x} ${fixture().z}) rotate(${fixture().yaw})`}
-                onPointerDown={(event) => props.onFixturePointerDown(event, fixture().id)}
+                onPointerDown={(event) => props.onFixturePointerDown(event, drawnFixtureIdAt(event, fixture().id))}
                 onPointerEnter={() => setHoveredFixtureId(fixture().id)}
                 onPointerLeave={() =>
                   setHoveredFixtureId((current) => current === fixture().id ? null : current)
@@ -164,7 +196,8 @@ export function MappingFixturesLayer(props: MappingFixturesLayerProps) {
                   segmentColumns={fixture().segmentColumns}
                   segmentRows={fixture().segmentRows}
                   segmentOrder={fixture().segmentOrder}
-                  hitTargetRadius={6}
+                  hitTargetRadius={fixtureHitTargetRadius()}
+                  hitTargetPadding={fixtureHitTargetPadding()}
                   title={`${fixture().label} / ${fixture().dmxLabel} / ${fixture().groupLabel}`}
                 />
               </g>

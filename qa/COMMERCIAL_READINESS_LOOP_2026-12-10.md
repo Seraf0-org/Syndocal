@@ -477,3 +477,23 @@ owner picked "draw at real size".
 - Live colour cells, cell marquee picking and the hit target follow the drawn
   size (picking reads the rendered cells). Colour mapping uses fixture
   positions only, so it is unaffected.
+
+## Stage plan: clicks pick the fixture under the pointer (owner 2026-12-12)
+
+Owner: "クリック判定がおかしい。明らかにmovingの位置なのにbarになる". Every
+fixture had an invisible hit target of at least ±6 stage units plus a
+1.5-unit margin. Zoomed in, that grew to ~118 CSS px around a 22 px mover, and
+a later-drawn fixture's target covered its neighbours' bodies.
+
+- Hit target floor and margin are now screen sized (12 CSS px radius, 4 CSS
+  px margin), capped at the previous stage-unit values, so zoomed-out
+  behaviour is unchanged and zooming in no longer inflates them.
+- A press that lands on a hit margin resolves to the topmost fixture whose
+  drawn shape contains the point (geometry test in the shape's rotated space,
+  since shapes take no pointer events). Native VL2027: MOVE-01..04,
+  STROBE-01..03 and BAR-01/06 each select themselves when clicked on their
+  body, although the bars' margins lie on top of the movers.
+- `multiSegmentHitTargetRemainsStageScaled` became
+  `multiSegmentHitTargetHugsBodyWhenZoomed`.
+- `check:stage-middle-pan` and `check:control-stage-fixture-edit` fail
+  ("did not settle") on the parent commit too; not from this change.

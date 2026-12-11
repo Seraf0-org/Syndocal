@@ -31083,6 +31083,17 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   grid-template-rows: auto minmax(48px, 1fr) auto;
 }
 
+/* Every fader reserves two name lines so the fader tracks line up across a
+   row whether the group name wraps or not (Daslight-style aligned strips). */
+.touchPlacedFader > span:first-child {
+  display: -webkit-box;
+  min-height: 2lh;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  align-content: end;
+}
+
 .touchPlacedFader .touchPlacedVerticalFaderChrome {
   width: 48px;
   min-width: 48px;

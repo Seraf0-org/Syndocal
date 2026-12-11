@@ -596,3 +596,10 @@ a later-drawn fixture's target covered its neighbours' bodies.
   the panel colour, so with a transparent border Setup's PATCH, Next Free,
   Clear Selection, Move Selected and the Selections Add / Remove / Set read as
   plain labels. Checked natively in VL2027 Setup; theme check passes.
+- Control > Perform placed faders reserve two name lines, so a one-line name
+  ("MegaPar EP (7)") no longer lifts its fader above its wrapping neighbours;
+  every fader track in a row now starts at the same height (checked natively
+  in VL2027). Theme check passes. `check-touch-scene-panel-browser.mjs` fails
+  "toggle keeps the 48px Touch target" on HEAD without this change: the
+  rc.1 rule `.layoutTouch .touchSurfaceToolbar button` caps the Scenes
+  toggle at the pane-header height (30px); not changed here.

@@ -631,3 +631,10 @@ a later-drawn fixture's target covered its neighbours' bodies.
   0.64 / 0.36 row split sends most of the freed height to the monitors
   (260 -> 280px at the floor). Static chain 52/52; viewport
   `--pane-mixer-only`, `--edit-ia-video-only`, `--operator-vj-only` pass.
+- Edit > Video mixer rows split 0.58 / 0.42 (monitors / Clip + Outputs)
+  instead of 0.64 / 0.36, in every mixer row declaration including the pane
+  window and fullscreen. At 1280x752 with the stored 0.68 split the clip pane
+  is 170px (was 146) and the monitor row 235px (was 260); at the 160px floor
+  the clip pane is 184px and the monitors 254px. Transport and the Master
+  strip stay contained. Static chain 52/52; viewport `--pane-mixer-only`,
+  `--edit-ia-video-only`, `--operator-vj-only` pass. Checked natively.

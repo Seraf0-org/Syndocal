@@ -37171,7 +37171,7 @@ a[href]:focus-visible,
   grid-template-columns: minmax(390px, 1fr) minmax(520px, 1.2fr);
   /* Preview and Program are the primary operator surface. Give them the
      larger track; lower Clip / Outputs+Layers panes keep bounded scrollports. */
-  grid-template-rows: var(--pane-header-h, 32px) minmax(0, 0.64fr) 5px minmax(0, 0.36fr);
+  grid-template-rows: var(--pane-header-h, 32px) minmax(0, 0.58fr) 5px minmax(0, 0.42fr);
   gap: 0;
   min-width: 0;
   min-height: 0;
@@ -37384,7 +37384,7 @@ html .app .layoutSharedWorkspace.layoutControl.controlModeMixer
 
   .layoutControl.controlModeMixer .videoControlPanelMixer {
     grid-template-columns: minmax(390px, 1.04fr) minmax(520px, 1fr);
-    grid-template-rows: var(--pane-header-h, 32px) minmax(0, 0.64fr) 5px minmax(0, 0.36fr);
+    grid-template-rows: var(--pane-header-h, 32px) minmax(0, 0.58fr) 5px minmax(0, 0.42fr);
   }
 
   .videoControlPanelMixer .videoMixerClipPane .videoClipGrid {
@@ -37582,7 +37582,7 @@ html .app .layoutSharedWorkspace.layoutControl.controlModeMixer
 
 .app.paneWindow-mixer .layoutControl.controlModeMixer .videoControlPanelMixer {
   grid-template-columns: minmax(300px, 1fr) minmax(0, 1.2fr);
-  grid-template-rows: var(--pane-header-h, 32px) minmax(0, 0.64fr) 5px minmax(0, 0.36fr);
+  grid-template-rows: var(--pane-header-h, 32px) minmax(0, 0.58fr) 5px minmax(0, 0.42fr);
 }
 
 /* A large physical display can expose this desk as a short CSS viewport when
@@ -37592,7 +37592,7 @@ html .app .layoutSharedWorkspace.layoutControl.controlModeMixer
 @media (max-height: 800px) and (min-width: 1200px) and (min-resolution: 144dpi) {
   .layoutControl.controlModeMixer .videoControlPanelMixer {
     grid-template-columns: minmax(390px, 1.04fr) minmax(520px, 1fr);
-    grid-template-rows: var(--pane-header-h, 32px) minmax(0, 0.64fr) 5px minmax(0, 0.36fr);
+    grid-template-rows: var(--pane-header-h, 32px) minmax(0, 0.58fr) 5px minmax(0, 0.42fr);
   }
 }
 
@@ -37656,7 +37656,7 @@ html .app .layoutSharedWorkspace.layoutControl.controlModeMixer
 @media (min-width: 1600px) and (min-height: 900px) {
   html[data-window-mode="fullscreen"] .layoutControl.controlModeMixer .videoControlPanelMixer {
     grid-template-columns: minmax(390px, 1fr) minmax(520px, 1.2fr);
-    grid-template-rows: minmax(0, 0.64fr) 5px minmax(0, 0.36fr);
+    grid-template-rows: minmax(0, 0.58fr) 5px minmax(0, 0.42fr);
   }
 
   html[data-window-mode="fullscreen"] .layoutControl.controlModeMixer .videoMixerTopPane {

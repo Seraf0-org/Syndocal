@@ -2474,6 +2474,11 @@ function installAutoVjMockInPage() {
     transactionId: 0,
     audioActiveLayerIds: [1],
     programAudioHandoffConfig: null,
+    ticket: null,
+    undoDepth: 0,
+    authorityRevision: 0,
+    authorityPublicationGeneration: 0,
+    authorityHistoryGeneration: 0,
     autoVj: {
       config: {
         eligible_layer_ids: [],
@@ -2498,6 +2503,65 @@ function installAutoVjMockInPage() {
       throw new Error("Auto VJ rhythm source is invalid");
     }
   };
+  const historyStatus = () => ({
+    can_undo: mock.undoDepth > 0,
+    can_redo: false,
+    undo_depth: mock.undoDepth,
+    redo_depth: 0,
+    undo_label: mock.undoDepth > 0 ? "Set Auto Vj Config" : null,
+    redo_label: null,
+    project_epoch: mock.ticket?.project_epoch ?? 0,
+    project_revision: mock.authorityRevision,
+    checkpoint_hash: mock.ticket?.project_checkpoint_hash ?? "",
+    history_generation: mock.authorityHistoryGeneration,
+    undo_entry_id: mock.undoDepth > 0 ? mock.undoDepth : null,
+    undo_checkpoint_hash: mock.undoDepth > 0 ? `auto-vj-undo-${mock.undoDepth}` : null,
+    redo_entry_id: null,
+    redo_checkpoint_hash: null,
+  });
+  const terminalMutation = () => {
+    mock.authorityRevision += 1;
+    mock.authorityPublicationGeneration += 1;
+    mock.authorityHistoryGeneration += 1;
+    const history = historyStatus();
+    return {
+      history_status: history,
+      authority: {
+        project_epoch: history.project_epoch,
+        project_revision: history.project_revision,
+        checkpoint_hash: history.checkpoint_hash,
+        publication_generation: mock.authorityPublicationGeneration,
+        publication_kind: "mutation",
+        mapping_replacement_generation: 0,
+        authority_disposition_generation: 0,
+        authority_disposition: "runtime_sanitize",
+        recovery_authority_serial: 0,
+        recovery_authority_last_transition: { kind: "legacy_unknown" },
+        path_generation: 0,
+        history_generation: history.history_generation,
+        current_project_path: null,
+        snapshot: readSnapshot(),
+        profiles: [],
+        fixture_groups: [],
+        operator_policy: null,
+        midi_mappings: [],
+        osc_mappings: [],
+        dmx_mappings: [],
+        dj_track_triggers: [],
+        history,
+        input_runtime: {
+          project_input_runtime_generation: 0,
+          mapping_input_runtime_generation: 0,
+          midi_clock_active: false,
+          midi_control_active: false,
+          midi_feedback_output_active: false,
+          midi_feedback_runtime_active: false,
+          osc_active: false,
+          dmx_active: false,
+        },
+      },
+    };
+  };
   const readSnapshot = () => {
     const source = window.__syndocalReadAutoVjFixtureSnapshot?.();
     if (!source) throw new Error("Auto VJ fixture snapshot bridge is unavailable");
@@ -2521,20 +2585,43 @@ function installAutoVjMockInPage() {
     // The renderer registers its project transaction owner before any
     // history-backed command; the other fixture mocks accept it the same way.
     if (command === "register_project_transaction_owner") return null;
+    // Project history uses the strict ticket protocol: begin returns the
+    // ticket the renderer echoes back, and commit / cancel return a terminal
+    // mutation carrying the authoritative bundle (same shape as the Control
+    // Stage mock).
     if (command === "begin_project_transaction") {
       mock.transactionId += 1;
-      return mock.transactionId;
-    }
-    if (command === "commit_project_transaction" || command === "cancel_project_transaction") {
-      return {
-        can_undo: command === "commit_project_transaction",
-        can_redo: false,
-        undo_depth: command === "commit_project_transaction" ? mock.transactionId : 0,
-        redo_depth: 0,
-        undo_label: command === "commit_project_transaction" ? "Set Auto Vj Config" : null,
-        redo_label: null,
+      mock.ticket = {
+        transaction_id: mock.transactionId,
+        project_epoch: args.expectedEpoch,
+        project_revision: args.expectedRevision,
+        project_checkpoint_hash: args.expectedCheckpointHash,
+        client_operation_id: args.clientOperationId,
+        shape_fingerprint: args.shapeFingerprint,
+        schema_version: args.schemaVersion,
+        owner_id: args.ownerId,
+        window_label: "main",
+        owner_incarnation: 1,
+        label: args.label,
+        coalesce_key: args.coalesceKey,
       };
+      mock.authorityRevision = Math.max(mock.authorityRevision, args.expectedRevision ?? 0);
+      return clone(mock.ticket);
     }
+    if (command === "commit_project_transaction") {
+      mock.undoDepth += 1;
+      const result = terminalMutation();
+      mock.ticket = null;
+      return result;
+    }
+    if (command === "cancel_project_transaction") {
+      const result = terminalMutation();
+      mock.ticket = null;
+      return result;
+    }
+    if (command === "acknowledge_project_transaction") return undefined;
+    if (command === "query_project_transaction") return null;
+    if (command === "get_project_history_status") return historyStatus();
     if (command === "set_auto_vj_config") {
       await delay(45);
       validateConfig(args.config);
@@ -2594,7 +2681,31 @@ function installAutoVjMockInPage() {
     }
     if (command === "get_snapshot") {
       await delay(20);
-      return readSnapshot();
+      // get_snapshot answers with the snapshot plus the timeline runtime
+      // envelope, as in the other fixture mocks.
+      return {
+        snapshot: readSnapshot(),
+        timeline_runtime: {
+          transport_epoch: 1,
+          transport_generation: 1,
+          loop_runtime: { generation: 0, status: "disabled", a_ms: null, b_ms: null, wrap_count: 0 },
+          follow_runtime: {
+            epoch: 1,
+            generation: 0,
+            status: "idle",
+            admission_reason: null,
+            outcome: null,
+            source_timeline_id: null,
+            target_timeline_id: null,
+            elapsed_ms: 0,
+            duration_ms: 0,
+            progress_millis: 0,
+            fault: null,
+            transition_hold_active: false,
+            waiting_for_pedal_start: false,
+          },
+        },
+      };
     }
     if (command === "get_video_layer_thumbnail") {
       return {

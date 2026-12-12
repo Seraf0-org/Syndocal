@@ -659,3 +659,17 @@ a later-drawn fixture's target covered its neighbours' bodies.
   styles.css) and pane headers use the 32px `--pane-header-h` token, so the
   gate now asserts exactly one tabbed context pane spanning the context below
   its tabs (>= 760px wide at 1920x1080) and a >= 32px compact header.
+- Edit > Video drawers (Audio In / Auto VJ / Reactive) now sit below the
+  Clip Bank, so opening one (or reloading with one left open) scrolls only
+  the clip pane until its strip is visible with its bar still on screen; an
+  active media operation rail stays pinned to the top of that pane so its
+  status and Cancel stay reachable. Natively at 1280x752 the opened Auto VJ
+  strip lands at 467-527 inside a 356-527 pane.
+- `--auto-vj-only` passes again. Its in-page mock predated the strict
+  project transaction protocol: it now accepts owner registration, returns a
+  ticket from begin and a terminal authority mutation from commit / cancel
+  (same shape as the Control Stage mock), answers acknowledge / query /
+  history status, and wraps get_snapshot in the `{ snapshot,
+  timeline_runtime }` envelope. Under load right after other gates its
+  "Program audio default-device config registration" wait (2.5 s) can time
+  out once; two immediate reruns passed.

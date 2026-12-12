@@ -2,7 +2,7 @@ import "./VideoPerformLayout.css";
 import "./VideoMediaFileDrop.css";
 import { dragCarriesFiles } from "../videoPerformFirstShow";
 import { videoSourceKindLabel } from "../videoHelpers";
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, type ComponentProps, Index } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type ComponentProps, Index } from "solid-js";
 import type {
   MediaAssetActiveOperation,
   MediaAssetAvailability,
@@ -165,7 +165,30 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
     const next = !open();
     setOpen(next);
     saveMixerDrawerOpen(id, next);
+    if (next) requestAnimationFrame(() => revealMixerDrawer(id));
   };
+  // The drawers sit below the Clip Bank, so an opened strip can land under the
+  // clip pane's fold. Scroll only that pane (never the fixed app shell) until
+  // the strip is visible, keeping its bar on screen.
+  const revealMixerDrawer = (id: MixerDrawerId) => {
+    const bar = document.querySelector<HTMLElement>(`[data-mixer-drawer-toggle="${id}"]`);
+    const strip = bar?.nextElementSibling as HTMLElement | null | undefined;
+    const pane = bar?.closest<HTMLElement>(".videoMixerClipPane");
+    if (!bar || !strip || !pane) return;
+    const paneRect = pane.getBoundingClientRect();
+    const barTop = bar.getBoundingClientRect().top;
+    const stripBottom = strip.getBoundingClientRect().bottom;
+    const overflow = stripBottom - paneRect.bottom;
+    if (overflow <= 0) return;
+    pane.scrollTop += Math.min(overflow, Math.max(0, barTop - paneRect.top));
+  };
+  // A drawer the operator left open is restored open; show it the same way.
+  onMount(() => requestAnimationFrame(() => {
+    if (!props.mixer) return;
+    if (audioInOpen()) revealMixerDrawer("audio-in");
+    if (autoVjOpen()) revealMixerDrawer("auto-vj");
+    if (reactiveOpen()) revealMixerDrawer("reactive");
+  }));
   const audioInStatus = () => (props.clipGrid.liveAudioInputStatus.running ? "LIVE" : "OFF");
   const autoVjStatus = () => props.autoVj.snapshot.status.mode.toUpperCase();
   const reactiveStatus = () => {

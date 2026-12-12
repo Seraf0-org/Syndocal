@@ -40812,6 +40812,10 @@ body.outputBody, body.outputBody #root { background: #000; color: #fff; }
 .app .videoControlPanelMixer .videoMixerClipPane > .videoClipGridPanel.empty { grid-template-columns: minmax(0, 1fr); }
 .app .videoControlPanelMixer .videoMixerClipPane > .videoClipGridPanel.empty > .videoClipGridHeader { display: none; }
 .app .videoControlPanelMixer .videoMixerClipPane > .videoClipGridPanel.empty > .emptyState { grid-column: 1; min-height: 0; }
+/* An active media operation (hashing / import) stays pinned to the top of the
+   scrolling clip pane, so its status and Cancel remain reachable when an open
+   drawer below the bank is scrolled into view. */
+.app .videoControlPanelMixer .videoMixerClipPane > .videoMediaOperationRail { position: sticky; top: 0; z-index: 2; }
 /* Control desk toolbar (Edit/Live, page, Scenes) is a header row too. */
 .app .layoutTouch .touchSurfaceToolbar,
 .app .layoutTouch.touchDomainLighting .touchSurfaceToolbar { min-height: var(--pane-header-h); padding: 0; }

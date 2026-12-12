@@ -6524,6 +6524,28 @@ function installControlStageEditMockInPage() {
     // local error handling and the authoritative refresh comparison.
     fixtureTransformBehavior: "success",
   };
+  // Timeline runtime projection paired with every snapshot the backend
+  // publishes: get_snapshot envelopes and terminal authority bundles.
+  const timelineRuntime = () => ({
+    transport_epoch: 1,
+    transport_generation: 1,
+    loop_runtime: { generation: 0, status: "disabled", a_ms: null, b_ms: null, wrap_count: 0 },
+    follow_runtime: {
+      epoch: 1,
+      generation: 0,
+      status: "idle",
+      admission_reason: null,
+      outcome: null,
+      source_timeline_id: null,
+      target_timeline_id: null,
+      elapsed_ms: 0,
+      duration_ms: 0,
+      progress_millis: 0,
+      fault: null,
+      transition_hold_active: false,
+      waiting_for_pedal_start: false,
+    },
+  });
   const historyStatus = (undoLabel = null, redoLabel = null) => ({
     can_undo: mock.undoSnapshots.length > 0,
     can_redo: mock.redoSnapshots.length > 0,
@@ -6570,6 +6592,9 @@ function installControlStageEditMockInPage() {
         path_generation: 0,
         history_generation: history.history_generation,
         current_project_path: null,
+        timeline_transport_epoch: 1,
+        timeline_transport_generation: 1,
+        timeline_runtime: timelineRuntime(),
         snapshot: clone(mock.current),
         profiles: [],
         fixture_groups: [],
@@ -6647,6 +6672,30 @@ function installControlStageEditMockInPage() {
       fixture.rotation = clone(request.rotation);
       return null;
     }
+    // Yaw handle drags (and any multi-fixture transform) use the batch
+    // command; hold it to the same strict ticket and persistence outcomes.
+    if (command === "set_fixture_transforms") {
+      const request = args.request;
+      const expectedKeys = ["expectedEpoch", "ownerId", "projectTransactionId", "transforms"];
+      if (!request || JSON.stringify(Object.keys(request).sort()) !== JSON.stringify(expectedKeys)
+        || !Array.isArray(request.transforms) || request.transforms.length === 0
+        || request.projectTransactionId !== mock.ticket?.transaction_id
+        || request.expectedEpoch !== mock.ticket?.project_epoch
+        || request.ownerId !== mock.ticket?.owner_id) {
+        throw new Error("Control Stage batch transform did not use the exact strict ticket request.");
+      }
+      if (mock.fixtureTransformBehavior === "reject") {
+        throw new Error("Control Stage fixture transform was rejected by the authoritative backend.");
+      }
+      if (mock.fixtureTransformBehavior === "snapshot-mismatch") return null;
+      for (const transform of request.transforms) {
+        const fixture = mock.current.fixtures.find((candidate) => candidate.id === transform.fixtureId);
+        if (!fixture) throw new Error(`Fixture ${transform.fixtureId} was not found`);
+        fixture.position = clone(transform.position);
+        fixture.rotation = clone(transform.rotation);
+      }
+      return null;
+    }
     if (command === "commit_project_transaction") {
       if (mock.pendingBefore) {
         mock.undoSnapshots.push(mock.pendingBefore);
@@ -6690,11 +6739,20 @@ function installControlStageEditMockInPage() {
         : null;
     }
     if (command === "get_project_history_status") return historyStatus();
-    if (command === "get_snapshot") return clone(mock.current);
+    // The production refresh reads the { snapshot, timeline_runtime }
+    // envelope; a bare snapshot made every drag look unpersisted.
+    if (command === "get_snapshot") {
+      return { snapshot: clone(mock.current), timeline_runtime: timelineRuntime() };
+    }
     if (command === "trigger_cue") {
       const cue = mock.current.cues.find((candidate) => candidate.id === args.cueId);
       if (cue) {
         mock.current.active_cue_id = cue.id;
+        // The backend also moves its cue list's active cue; the matrix reads
+        // per-list activity, so leaving the list on the old cue kept both lit.
+        for (const list of mock.current.cue_lists ?? []) {
+          if (list.id === cue.cue_list_id) list.active_cue_id = cue.id;
+        }
         if (cue.group_id) {
           mock.current.active_group_cue_ids = {
             ...(mock.current.active_group_cue_ids ?? {}),
@@ -6707,6 +6765,9 @@ function installControlStageEditMockInPage() {
     if (command === "release_cue") {
       const cue = mock.current.cues.find((candidate) => candidate.id === args.cueId);
       if (mock.current.active_cue_id === args.cueId) mock.current.active_cue_id = null;
+      for (const list of mock.current.cue_lists ?? []) {
+        if (list.active_cue_id === args.cueId) list.active_cue_id = null;
+      }
       if (cue?.group_id && mock.current.active_group_cue_ids?.[cue.group_id] === args.cueId) {
         delete mock.current.active_group_cue_ids[cue.group_id];
       }
@@ -6733,7 +6794,7 @@ function readControlStageEditStateInPage() {
   const stage = document.querySelector(".controlStageContext .editableStage");
   const app = document.querySelector(".app");
   const transformCalls = window.__syndocalControlStageEditMock?.calls
-    ?.filter((call) => call.command === "set_fixture_transform") ?? [];
+    ?.filter((call) => /^set_fixture_transforms?$/.test(call.command)) ?? [];
   return {
     fixture: fixture ? {
       id: fixture.id,
@@ -6770,17 +6831,24 @@ function readControlStageEditStateInPage() {
     hitPoint: (() => {
       const rect = hitTarget?.getBoundingClientRect();
       if (!rect) return null;
-      const x = rect.left + rect.width / 2;
-      const y = rect.top + rect.height / 2;
-      return {
-        x,
-        y,
-        topHitFixtureId: Number(
-          document.elementFromPoint(x, y)
-            ?.closest("[data-stage-fixture-id]")
-            ?.getAttribute("data-stage-fixture-id") ?? -1,
-        ),
-      };
+      const topHitAt = (x, y) => Number(
+        document.elementFromPoint(x, y)
+          ?.closest("[data-stage-fixture-id]")
+          ?.getAttribute("data-stage-fixture-id") ?? -1,
+      );
+      // Fixture 1 is an eight-cell bar rotated 30 degrees whose centre lies
+      // under fixture 2's glyph at the fixture's stage fit, so press the
+      // centre of the first exposed part of the bar: its centre if nothing
+      // covers it, otherwise the first cell where fixture 1 is on top.
+      const candidates = [
+        { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
+        ...[...(node?.querySelectorAll("[data-stage-fixture-cell]") ?? [])].map((cell) => {
+          const cellRect = cell.getBoundingClientRect();
+          return { x: cellRect.left + cellRect.width / 2, y: cellRect.top + cellRect.height / 2 };
+        }),
+      ];
+      const point = candidates.find(({ x, y }) => topHitAt(x, y) === 1) ?? candidates[0];
+      return { x: point.x, y: point.y, topHitFixtureId: topHitAt(point.x, point.y) };
     })(),
     yawPoint: (() => {
       const rect = yawHandle?.getBoundingClientRect();
@@ -8514,7 +8582,7 @@ async function runControlStageFixtureEditViewport(client, viewport) {
       pressed: button?.getAttribute("aria-pressed") ?? "",
       beamCount: document.querySelectorAll(".controlStageContext .stageBeam").length,
       transformCallCount: window.__syndocalControlStageEditMock?.calls
-        ?.filter((call) => call.command === "set_fixture_transform").length ?? -1,
+        ?.filter((call) => /^set_fixture_transforms?$/.test(call.command)).length ?? -1,
     };
   })()`);
 
@@ -8525,7 +8593,7 @@ async function runControlStageFixtureEditViewport(client, viewport) {
       ".controlStageContext [data-stage-fixture-id].selected",
     ).length,
     transformCallCount: window.__syndocalControlStageEditMock?.calls
-      ?.filter((call) => call.command === "set_fixture_transform").length ?? -1,
+      ?.filter((call) => /^set_fixture_transforms?$/.test(call.command)).length ?? -1,
   }))()`);
   await clickVisibleSelector(client, '[data-control-stage-tool-icon="clear-pick"]');
   await sleep(60);
@@ -8535,7 +8603,7 @@ async function runControlStageFixtureEditViewport(client, viewport) {
     ).length,
     yawHandleCount: document.querySelectorAll(".controlStageContext .stageYawHandle").length,
     transformCallCount: window.__syndocalControlStageEditMock?.calls
-      ?.filter((call) => call.command === "set_fixture_transform").length ?? -1,
+      ?.filter((call) => /^set_fixture_transforms?$/.test(call.command)).length ?? -1,
   }))()`);
 
   // Lighting now owns the Scene Matrix in its upper pane; do not traverse the
@@ -8551,7 +8619,7 @@ async function runControlStageFixtureEditViewport(client, viewport) {
     selectedIds: [...document.querySelectorAll('[data-scene-matrix-selected="true"]')]
       .map((card) => card.getAttribute("data-scene-matrix-cue-id")),
     transformCallCount: window.__syndocalControlStageEditMock?.calls
-      ?.filter((call) => call.command === "set_fixture_transform").length ?? -1,
+      ?.filter((call) => /^set_fixture_transforms?$/.test(call.command)).length ?? -1,
   }))()`);
   const triggerPoint = await client.evaluate(`(() => {
     const trigger = document.querySelector('[data-scene-matrix-cue-id="302"] .sceneMatrixTrigger');
@@ -8606,7 +8674,7 @@ async function runControlStageFixtureEditViewport(client, viewport) {
       .map((card) => card.getAttribute("data-scene-matrix-cue-id")),
     sceneSettingsCount: document.querySelectorAll(".sceneSettingsPane").length,
     transformCallCount: window.__syndocalControlStageEditMock?.calls
-      ?.filter((call) => call.command === "set_fixture_transform").length ?? -1,
+      ?.filter((call) => /^set_fixture_transforms?$/.test(call.command)).length ?? -1,
   }))()`);
   const final = await readControlStageEditState(client);
 

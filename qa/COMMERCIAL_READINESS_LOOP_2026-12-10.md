@@ -726,9 +726,25 @@ The four gates noted above as failing on the parent commit were diagnosed:
   active (NotFoundError). Capture is now best-effort through one helper for
   all eleven call sites, so a drag still starts without capture.
 - All four now pass with the static chain at 52/52.
-- Still failing, unchanged by this work: `--control-stage-fixture-edit-only`
-  ("fixture drag mutation did not settle"). The scenario drags from the
-  centre of fixture 1, but at the current stage fit fixture 2 is the top hit
-  there (`topHitFixtureId` 2; the checker also asserts 1), so no transaction
-  begins. It fails identically without the pointer-capture change; the
-  fixture placement or the hit-point choice needs its own fix.
+- `--control-stage-fixture-edit-only` (and `--stage-middle-pan-only`, noted
+  as failing at 402829d0) now pass. Its Control Stage mock had fallen behind
+  the backend contract in four places, none of them product faults:
+  get_snapshot returned a bare snapshot instead of the `{ snapshot,
+  timeline_runtime }` envelope, so every drag read back as unpersisted;
+  terminal authority bundles lacked `timeline_transport_epoch / _generation`
+  and `timeline_runtime`, so the commit was dropped as stale and Undo stayed
+  disabled; yaw drags use the batch `set_fixture_transforms`, which the mock
+  did not implement (now held to the same strict ticket and persistence
+  outcomes, and counted as a transform call); trigger_cue left the cue
+  list's active cue behind, so the matrix showed two active scenes.
+- The drag now starts on the first exposed part of fixture 1 (an eight-cell
+  bar rotated 30 degrees whose centre sits under fixture 2's glyph); the
+  `topHitFixtureId === 1` assertion is unchanged.
+- Edit > Timeline lanes that are expanded (the lane chevron) are 54px with
+  28px blocks; collapsed lanes are 30px. That is the operator's per-lane
+  choice, so it is left as is.
+- Setup > Security: the panel is a scrolling flex column, so its two-line
+  header (SECURITY over AI Access) shrank to a 23px row and clipped above
+  the panel edge at 1280x752. The header now reads on one line in a 32px
+  row and does not shrink. Control > Video (no layers) was reviewed and
+  left as is.

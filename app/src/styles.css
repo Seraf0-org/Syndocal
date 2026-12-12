@@ -3427,6 +3427,27 @@ h3 {
   scrollbar-gutter: stable;
 }
 
+/* The panel is a scrolling flex column, which squeezed its two-line header
+   (eyebrow over title) into a 23px row that clipped above the panel. Read it
+   on one line like the other Setup pane headers and never shrink it. */
+.agentAuthorityPanel > .panelHeader {
+  flex: 0 0 auto;
+  min-height: var(--pane-header-h, 32px);
+  align-items: center;
+  padding-bottom: 0;
+}
+
+.agentAuthorityPanel > .panelHeader > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.agentAuthorityPanel > .panelHeader h2 {
+  margin: 0;
+}
+
 .agentAuthoritySection {
   display: flex;
   flex-direction: column;

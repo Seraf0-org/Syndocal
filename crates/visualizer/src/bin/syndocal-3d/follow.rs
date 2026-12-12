@@ -86,6 +86,7 @@ impl Viewer {
                         || a.label != b.label
                         || a.geometries != b.geometries
                         || a.controls != b.controls
+                        || a.stage_layout != b.stage_layout
                         || a.plan_length != b.plan_length
                 });
         self.mode = mode;

@@ -91,6 +91,47 @@ fn orbit_keeps_imported_housing_in_frame() {
 }
 
 #[test]
+fn physical_only_layout_shares_color_and_can_repeat_a_group_in_two_rows() {
+    let mut v = demo();
+    let mut data = cell_project();
+    let f = &mut data["snapshot"]["fixtures"][0];
+    f["attribute_values"] = serde_json::json!([{"attribute":"Red","value":65535},{"attribute":"Blue","value":0},{"attribute":"Green","value":0},{"attribute":"Dimmer","value":65535},{"attribute":"Main","value":65535},{"attribute":"Foo","value":65535}]);
+    let layout = &mut f["stage_layout"];
+    layout["logical_segments"] = serde_json::json!([]);
+    layout["cells"][1]["offset_x"] = 0.into();
+    layout["cells"][1]["offset_z"] = 5.into();
+    for i in 0..2 {
+        layout["cells"][i]["logical_segment_index"] = serde_json::Value::Null;
+    }
+    for grouped in [false, true] {
+        let mut show = Show::open(&serde_json::to_vec(&data).unwrap()).unwrap();
+        if grouped {
+            let layout = show.patch.fixtures[0].stage_layout.as_mut().unwrap();
+            for c in &mut layout.cells {
+                c.logical_segment_index = Some(0);
+            }
+            layout
+                .logical_segments
+                .push(protocol::FixtureStageLogicalSegment {
+                    logical_index: 0,
+                    color_controls: vec![protocol::FixtureStageColorBinding {
+                        control_index: 1,
+                        role: protocol::FixtureStageColorRole::Red,
+                    }],
+                });
+            protocol::validate_fixture_stage_layout(&show.patch.fixtures[0]).unwrap();
+        }
+        v.sync(show);
+        v.update(0.);
+        assert_eq!(v.lights.len(), 2);
+        assert!(v.lights[0][1] < v.lights[1][1]);
+        for light in &v.lights {
+            assert_eq!(&light[8..11], &[0.5, 0., 0.]);
+        }
+    }
+}
+
+#[test]
 fn isolate_fixture_and_return_to_stage() {
     let mut v = demo();
     v.update(0.);
@@ -430,4 +471,128 @@ fn edit_without_switching_on_work_lights() {
     assert_eq!(v.camera([960, 540])[5][0], 1.);
     v.inspect(0).unwrap();
     assert_eq!(v.camera([960, 540])[5][0], 2.);
+}
+
+fn cell_project() -> serde_json::Value {
+    use serde_json::json;
+    let control = |attr: &str, offsets: &[usize]| {
+        json!({
+            "attribute":attr, "channel_name":attr, "geometry":null, "offsets":offsets,
+            "resolution":if offsets.len()==2 {"SixteenBit"} else {"EightBit"}, "default_value":0
+        })
+    };
+    json!({"app":"Syndocal","version":2,"snapshot":{
+        "output":{"universe":1},"video":{"outputs":[]},
+        "cues":[{"label":"Cut","targets":[{"fixture_id":23,"values":[{"attribute":"Foo","value":0}]}]}],
+        "fixtures":[{
+            "id":23,"label":"Test", "profile_name":"Mega Bar RGBA","mode_name":"Cells","manufacturer":"",
+            "universe":1,"address":5,"group_ids":[],"highlighted":false,"parked":false,"soloed":false,
+            "position":{"x":0,"y":2,"z":0},"rotation":{"yaw":0,"pitch":0,"roll":0},"geometries":[],
+            "controls":[control("Main",&[1]),control("Foo",&[2,3]),control("Bar",&[4])],
+            "attribute_values":[{"attribute":"Main","value":65535},{"attribute":"Foo","value":65535},{"attribute":"Bar","value":65535}],
+            "stage_layout":{"version":1,"cell_width":5,"cell_depth":5,
+                "cells":[{"beam_index":0,"offset_x":0,"offset_z":0,"logical_segment_index":1},
+                         {"beam_index":1,"offset_x":5,"offset_z":0,"logical_segment_index":0}],
+                "logical_segments":[{"logical_index":0,"color_controls":[{"control_index":1,"role":"Red"}]},
+                                    {"logical_index":1,"color_controls":[{"control_index":2,"role":"Blue"}]}],
+                "global_dimmer_control_index":0}
+        }]
+    }})
+}
+
+#[test]
+fn cell_mapping_drives_lenses_and_projection_across_cues_and_patch_edits() {
+    use crate::follow::Change;
+    let mut v = demo();
+    let mut data = cell_project();
+    let open = |d: &serde_json::Value| Show::open(&serde_json::to_vec(d).unwrap());
+    v.sync(open(&data).unwrap());
+    v.update(0.);
+    assert_eq!(v.lights.len(), 2);
+    assert!(v.lights[0][0] < v.lights[1][0]);
+    assert_eq!(&v.lights[0][8..11], &[0., 0., 0.5]);
+    assert_eq!(&v.lights[1][8..11], &[0.5, 0., 0.]);
+    for rgb in [[0., 0., 1.], [1., 0., 0.]] {
+        assert!(v.stage.rig.poses.iter().any(|p| p[3][..3] == rgb));
+    }
+    v.set_mode(Mode::Cue(0)).unwrap();
+    v.update(0.);
+    assert_eq!(v.lights.len(), 1);
+    assert_eq!(&v.lights[0][8..11], &[0., 0., 0.5]);
+    let cells = &mut data["snapshot"]["fixtures"][0]["stage_layout"]["cells"];
+    cells[0]["logical_segment_index"] = 0.into();
+    cells[1]["logical_segment_index"] = 1.into();
+    assert_eq!(v.sync(open(&data).unwrap()), Change::Mesh);
+    v.update(0.);
+    assert_eq!(v.lights.len(), 1);
+    assert!(v.lights[0][0] > 0.);
+    data["snapshot"]["fixtures"][0]["stage_layout"]["global_dimmer_control_index"] = 7.into();
+    assert!(open(&data).is_err());
+}
+
+#[test]
+fn segments_use_patched_dmx_coarse_fine_master_and_blackout() {
+    let mut v = demo();
+    v.sync(Show::open(&serde_json::to_vec(&cell_project()).unwrap()).unwrap());
+    let sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    v.addr.set_port(
+        UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port(),
+    );
+    v.set_mode(Mode::Live).unwrap();
+    for master in [128, 0] {
+        let mut frame = [0; 512];
+        frame[4..8].copy_from_slice(&[master, 127, 255, 255]);
+        for u in [0, 1] {
+            sender
+                .send_to(&io::artnet::build_art_dmx_packet(u, &frame), v.addr)
+                .unwrap();
+        }
+        for _ in 0..100 {
+            std::thread::sleep(Duration::from_millis(10));
+            v.update(0.);
+            if v.receiving == 1
+                && ((master == 0 && v.lights.is_empty()) || (master != 0 && v.lights.len() == 2))
+            {
+                break;
+            }
+        }
+        assert_eq!(v.receiving, 1);
+        if master == 0 {
+            assert!(v.lights.is_empty());
+        } else {
+            let level = 0.5 * 128. / 255.;
+            assert_eq!(v.lights.len(), 2);
+            assert!((v.lights[0][10] - level).abs() < 1e-6);
+            assert!((v.lights[1][8] - level * (32767_f32 / 65535.).powi(2)).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn legacy_numbered_controls_and_named_geometries_keep_local_levels() {
+    let mut data = cell_project();
+    let f = &mut data["snapshot"]["fixtures"][0];
+    f["stage_layout"] = serde_json::Value::Null;
+    f["controls"]=serde_json::json!(["Dimmer","ColorRed","ColorAmber 2","Dimmer 2"].iter().enumerate().map(|(i,name)|
+        serde_json::json!({"attribute":name,"channel_name":name,"resolution":"EightBit","offsets":[i+1],"default_value":65535})).collect::<Vec<_>>());
+    let mut show = Show::open(&serde_json::to_vec(&data).unwrap()).unwrap();
+    let f = &mut show.patch.fixtures[0];
+    for numbered in [true, false] {
+        if !numbered {
+            for (i, c) in f.controls.iter_mut().enumerate().skip(1) {
+                c.attribute = c.attribute.replace(" 2", "");
+                c.channel_name = c.attribute.clone();
+                c.geometry = Some(if i == 1 { "Left" } else { "Right" }.into());
+            }
+        }
+        let mut cells = segments::Segments::new(f, catalog::Kind::MegaBar).unwrap();
+        cells.read(f, Some(&[0, 0, 0, 0, 255, 255, 255, 128]));
+        assert_eq!(cells.cells.len(), 2);
+        assert_eq!(cells.rgb(0), [1., 0., 0.]);
+        assert!((cells.rgb(1)[1] - 0.66_f32.powi(2) * 128. / 255.).abs() < 1e-6);
+    }
 }

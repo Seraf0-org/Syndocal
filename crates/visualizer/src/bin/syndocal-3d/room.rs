@@ -100,7 +100,7 @@ impl Room {
     pub fn sample(&self, lights: &mut [Light], haze: f32) -> (Samples, usize) {
         let mut grid = [[[0.; 4]; 2]; N];
         for l in lights {
-            l[12..].fill(0.);
+            l[12..16].fill(0.);
             if l[7] <= 0. {
                 continue;
             }
@@ -136,7 +136,11 @@ impl Room {
                 );
             }
             if let Some(panel) = surface {
-                let radius = l[3] + (l[11] - l[3]) * (reach / l[7]);
+                let radius = if l[16] > 0. {
+                    (l[16] * reach).max(l[3])
+                } else {
+                    l[3] + (l[11] - l[3]) * (reach / l[7])
+                };
                 let incident = 1.75 / (1. + 0.09 * reach + 0.26 * radius * radius);
                 let rgb = [0, 1, 2].map(|i| flux[i] * panel.reflectance[i] * incident);
                 self.deposit(&mut grid, add(p, mul(d, reach - 0.025)), rgb);
@@ -162,7 +166,7 @@ mod tests {
     use super::*;
     fn spot() -> Light {
         [
-            0., 2., 0., 0.06, 0., -1., 0., 9., 1., 0., 0., 1., 0., 0., 0., 0.,
+            0., 2., 0., 0.06, 0., -1., 0., 9., 1., 0., 0., 1., 0., 0., 0., 0., 0., 0.,
         ]
     }
     fn room() -> Room {
@@ -189,7 +193,7 @@ mod tests {
         }
         a[0][5] = 1.;
         r.sample(&mut a, 0.);
-        assert_eq!(a[0][12..], [0.; 4]);
+        assert_eq!(a[0][12..16], [0.; 4]);
         a[0][10] = 0.;
         assert_eq!(r.sample(&mut a, 1.).1, 0);
     }
@@ -199,7 +203,7 @@ mod tests {
         r.panel([0., 0.75, 0.], [2., 0.5, 1.], 0.77, [1.; 3]);
         let mut lit = [spot()];
         let (probe, n) = r.sample(&mut lit, 0.);
-        assert_eq!(lit[0][12..], [0., 1., 0., 1.]);
+        assert_eq!(lit[0][12..16], [0., 1., 0., 1.]);
         let mut half = spot();
         half[8] = 0.5;
         let (faint, m) = r.sample(&mut [half], 0.);

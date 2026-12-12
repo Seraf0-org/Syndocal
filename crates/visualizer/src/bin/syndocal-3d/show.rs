@@ -92,6 +92,8 @@ impl Show {
             {
                 return Err("Invalid fixture ID or DMX patch".into());
             }
+            protocol::validate_fixture_stage_layout(f)
+                .map_err(|_| "Invalid cell or segment binding")?;
             f.id = id;
         }
         p.cues.retain(|c| !c.targets.is_empty());

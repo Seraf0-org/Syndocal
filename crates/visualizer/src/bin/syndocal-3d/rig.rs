@@ -1,7 +1,7 @@
 //! Local meshes are uploaded once. A frame changes only the rigid transforms,
 //! emitted RGB and the light instances, including for a dark moving head.
 pub use crate::catalog::Kind;
-use crate::{geometry::*, profile, show::Show};
+use crate::{geometry::*, profile, segments::Segments, show::Show};
 use std::{collections::HashMap, ops::Range};
 use visualizer::{FixtureGeometryNode, VisualizerScene};
 
@@ -76,12 +76,42 @@ fn optics(scene: &VisualizerScene) -> HashMap<u64, &FixtureGeometryNode> {
         .collect()
 }
 
+// PAR beam angle is the full width at half intensity. A separately
+// authored wider field specifies the 10% contour. Equal angles are common
+// on imported profiles, in which case use a smooth Gaussian falloff.
+fn distribution(kind: Kind, radius: f32, b: &visualizer::BeamNode) -> (f32, [f32; 2]) {
+    if kind.laser() {
+        return (0.008, [0.; 2]);
+    }
+    let slope = |angle: f32| (angle.to_radians() * 0.5).tan();
+    let valid = |a: &f32| *a > 0. && *a < 179.;
+    let beam = b.beam_angle_deg.filter(valid);
+    let field = b.field_angle_deg.filter(valid);
+    if matches!(kind, Kind::Par | Kind::MegaParEp | Kind::MegaParPlus) {
+        let half = slope(beam.or(field).unwrap_or(30.));
+        let curve = field
+            .map(slope)
+            .filter(|s| *s > half + 1e-5)
+            .map_or(2., |s| {
+                (10_f32.log2().ln() / (s / half).ln()).clamp(1., 12.)
+            });
+        let edge = half * 128_f32.log2().powf(1. / curve);
+        return (radius + b.length * edge, [half, curve]);
+    }
+    let end = field
+        .or(beam)
+        .map_or(b.radius, |a| radius + b.length * slope(a));
+    (end.max(radius), [0.; 2])
+}
+
 struct Part {
     verts: Range<u32>,
     fixtures: Vec<usize>,
     joint: usize,
+    cell: Option<usize>,
 }
 struct Lamp {
+    cells: Option<Segments>,
     kind: Kind,
     center: V,
     width: f32,
@@ -160,6 +190,7 @@ impl Rig {
             verts: 0..mesh.len() as u32,
             fixtures: vec![],
             joint: 0,
+            cell: None,
         });
         let optics = optics(scene);
         for (i, f) in show.patch.fixtures.iter().enumerate() {
@@ -232,12 +263,14 @@ impl Rig {
                         rig.parts.push(Part {
                             verts,
                             fixtures: vec![i],
+                            cell: None,
                             joint,
                         });
                     }
                 }
             }
             rig.lamps.push(Lamp {
+                cells: Segments::new(f, kind),
                 kind,
                 center,
                 width,
@@ -259,7 +292,10 @@ impl Rig {
             if fixtures.is_empty() {
                 continue;
             }
-            for (joint, part) in kind.build().into_iter().enumerate() {
+            for (joint, mut part) in kind.build().into_iter().enumerate() {
+                if joint == 2 && fixtures.iter().any(|&i| rig.lamps[i].cells.is_some()) {
+                    rig.split_lenses(&mut part.0, &fixtures, mesh);
+                }
                 if part.0.is_empty() {
                     continue;
                 }
@@ -268,11 +304,80 @@ impl Rig {
                 rig.parts.push(Part {
                     verts: start..mesh.len() as u32,
                     fixtures: fixtures.clone(),
+                    cell: None,
                     joint,
                 });
             }
         }
         stage.rig = rig;
+    }
+
+    // Keep a single instanced housing. Only the emissive triangles are
+    // partitioned, once per distinct physical layout (DMX order may differ).
+    fn split_lenses(
+        &mut self,
+        vertices: &mut Vec<Vertex>,
+        lamps: &[usize],
+        mesh: &mut Vec<Vertex>,
+    ) {
+        let mut groups = std::collections::BTreeMap::<Vec<[u32; 2]>, Vec<usize>>::new();
+        for &i in lamps {
+            let key = self.lamps[i]
+                .cells
+                .as_ref()
+                .map(|map| map.cells.iter().map(|c| c.at.map(f32::to_bits)).collect())
+                .unwrap_or_default();
+            groups.entry(key).or_default().push(i);
+        }
+        let mut lenses = Vec::new();
+        for tri in std::mem::take(vertices).chunks_exact(3) {
+            if tri[0][9] == 4. {
+                lenses.extend_from_slice(tri);
+            } else {
+                vertices.extend_from_slice(tri);
+            }
+        }
+        for (_, fixtures) in groups {
+            let layout = self.lamps[fixtures[0]].cells.as_ref();
+            let mut parts = vec![vec![]; layout.map_or(1, |m| m.cells.len())];
+            for tri in lenses.chunks_exact(3) {
+                let p = [0, 1].map(|i| (tri[0][i] + tri[1][i] + tri[2][i]) / 3.);
+                let cell = layout.map_or(0, |m| m.nearest(p));
+                parts[cell].extend_from_slice(tri);
+            }
+            for (i, face) in parts.into_iter().enumerate() {
+                if face.is_empty() {
+                    continue;
+                }
+                let start = mesh.len() as u32;
+                mesh.extend(face);
+                self.parts.push(Part {
+                    verts: start..mesh.len() as u32,
+                    fixtures: fixtures.clone(),
+                    joint: 2,
+                    cell: layout.map(|_| i),
+                });
+            }
+        }
+    }
+
+    pub fn read_cells(&mut self, patch: &visualizer::VisualizerSnapshot) {
+        for (lamp, f) in self.lamps.iter_mut().zip(&patch.fixtures) {
+            if let Some(map) = &mut lamp.cells {
+                let data = patch
+                    .dmx_previews
+                    .iter()
+                    .rev()
+                    .find(|d| d.universe == f.universe)
+                    .map(|d| d.values.as_slice())
+                    .or_else(|| {
+                        (patch.primary_dmx_universe == f.universe
+                            && !patch.primary_dmx_values.is_empty())
+                        .then_some(patch.primary_dmx_values.as_slice())
+                    });
+                map.read(f, data);
+            }
+        }
     }
 
     pub fn focus(&self, i: usize) -> (V, f32) {
@@ -310,6 +415,9 @@ impl Rig {
             } else {
                 b.color.map(|v| v * v * b.intensity)
             };
+            if let Some(map) = &mut lamp.cells {
+                map.apply_shared_color(rgb);
+            }
             let inspecting = inspect.is_some();
             // Hinge around the pan axis. Keep the base still as DMX changes.
             let p = if inspecting { [0.; 3] } else { lamp.pivot };
@@ -372,11 +480,15 @@ impl Rig {
                     front
                 }
             };
-            if inspecting || rgb == [0.; 3] {
+            if inspecting || (lamp.cells.is_none() && rgb == [0.; 3]) {
                 continue;
             }
-            let mut emit = |pos: V, axis: V, scale: f32, end: f32| {
-                let [r, g, b1] = mul(rgb, scale);
+            let (end, profile) = distribution(kind, radius, b);
+            let mut emit = |pos: V, axis: V, color: V, scale: f32| {
+                if color == [0.; 3] {
+                    return;
+                }
+                let [r, g, b1] = mul(color, scale);
                 lights.push([
                     pos[0],
                     pos[1],
@@ -394,6 +506,8 @@ impl Rig {
                     0.,
                     0.,
                     0.,
+                    profile[0],
+                    profile[1],
                 ]);
             };
             if demo && laser {
@@ -401,19 +515,22 @@ impl Rig {
                     let scan = n as f32 * 0.075;
                     let slope = 0.52 + 0.08 * (time * 0.82).sin() + scan * 0.42;
                     let axis = add(dir, add(mul(right, -p[0].signum() * scan), mul(top, slope)));
-                    emit(origin, unit(axis), 1., 0.008);
+                    emit(origin, unit(axis), rgb, 1.);
                 }
             } else if laser {
-                emit(origin, dir, 1., 0.008);
+                emit(origin, dir, rgb, 1.);
+            } else if let Some(map) = &lamp.cells {
+                let scale = 1. / map.cells.len() as f32;
+                for (cell, src) in map.cells.iter().enumerate() {
+                    let [x, y] = src.at;
+                    emit(
+                        add(origin, add(mul(right, x * width), mul(top, y))),
+                        dir,
+                        map.rgb(cell),
+                        scale,
+                    );
+                }
             } else {
-                let end = b
-                    .field_angle_deg
-                    .or(b.beam_angle_deg)
-                    .filter(|a| *a > 0. && *a < 179.)
-                    .map_or(b.radius, |a| {
-                        radius + b.length * (a.to_radians() * 0.5).tan()
-                    })
-                    .max(radius);
                 let (nx, ny, sx, sy) = if lamp.imported {
                     (1, 1, 0., 0.)
                 } else {
@@ -436,8 +553,8 @@ impl Rig {
                         emit(
                             add(origin, add(mul(right, x), mul(top, y))),
                             dir,
+                            rgb,
                             1. / (nx * ny) as f32,
-                            end,
                         );
                     }
                 }
@@ -453,7 +570,14 @@ impl Rig {
             }
             for &i in &part.fixtures {
                 if inspect.is_none_or(|s| i == s) {
-                    self.poses.push(self.lamps[i].poses[part.joint]);
+                    let lamp = &self.lamps[i];
+                    let mut transform = lamp.poses[part.joint];
+                    if let (Some(slot), Some(map)) = (part.cell, &lamp.cells) {
+                        let rgb = map.rgb(slot);
+                        transform[3][..3]
+                            .copy_from_slice(&mul(rgb, if inspect.is_some() { 0.22 } else { 1. }));
+                    }
+                    self.poses.push(transform);
                 }
             }
             if self.poses.len() as u32 > begin {
@@ -467,6 +591,23 @@ impl Rig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn par_angles_bound_half_and_tenth_intensity_and_default_to_thirty_degrees() {
+        let mut b = crate::scene(&Show::demo()).beams.remove(0);
+        b.beam_angle_deg = None;
+        b.field_angle_deg = None;
+        let (_, [half, exponent]) = distribution(Kind::MegaParEp, 0.08, &b);
+        assert!((6. * half - 1.6077).abs() < 0.001);
+        assert_eq!(exponent, 2.);
+        b.beam_angle_deg = Some(15.);
+        b.field_angle_deg = Some(30.);
+        let (_, [half, exponent]) = distribution(Kind::Par, 0.08, &b);
+        let at = |deg: f32| 2_f32.powf(-((deg * 0.5).to_radians().tan() / half).powf(exponent));
+        assert!((at(15.) - 0.5).abs() < 0.001);
+        assert!((at(30.) - 0.1).abs() < 0.001);
+        assert_eq!(distribution(Kind::MegaBar, 0.01, &b).1, [0.; 2]);
+    }
 
     fn transform(pose: Pose, [x, y, z]: V) -> V {
         std::array::from_fn(|i| pose[i][3] + x * pose[0][i] + y * pose[1][i] + z * pose[2][i])

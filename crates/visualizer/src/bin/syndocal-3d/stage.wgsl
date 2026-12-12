@@ -137,20 +137,31 @@ struct Light {
     @location(3) @interpolate(flat) reduced:u32,
     @location(4) @interpolate(flat) plane:vec4f,
     @location(5) @interpolate(flat) deck:f32,
+    @location(6) @interpolate(flat) par:vec2f,
 }
 @vertex fn beam_vs(@builtin(vertex_index) i:u32,@location(0) origin:vec4f,
-                   @location(1) axis:vec4f,@location(2) light:vec4f,@location(3) plane:vec4f)->Light {
+                   @location(1) axis:vec4f,@location(2) light:vec4f,@location(3) plane:vec4f,@location(4) par:vec2f)->Light {
     let mirror=(i/6u)%2u!=0u;
     let signY=select(1.,-1.,mirror);
     let flip=vec4f(1.,signY,1.,1.);
     let deck=select(0.,origin.y-plane.w,plane.y>0.99);
     let reflected=origin*flip+vec4f(0.,select(0.,2.*deck,mirror),0.,0.);
     let a=view(reflected.xyz);
-    let b=view(reflected.xyz+axis.xyz*flip.xyz*axis.w);
+    // Bound the visible part of the cone. On a perpendicular receiver its
+    // furthest point is the deck, even if the nominal throw is much longer.
+    let extra=select(0.,0.13,mirror);
+    let slope=(light.w-abs(origin.w))/max(axis.w,1e-6);
+    let incidence=-dot(axis.xyz,plane.xyz);
+    let tangent=sqrt(max(0.,1.-incidence*incidence));
+    let closing=incidence-slope*tangent;
+    var extent=axis.w;
+    if closing>0.0001 && plane.w>0. {
+        extent=min(extent,(plane.w+0.02+(abs(origin.w)+extra)*tangent)/closing);
+    }
+    let b=view(reflected.xyz+axis.xyz*flip.xyz*extent);
     let corner=array<vec2f,6>(vec2f(0,-1),vec2f(1,-1),vec2f(0,1),vec2f(0,1),vec2f(1,-1),vec2f(1,1))[i%6u];
     var pos=vec2f(-2.);
-    let extra=select(0.,0.13,mirror);
-    let maxRadius=light.w*1.11+extra;
+    let maxRadius=(abs(origin.w)+slope*extent)*1.11+extra;
     if a.z>abs(origin.w)+NEAR && b.z>maxRadius+NEAR {
         let p=a.xy/a.z; let q=b.xy/b.z;
         let delta=q-p;
@@ -161,12 +172,16 @@ struct Light {
         let ar=abs(origin.w)*1.1+extra;
         let pa=ar*(focal+length(p))/max(0.01,a.z-ar)+pixel;
         let pb=maxRadius*(focal+length(q))/max(0.01,b.z-maxRadius)+pixel;
-        pos=mix(p-along*pa,q+along*pb,corner.x)+normal*corner.y*max(pa,pb);
+        // Viewed down the beam the far disk can surround the near disk.
+        // Both ends must include both projected radii, also at zero tilt.
+        let span=length(delta);
+        let bound=mix(min(-pa,span-pb),max(pa,span+pb),corner.x);
+        pos=p+along*bound+normal*corner.y*max(pa,pb);
     } else if max(a.z,b.z)+light.w>0. {
         pos=vec2f(corner.x*2.-1.,corner.y);
     }
     if mirror && (origin.w<0. || (cam.eye.w>0.5 && light.w>2.6) || origin.y<deck) {pos=vec2f(-2.);}
-    return Light(vec4f(pos,0.,1.),reflected,axis*flip,light,i/6u,plane*flip,deck);
+    return Light(vec4f(pos,0.,1.),reflected,axis*flip,light,i/6u,plane*flip,deck,par);
 }
 
 fn density(p:vec3f)->f32 {
@@ -253,10 +268,13 @@ fn density(p:vec3f)->f32 {
         let profile=exp(-1.85*dist*dist/(lineWidth*lineWidth));
         energy=3.3*profile*(rad/lineWidth)*min(2.,path/(rad+aa))*edge;
     } else {
-        let spread=rad/r;
+        let par=v.par.x>0.;
+        let effective=select(rad,max(r,v.par.x*t),par);
+        let spread=effective/r;
         let power=1./(0.44+0.56*spread*spread);
-        let pattern=(1.-0.43*h*h)*(1.-smoothstep(select(0.7,0.44,slope>0.09),1.,h));
-        let integral=min(path,6.*rad)/(2.*r);
+        var pattern=(1.-0.43*h*h)*(1.-smoothstep(select(0.7,0.44,slope>0.09),1.,h));
+        if par {pattern=exp2(-pow(dist/max(effective,aa),v.par.y))*(1.-smoothstep(0.89,1.,h));}
+        let integral=min(path,6.*effective)/(2.*r);
         let haze=density(cam.eye.xyz+dir*mid);
         energy=0.74*phase*power*pattern*integral*haze*edge;
     }
@@ -270,14 +288,19 @@ fn density(p:vec3f)->f32 {
         if radial<1.1 {
             let surface=textureLoad(hdr,px,0);
             let floor=surface.a>1.5;
-            let footprint=(1.-smoothstep(select(0.67,0.33,slope>0.09),1.,radial))*(1.-0.52*radial*radial);
+            var footprint=(1.-smoothstep(select(0.67,0.33,slope>0.09),1.,radial))*(1.-0.52*radial*radial);
+            var effective=size;
+            if v.par.x>0. {
+                effective=max(r,v.par.x*reach);
+                footprint=exp2(-pow(radial*size/max(effective,pixel),v.par.y))*(1.-smoothstep(0.89,1.,radial));
+            }
             let rough=0.7+0.45*noise((cam.eye.xyz+dir*surfaceDist).xz*vec2f(37.,119.));
             let packed=textureLoad(normals,px,0);
             let n=normalize(packed.xyz*2.-1.);
             let facing=max(-dot(n,f),0.);
             let sheen=pow(max(0.,dot(reflect(f,n),-dir)),select(36.,24.,floor));
             let brdf=select(0.65*facing+packed.w*sheen*2.3,rough*(facing+sheen*2.6),floor);
-            energy+=footprint*brdf*select(3.2/(1.+6.7*size*size),8.,laser)*exp(-0.025*reach);
+            energy+=footprint*brdf*select(3.2/(1.+6.7*effective*effective),8.,laser)*exp(-0.025*reach);
         }
     }
     if mirror {

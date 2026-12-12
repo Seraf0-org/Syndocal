@@ -175,7 +175,7 @@ impl Gpu {
             &[VertexBufferLayout {
                 array_stride: std::mem::size_of::<Light>() as u64,
                 step_mode: VertexStepMode::Instance,
-                attributes: &vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4],
+                attributes: &vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x2],
             }],
         );
         let bloom = pipeline(&device, &shader, "bloom", HDR, &[]);

@@ -15,6 +15,7 @@ mod profile;
 mod remount;
 mod rig;
 mod room;
+mod segments;
 mod show;
 mod structure;
 #[cfg(test)]
@@ -366,6 +367,7 @@ impl Viewer {
         }
         let frame = scene(&self.show);
         self.lights.clear();
+        self.stage.rig.read_cells(&self.show.patch);
         self.stage.rig.update(
             &frame,
             self.mode == Mode::Demo && !self.catalog,
@@ -459,7 +461,7 @@ fn options() -> Result<Options> {
             }
             "--smoke" => smoke = true,
             "--version" => {
-                println!("Syndocal 3D 0.4.1");
+                println!("Syndocal 3D 0.5.0");
                 std::process::exit(0);
             }
             _ if arg.to_lowercase().ends_with(".sdc") => v.open(Path::new(&arg))?,

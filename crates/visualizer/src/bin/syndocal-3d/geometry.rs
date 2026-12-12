@@ -3,8 +3,8 @@ use visualizer::VisualizerScene;
 
 pub type V = [f32; 3];
 pub type Vertex = [f32; 10];
-// Origin, axis, RGB and the plane of the first opaque stage surface.
-pub type Light = [f32; 16];
+// Origin, axis, RGB receiver plane, PAR half-intensity slope and falloff exponent.
+pub type Light = [f32; 18];
 const Y: V = [0., 1., 0.];
 const Z: V = [0., 0., 1.];
 const STEEL: V = [0.36, 0.42, 0.5];

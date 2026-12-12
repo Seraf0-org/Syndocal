@@ -10424,7 +10424,8 @@ async function measure(client, label) {
       videoMediaLibraryRailOpenCount: document.querySelectorAll('[data-media-library-rail][open]').length,
       videoMediaLibraryRailSummaryAssetCount: (() => {
         const summary = document.querySelector('[data-media-library-rail] > summary span');
-        const match = (summary?.textContent || '').match(/^(\\d+) asset\\(s\\)$/);
+        // d601fa84 replaced "N asset(s)" with real singular / plural labels.
+        const match = (summary?.textContent || '').replace(/\\s+/g, ' ').trim().match(/^(\\d+) assets?$/);
         return match ? Number(match[1]) : -1;
       })(),
       videoMediaLibraryRailItemDomCount: document.querySelectorAll(
@@ -11259,9 +11260,10 @@ async function measure(client, label) {
         const panelRect = panel.getBoundingClientRect();
         const headerRect = header.getBoundingClientRect();
         const upperRect = upper.getBoundingClientRect();
+        // c9a47c72 set the arranger header row to 46px (was 48px).
         return (
-          headerRect.height >= 47 &&
-          headerRect.height <= 49 &&
+          headerRect.height >= 45 &&
+          headerRect.height <= 47 &&
           Math.abs(headerRect.bottom - upperRect.top) <= 1 &&
           Math.abs(headerRect.height + upperRect.height - panelRect.height) <= 2
         );
@@ -37254,7 +37256,9 @@ async function runWorkspaceOperatorViewport(client, viewport, { recycleForPaneWi
     credentialFields: menu.passwordInputs === 2,
     unlockedContainment: menu.bodyOverflow <= 1 && menu.appOverflow <= 1,
     fullOverlay: full.visible && full.emergencyButtons.length === 2 &&
-      full.emergencyButtons[0]?.text.includes('緊急ブラックアウト（全出力）') &&
+      // 90a16647 removed the separate safety blackout: the Full Lock deck
+      // drives the one ALL blackout, so its label lost the 緊急 prefix.
+      full.emergencyButtons[0]?.text.includes('ブラックアウト（全出力）') &&
       full.emergencyButtons[0]?.disabled === false &&
       full.emergencyButtons[1]?.text === 'BLACKOUT RELEASE LOCKED' &&
       full.emergencyButtons[1]?.disabled === true &&
@@ -38086,8 +38090,8 @@ async function runLiveEditFixtureTypesViewport(client, viewport) {
     ["legacyTargetSummaryRowRemovedForMultipleSelection", () =>
       multiple.legacyTargetSummaryCount === 0
       && multiple.faderDeskStartsAtEditorBodyTop
-      // Task 13b: the band's context header is the shared 44px Broadcast pane header.
-      && Math.abs(multiple.sharedHeaderHeight - 44) <= 1
+      // The band context header is the shared pane header: 32px --pane-header-h token (Task 13b 44px superseded).
+      && Math.abs(multiple.sharedHeaderHeight - 32) <= 1
     ],
     ["legacyEditorHiddenForMultipleSelection", () => multiple.legacyFaderGridCount === 0 && multiple.legacyDimmerPanelCount === 0],
     ["categoryRailPreservedForMultipleSelection", () => multiple.categoryRailButtonCount === 8 && multiple.activeCategoryLabel.includes("Dimmer")],
@@ -39882,8 +39886,8 @@ async function runEditLiveViewport(client, viewport) {
     ],
     ["sharedHeaderAndContextTabsStayCompact", () =>
       initial.sharedHeaderSingleRow &&
-      // Task 13b: the shared 44px Broadcast pane header.
-      Math.abs(initial.sharedHeaderHeight - 44) <= 1 &&
+      // The shared pane header follows the 32px --pane-header-h token (Task 13b 44px superseded).
+      Math.abs(initial.sharedHeaderHeight - 32) <= 1 &&
       // Creation tabs are exactly Lighting, Video and Timeline.
       initial.modeTabWidths.length === 3 &&
       initial.modeTabWidths.every((width) => width > 0 && width <= 96) &&

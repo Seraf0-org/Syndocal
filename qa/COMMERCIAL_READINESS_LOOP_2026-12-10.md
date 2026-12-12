@@ -703,3 +703,32 @@ a later-drawn fixture's target covered its neighbours' bodies.
   5 fail) and `--control-stage-chrome-only` (waitForApp error after 1 pass)
   fail with the same labels on the parent commit with these changes stashed,
   so they predate this pass and are left for a separate fix.
+
+### Pre-existing Control gate failures (2026-12-12)
+
+The four gates noted above as failing on the parent commit were diagnosed:
+
+- `--workspace-operator-only` fullOverlay: 90a16647 (remove the separate
+  safety blackout) renamed the Full Lock deck button from
+  緊急ブラックアウト（全出力） to ブラックアウト（全出力）; the checker still
+  required the old prefix. Expectation updated; the deck contract (one
+  enabled ALL blackout, one disabled release) is unchanged.
+- `--live-edit-types-only` and the Live Edit header contract expected the
+  Task 13b 44px pane header; the `--pane-header-h` token is 32px. Updated.
+- `--control-mode-surface-only`: the Timeline arranger header row is 46px
+  since c9a47c72 (checker wanted 47-49), and the Media Library summary reads
+  "N assets" since d601fa84 (checker matched "N asset(s)"). Both updated.
+  The Scene Color FX editor really did scroll sideways by 5px: the 100% stop
+  marker hangs half a rotated diamond past the gradient bar. The bar is now
+  inset 8px so every marker stays inside the editor.
+- `--control-stage-chrome-only` hit a runtime exception: the mapping
+  controller called setPointerCapture for a pointer that was no longer
+  active (NotFoundError). Capture is now best-effort through one helper for
+  all eleven call sites, so a drag still starts without capture.
+- All four now pass with the static chain at 52/52.
+- Still failing, unchanged by this work: `--control-stage-fixture-edit-only`
+  ("fixture drag mutation did not settle"). The scenario drags from the
+  centre of fixture 1, but at the current stage fit fixture 2 is the top hit
+  there (`topHitFixtureId` 2; the checker also asserts 1), so no transaction
+  begins. It fails identically without the pointer-capture change; the
+  fixture placement or the hit-point choice needs its own fix.

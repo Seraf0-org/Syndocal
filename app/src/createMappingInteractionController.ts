@@ -98,6 +98,17 @@ interface MappingInteractionControllerOptions {
   pickMarqueeCells?: (units: { fixtureId: number; cell: number | null }[], additive: boolean) => boolean;
 }
 
+// setPointerCapture throws NotFoundError when the pointer is no longer
+// active (released before the handler ran, or a synthetic event). A drag
+// must still start; it just loses capture outside the stage.
+function capturePointer(target: Element, pointerId: number) {
+  try {
+    target.setPointerCapture(pointerId);
+  } catch {
+    // No active pointer with this id; continue without capture.
+  }
+}
+
 export function createMappingInteractionController(options: MappingInteractionControllerOptions) {
   // Keep a yaw drag alive while its transform is being persisted. The drag
   // object is the lease: a later interaction gets a new object, so a late
@@ -266,7 +277,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
         .map((candidate) => [candidate.id, candidate.position]),
     ) as Record<number, PatchFixtureRequest["position"]>;
     const point = stageWorldPointFromPointer(event, svg);
-    svg.setPointerCapture(event.pointerId);
+    capturePointer(svg, event.pointerId);
     options.setMappingDrag({
       kind: "fixture",
       pointerId: event.pointerId,
@@ -302,7 +313,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
     if (selectedIds.has(fixtureId)) options.activateFixture(fixture);
     else options.selectFixture(fixture);
     const point = stageWorldPointFromPointer(event, svg);
-    svg.setPointerCapture(event.pointerId);
+    capturePointer(svg, event.pointerId);
     options.setMappingDrag({
       kind: "fixtureYaw",
       pointerId: event.pointerId,
@@ -325,7 +336,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
     const svg = (event.currentTarget as SVGElement).ownerSVGElement;
     if (!output || !svg) return;
     const point = stageWorldPointFromPointer(event, svg);
-    svg.setPointerCapture(event.pointerId);
+    capturePointer(svg, event.pointerId);
     options.setSelectedStageObjectId(null);
     options.setMappingDrag({
       kind: "videoOutput",
@@ -345,7 +356,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
     if (!output || !svg) return;
     const point = stageWorldPointFromPointer(event, svg);
     const centerWorld = { x: output.mapping.stage_x, z: output.mapping.stage_z };
-    svg.setPointerCapture(event.pointerId);
+    capturePointer(svg, event.pointerId);
     options.setMappingDrag({
       kind: "videoOutputRotate",
       pointerId: event.pointerId,
@@ -366,7 +377,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
     if (!output || !svg) return;
     const point = stageWorldPointFromPointer(event, svg);
     const centerWorld = { x: output.mapping.stage_x, z: output.mapping.stage_z };
-    svg.setPointerCapture(event.pointerId);
+    capturePointer(svg, event.pointerId);
     options.setMappingDrag({
       kind: "videoOutputScale",
       pointerId: event.pointerId,
@@ -393,7 +404,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
     event.stopPropagation();
     options.setSelectedVideoOutputId(outputId);
     const point = stageWorldPointFromPointer(event, svg);
-    svg.setPointerCapture(event.pointerId);
+    capturePointer(svg, event.pointerId);
     options.setMappingDrag({
       kind: "videoOutputCorner",
       pointerId: event.pointerId,
@@ -417,7 +428,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
     options.setSelectedVideoOutputId(null);
     options.setSelectedStageObjectId(objectId);
     const point = stageWorldPointFromPointer(event, svg);
-    svg.setPointerCapture(event.pointerId);
+    capturePointer(svg, event.pointerId);
     options.setMappingDrag({
       kind: "stageObject",
       pointerId: event.pointerId,
@@ -441,7 +452,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
     options.setSelectedStageObjectId(objectId);
     const point = stageWorldPointFromPointer(event, svg);
     const centerWorld = { x: object.x, z: object.z };
-    svg.setPointerCapture(event.pointerId);
+    capturePointer(svg, event.pointerId);
     options.setMappingDrag({
       kind: "stageObjectRotate",
       pointerId: event.pointerId,
@@ -470,7 +481,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
     options.setSelectedVideoOutputId(null);
     options.setSelectedStageObjectId(objectId);
     const point = stageWorldPointFromPointer(event, svg);
-    svg.setPointerCapture(event.pointerId);
+    capturePointer(svg, event.pointerId);
     options.setMappingDrag({
       kind: "stageObjectResize",
       pointerId: event.pointerId,
@@ -489,7 +500,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
     const rect = event.currentTarget.getBoundingClientRect();
     const box = options.mappingViewportBox();
     event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    capturePointer(event.currentTarget, event.pointerId);
     options.setMappingViewportPanDrag({
       pointerId: event.pointerId,
       startClientX: event.clientX,
@@ -526,7 +537,7 @@ export function createMappingInteractionController(options: MappingInteractionCo
     if (event.button !== 0 || options.mappingStageTool() !== "select") return;
     invalidatePendingStageRotation();
     const point = stageSvgPointFromPointer(event);
-    event.currentTarget.setPointerCapture(event.pointerId);
+    capturePointer(event.currentTarget, event.pointerId);
     options.setMappingMarquee({
       pointerId: event.pointerId,
       start: point,

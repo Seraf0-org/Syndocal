@@ -23860,6 +23860,10 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   position: relative;
   height: 24px;
   min-width: 0;
+  /* Stop markers are centred on their position, so a stop at 0% or 100%
+     hangs half a rotated 9px diamond past the bar; inset the bar by that
+     much so the editor never scrolls sideways. */
+  margin-inline: 8px;
   border: 1px solid var(--theme-line-strong);
   background: var(--theme-bg);
   overflow: visible;

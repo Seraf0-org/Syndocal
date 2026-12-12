@@ -3953,8 +3953,9 @@ async function runTimelinePaneExpansionCheck(client, viewport) {
     before.timelineArrangerHeaderRect &&
     before.timelineArrangerUpperRect &&
     before.timelineLivePanelRect &&
-    before.timelineArrangerHeaderRect.height >= 47 &&
-    before.timelineArrangerHeaderRect.height <= 49 &&
+    // c9a47c72 set the arranger header row to 46px (was 48px).
+    before.timelineArrangerHeaderRect.height >= 45 &&
+    before.timelineArrangerHeaderRect.height <= 47 &&
     Math.abs(
       before.timelineArrangerHeaderRect.y + before.timelineArrangerHeaderRect.height -
       before.timelineArrangerUpperRect.y

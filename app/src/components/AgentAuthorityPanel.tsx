@@ -75,6 +75,8 @@ export function AgentAuthorityPanel(props: Props) {
   const [challengeResponse, setChallengeResponse] = createSignal("");
   const [approval, setApproval] = createSignal<PairingApproval | null>(null);
   const [selectedPrincipal, setSelectedPrincipal] = createSignal("");
+  // The grant form is folded; selecting a client opens it so the choice lands somewhere visible.
+  let grantsDisclosure: HTMLDetailsElement | undefined;
   const [selectedIncarnation, setSelectedIncarnation] = createSignal(0);
   const [grantOperation, setGrantOperation] = createSignal("");
   const [grantCapability, setGrantCapability] = createSignal<Capability>("read");
@@ -261,7 +263,7 @@ export function AgentAuthorityPanel(props: Props) {
               <div><strong>{principal.principalId}</strong><span>incarnation {principal.principalIncarnation} · {principal.revoked ? "revoked" : principal.mode}</span></div>
               <span>{principal.grants.length} exact grant{principal.grants.length === 1 ? "" : "s"}</span>
               <div class="agentAuthorityActions">
-                <button type="button" onClick={() => { setSelectedPrincipal(principal.principalId); setSelectedIncarnation(principal.principalIncarnation); }} disabled={busy()}>Select</button>
+                <button type="button" onClick={() => { setSelectedPrincipal(principal.principalId); setSelectedIncarnation(principal.principalIncarnation); if (grantsDisclosure) grantsDisclosure.open = true; }} disabled={busy()}>Select</button>
                 <Show when={!principal.revoked && principal.mode === "safe"}><button type="button" onClick={() => promote(principal)} disabled={busy()}>Promote</button></Show>
                 <Show when={!principal.revoked}><button type="button" class="danger" onClick={() => revoke(principal)} disabled={busy()}>Revoke</button></Show>
               </div>
@@ -271,8 +273,9 @@ export function AgentAuthorityPanel(props: Props) {
         <div class="agentAuthorityActions"><button type="button" class="danger" onClick={killSwitch} disabled={busy() || Boolean(status()?.killSwitchActive)}>Revoke all / kill switch</button></div>
       </section>
 
-      <section class="agentAuthoritySection" aria-labelledby="agent-grants-heading">
-        <h3 id="agent-grants-heading">Exact grants (advanced)</h3>
+      <details class="ioDisclosure agentAuthorityAdvanced" aria-labelledby="agent-grants-heading" ref={(element) => { grantsDisclosure = element; }}>
+        <summary id="agent-grants-heading">Exact grants (advanced)</summary>
+        <div class="ioDisclosureBody">
         <p class="ioDisclosureDescription">Selected: {selectedPrincipal() ? <code data-no-localize>{selectedPrincipal()}</code> : <span>None</span>} / incarnation {selectedIncarnation() || "—"}</p>
         <div class="agentAuthorityForm agentAuthorityGrantForm">
           <label>Operation ID<input value={grantOperation()} onInput={(event) => setGrantOperation(event.currentTarget.value)} placeholder="syndocal.query...v1" /></label>
@@ -280,10 +283,12 @@ export function AgentAuthorityPanel(props: Props) {
           <label>Project scope (optional)<input value={grantProject()} onInput={(event) => setGrantProject(event.currentTarget.value)} placeholder="unscoped" /></label>
           <button type="button" onClick={grant} disabled={busy()}>Install exact grant</button>
         </div>
-      </section>
+        </div>
+      </details>
 
-      <section class="agentAuthoritySection" aria-labelledby="agent-consent-heading">
-        <h3 id="agent-consent-heading">Single-use operation consent (advanced)</h3>
+      <details class="ioDisclosure agentAuthorityAdvanced" aria-labelledby="agent-consent-heading">
+        <summary id="agent-consent-heading">Single-use operation consent (advanced)</summary>
+        <div class="ioDisclosureBody">
         <p class="ioDisclosureDescription">Prepared consent applies to local adapters. External MCP uses exact operation grants and does not require this step.</p>
         <div class="agentAuthorityForm agentAuthorityConsentForm">
           <label>Consent ID<input value={consentId()} onInput={(event) => setConsentId(event.currentTarget.value)} maxLength={128} /></label>
@@ -301,7 +306,8 @@ export function AgentAuthorityPanel(props: Props) {
             <button type="button" onClick={authorizeConsent} disabled={busy()}>Consume consent</button>
           </div>
         </div>
-      </section>
+        </div>
+      </details>
 
       <section class="agentAuthoritySection" aria-labelledby="agent-audit-heading">
         <div class="agentAuthoritySectionHeading"><h3 id="agent-audit-heading">Audit viewer</h3><span>{status()?.audit.length ?? 0} / 512 retained</span></div>

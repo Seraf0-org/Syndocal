@@ -748,3 +748,17 @@ The four gates noted above as failing on the parent commit were diagnosed:
   the panel edge at 1280x752. The header now reads on one line in a 32px
   row and does not shrink. Control > Video (no layers) was reviewed and
   left as is.
+- Setup > Security: Exact grants and Single-use operation consent (both
+  labelled advanced) now fold, so pairing, the client list, the kill switch
+  and the audit fit 1280x752 without scrolling (642/642 natively). Select on
+  a paired client opens the grants fold so the selection stays visible.
+- Edit > Timeline: the named-lane gutter is 196px (was 156px), giving names
+  about 100px beside the number, details, eye and lock controls, and an
+  expanded (54px) lane lets its name take a second line. Natively all nine
+  VL2027 lighting lane names now display in full.
+- `--timeline-expansion-only` failed on its parent with a stale 47-49px
+  arranger header range; c9a47c72 set that row to 46px, so it now expects
+  45-47px like the sibling check fixed in 3981bcf7.
+- Still failing on its parent and unchanged here: `--timeline-slim-only`
+  (two-line block labels, implicit-layer block contract, source shelf
+  local scroll at two viewports).

@@ -3458,6 +3458,16 @@ h3 {
   box-shadow: none;
 }
 
+/* Exact grants and single-use consent are expert tools; they fold so the
+   pairing, client list, kill switch and audit read as one page. */
+.agentAuthorityAdvanced {
+  flex: 0 0 auto;
+}
+
+.agentAuthorityAdvanced > summary {
+  min-height: 32px;
+}
+
 .agentAuthoritySection {
   display: flex;
   flex-direction: column;
@@ -33725,10 +33735,12 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   fill: rgba(214, 154, 71, 0.04);
 }
 
+/* 196px leaves the lane name about 100px beside the number, details, eye
+   and lock controls; at 156px names such as "Bar/Wash" read as "Bar/Was...". */
 .timelineOverviewLayered .timelineOverviewGutterLayered.timelineNamedLaneGutter {
-  flex-basis: 156px;
-  width: 156px;
-  min-width: 156px;
+  flex-basis: 196px;
+  width: 196px;
+  min-width: 196px;
 }
 
 .timelineOverviewLayered .timelineLayerSection {
@@ -33883,6 +33895,20 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   height: 24px;
   color: var(--theme-text);
   line-height: 24px;
+}
+
+/* An expanded lane is 54px tall, so its name may take a second line before it
+   ellipsizes; collapsed 30px lanes stay on one line. */
+.timelineOverviewLayered .timelineUserLaneGutter[data-timeline-layer-expanded="true"] > .timelineLaneInlineName {
+  display: -webkit-box;
+  height: auto;
+  max-height: 34px;
+  margin-top: 3px;
+  line-height: 17px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .timelineOverviewLayered .timelineLaneDetailsToggle,

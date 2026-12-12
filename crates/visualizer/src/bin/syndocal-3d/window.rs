@@ -189,6 +189,7 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
     let mut last = Instant::now();
     let mut stats = last;
     let mut frames = 0;
+    let mut presented = 0;
     let mut drag = false;
     let mut cursor = None;
     let mut dirty = true;
@@ -295,13 +296,14 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
                 gpu.render(
                     &frame.texture.create_view(&Default::default()),
                     v.camera(dims),
-                    &v.lights,
+                    &mut v.lights,
                 );
                 frame.present();
                 frames += 1;
-                if smoke && frames >= 5 {
+                presented += 1u64;
+                if smoke && presented >= 5 {
                     gpu.device.poll(wgpu::PollType::wait()).unwrap();
-                    println!("Presented {frames} frames at {dims:?}");
+                    println!("Presented {presented} frames at {dims:?}");
                     *flow = ControlFlow::Exit;
                     return;
                 }

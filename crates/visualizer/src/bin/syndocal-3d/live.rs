@@ -15,7 +15,7 @@ pub struct Receiver(Arc<Mutex<Frames>>);
 
 impl Receiver {
     // Drain independently of rendering. Keep only the latest packet per patched
-    // universe, including while a tab is hidden. Never replay saved levels on loss.
+    // universe while minimized. Never replay saved levels on loss.
     pub fn start(addr: SocketAddrV4, patch: &VisualizerSnapshot) -> Result<Self, String> {
         if patch.fixtures.is_empty() {
             return Err("No fixtures in this patch".into());

@@ -27,6 +27,8 @@ struct Targets {
     dims: [u32; 2],
     color: TextureView,
     direct: TextureView,
+    volume: TextureView,
+    reflection: TextureView,
     depth: TextureView,
     solid: BindGroup,
     beam: BindGroup,
@@ -196,6 +198,20 @@ impl Gpu {
             texture(d, dims, HDR, TextureUsages::TEXTURE_BINDING).create_view(&Default::default());
         let direct =
             texture(d, dims, HDR, TextureUsages::TEXTURE_BINDING).create_view(&Default::default());
+        let volume = texture(
+            d,
+            dims.map(|n| n.div_ceil(2)),
+            HDR,
+            TextureUsages::TEXTURE_BINDING,
+        )
+        .create_view(&Default::default());
+        let reflection = texture(
+            d,
+            dims.map(|n| n.div_ceil(2)),
+            HDR,
+            TextureUsages::TEXTURE_BINDING,
+        )
+        .create_view(&Default::default());
         let depth = texture(d, dims, DEPTH, TextureUsages::TEXTURE_BINDING)
             .create_view(&Default::default());
         let sampler = d.create_sampler(&SamplerDescriptor {
@@ -237,12 +253,22 @@ impl Gpu {
                     binding: 4,
                     resource: BindingResource::TextureView(&direct),
                 },
+                BindGroupEntry {
+                    binding: 5,
+                    resource: BindingResource::TextureView(&volume),
+                },
+                BindGroupEntry {
+                    binding: 6,
+                    resource: BindingResource::TextureView(&reflection),
+                },
             ],
         );
         Targets {
             dims,
             color,
             direct,
+            volume,
+            reflection,
             depth,
             solid,
             beam,
@@ -250,8 +276,17 @@ impl Gpu {
         }
     }
 
-    pub fn render(&mut self, out: &TextureView, mut camera: Camera, lights: &[Light]) {
+    pub fn render(&mut self, out: &TextureView, mut camera: Camera, lights: &mut [Light]) {
         let dims = [camera[4][0] as u32, camera[4][1] as u32];
+        // Under high fill pressure, shade only broad wash volumes at half
+        // resolution. Laser cores, narrow beams and solids stay native.
+        let broad = |l: &Light| l[3] > 0. && l[11] >= 0.45;
+        let mut count = 0;
+        if dims[0] as u64 * dims[1] as u64 * lights.len() as u64 > 300_000_000 {
+            lights.sort_unstable_by_key(|l| !broad(l));
+            count = lights.partition_point(broad) as u32;
+        }
+        camera[0][3] = if count > 0 { 1. } else { 0. };
         camera[5][3] = if self.output.is_srgb() { 0. } else { 1. };
         if self.targets.as_ref().is_none_or(|t| t.dims != dims) {
             self.targets = Some(self.targets(dims));
@@ -273,8 +308,13 @@ impl Gpu {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         for (index, (pipeline, group, view)) in [
             (&self.solid, &t.solid, &t.color),
-            (&self.beam, &t.beam, &t.color),
+            (
+                &self.beam,
+                &t.beam,
+                if count > 0 { &t.reflection } else { &t.color },
+            ),
             (&self.beam, &t.beam, &t.direct),
+            (&self.beam, &t.beam, &t.volume),
             (&self.post, &t.post, out),
         ]
         .into_iter()
@@ -283,13 +323,16 @@ impl Gpu {
             if index == 1 && camera[5][0] == 0. {
                 continue;
             }
+            if index == 3 && count == 0 {
+                continue;
+            }
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view,
                     resolve_target: None,
                     ops: Operations {
-                        load: if index == 1 {
+                        load: if index == 1 && count == 0 {
                             LoadOp::Load
                         } else {
                             LoadOp::Clear(Color::TRANSPARENT)
@@ -323,12 +366,14 @@ impl Gpu {
                         0..if camera[5][0] > 0. { 2 } else { 1 },
                     );
                 }
-                1 | 2 => {
+                1..=3 => {
                     pass.set_vertex_buffer(0, self.lights.slice(..));
-                    pass.draw(
-                        if index == 1 { 6..12 } else { 0..6 },
-                        0..lights.len() as u32,
-                    );
+                    let end = lights.len() as u32;
+                    match index {
+                        1 => pass.draw(6..12, 0..end),
+                        2 => pass.draw(0..6, count..end),
+                        _ => pass.draw(12..18, 0..count),
+                    }
                 }
                 _ => pass.draw(0..3, 0..1),
             }

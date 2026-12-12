@@ -12,6 +12,8 @@ struct View {
 @group(0) @binding(2) var hdr: texture_2d<f32>;
 @group(0) @binding(3) var filter_sampler: sampler;
 @group(0) @binding(4) var direct: texture_2d<f32>;
+@group(0) @binding(5) var volume: texture_2d<f32>;
+@group(0) @binding(6) var reflection: texture_2d<f32>;
 const NEAR = 0.035;
 const SUN = vec3f(-0.19,0.18,-0.965);
 
@@ -91,7 +93,7 @@ struct Light {
 }
 @vertex fn beam_vs(@builtin(vertex_index) i:u32,@location(0) origin:vec4f,
                    @location(1) axis:vec4f,@location(2) light:vec4f) -> Light {
-    let reflected=i>=6u;
+    let reflected=i>=6u && i<12u;
     let src=select(origin.xyz,mirror(origin.xyz),reflected);
     let dir=axis.xyz*vec3f(1,select(1.,-1.,reflected),1);
     let a=view(src);
@@ -110,14 +112,15 @@ struct Light {
     } else if max(a.z,b.z)+light.w>0. {
         pos=vec2f(corner.x*2.-1.,corner.y);
     }
-    return Light(vec4f(pos,0.,1.),vec4f(src,origin.w),vec4f(dir,axis.w),light,f32(reflected));
+    return Light(vec4f(pos,0.,1.),vec4f(src,origin.w),vec4f(dir,axis.w),light,select(f32(reflected),-1.,i>=12u));
 }
 
 @fragment fn beam_fs(v:Light) -> @location(0) vec4f {
-    let uv=v.clip.xy/cam.frame.xy;
+    let reduced=v.reflected<0. || (v.reflected>0. && cam.eye.w>0.);
+    let uv=v.clip.xy/select(cam.frame.xy,ceil(cam.frame.xy*0.5),reduced);
     let line=ray(uv);
     let dir=normalize(line);
-    let z=textureLoad(depth,vec2i(v.clip.xy),0);
+    let z=textureLoad(depth,vec2i(uv*cam.frame.xy),0);
     let surfaceDist=NEAR*length(line)/max(1.-z,1e-7);
     let rel=v.start.xyz-cam.eye.xyz;
     let forward=v.axis.xyz;
@@ -132,6 +135,7 @@ struct Light {
     let dd=select(projection,1e-6,abs(projection)<1e-6);
     let ends=(dot(rel,forward)+vec2f(0.,extent))/dd;
     let plane=(cam.eye.y-cam.env.y)/max(1e-7,-dir.y);
+    if v.reflected>0. && plane>surfaceDist {discard;}
     let front=select(0.,plane,v.reflected>0.5);
     let deck=(cam.eye.y+0.005)/max(1e-7,-dir.y);
     let limit=select(min(surfaceDist,deck),surfaceDist,v.reflected>0.5);
@@ -141,7 +145,7 @@ struct Light {
     let sampleDist=clamp(mix(clamp(closest,lo,max(lo,hi)),(lo+hi)*0.5,1.-smoothstep(0.,0.028,cross2)),0.,limit);
     let hit=dir*sampleDist-rel;
     let t=clamp(dot(hit,forward),0.,extent);
-    let pixel=max(0.00001,cam.up.w*2.*sampleDist/cam.frame.y);
+    let pixel=max(0.00001,cam.up.w*select(2.,4.,reduced)*sampleDist/cam.frame.y);
     let radius=max(mix(abs(v.start.w),v.light.w,t/extent),pixel*0.72);
     let h=length(hit-forward*t)/radius;
     let chord=radius*inverseSqrt(cross2+0.002);
@@ -198,13 +202,18 @@ fn sky(dir:vec3f)->vec3f {
         let d=normalize(ray(at));
         c+=sky(vec3f(d.x,abs(d.y),d.z))*(1.-base.a);
     }
-    if water {c=c*vec3f(0.26,0.34,0.43)+vec3f(0.002,0.004,0.009);}
+    if water {
+        if cam.eye.w>0. {c+=textureSampleLevel(reflection,filter_sampler,at,0.).rgb;}
+        c=c*vec3f(0.26,0.34,0.43)+vec3f(0.002,0.004,0.009);
+    }
     c+=textureLoad(direct,vec2i(pixel.xy),0).rgb;
+    if cam.eye.w>0. {c+=textureSampleLevel(volume,filter_sampler,uv,0.).rgb;}
     var glow=vec3f(0.);
     for(var i=0;i<12;i++) {
         let a=f32(i)*2.39996;
         let off=vec2f(cos(a),sin(a))*(1.1+f32(i*i)*0.14)/cam.frame.xy;
-        let g=textureSampleLevel(direct,filter_sampler,uv+off,0.).rgb;
+        var g=textureSampleLevel(direct,filter_sampler,uv+off,0.).rgb;
+        if cam.eye.w>0. {g+=textureSampleLevel(volume,filter_sampler,uv+off,0.).rgb;}
         glow+=max(g-0.26,vec3f(0.));
     }
     c+=glow*0.023;

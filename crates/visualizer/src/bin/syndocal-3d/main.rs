@@ -251,6 +251,10 @@ struct Options {
     smoke: bool,
 }
 fn options() -> Result<Options> {
+    const USAGE: &str = concat!(
+        "syndocal-3d [show.sdc] [--city] [--artnet LOCAL_IPV4:PORT] ",
+        "[--cue INDEX] [--capture frame.png] [--size WxH] [--bench COPIES]"
+    );
     let mut v = Viewer::new(SocketAddrV4::new(
         Ipv4Addr::LOCALHOST,
         io::artnet::ARTNET_PORT,
@@ -261,23 +265,32 @@ fn options() -> Result<Options> {
     let mut smoke = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        match arg.as_str(){
-            "--artnet"=>{v.addr=args.next().ok_or("Specify local IPv4:port")?.parse()?;
-                if v.addr.ip().is_unspecified()||v.addr.ip().is_multicast()||v.addr.port()==0{return Err("Specify a local interface".into());}}
-            "--city"=>v.city=true,
-            "--no-lasers"=>v.show_lasers=false,
-            "--time"=>v.time=args.next().ok_or("Missing time")?.parse()?,
-            "--cue"=>v.set_mode(Mode::Cue(args.next().ok_or("Missing cue index")?.parse()?))?,
-            "--capture"=>capture=Some(PathBuf::from(args.next().ok_or("Missing PNG path")?)),
-            "--bench"=>bench=args.next().ok_or("Missing instance count")?.parse()?,
-            "--size"=>{
-                let val=args.next().ok_or("Missing WxH")?;
-                let (w,h)=val.split_once('x').ok_or("Expected WxH")?;size=[w.parse()?,h.parse()?];
+        match arg.as_str() {
+            "--artnet" => {
+                v.addr = args.next().ok_or("Specify local IPv4:port")?.parse()?;
+                if v.addr.ip().is_unspecified() || v.addr.ip().is_multicast() || v.addr.port() == 0
+                {
+                    return Err("Specify a local interface".into());
+                }
             }
-            "--smoke"=>smoke=true,
-            "--version"=>{println!("Syndocal 3D 0.1.0");std::process::exit(0);}
-            _ if arg.to_lowercase().ends_with(".sdc")=>v.open(Path::new(&arg))?,
-            _=>return Err("syndocal-3d [show.sdc] [--city] [--artnet LOCAL_IPV4:PORT] [--cue INDEX] [--capture frame.png] [--size WxH] [--bench COPIES]".into()),
+            "--city" => v.city = true,
+            "--no-lasers" => v.show_lasers = false,
+            "--time" => v.time = args.next().ok_or("Missing time")?.parse()?,
+            "--cue" => v.set_mode(Mode::Cue(args.next().ok_or("Missing cue index")?.parse()?))?,
+            "--capture" => capture = Some(PathBuf::from(args.next().ok_or("Missing PNG path")?)),
+            "--bench" => bench = args.next().ok_or("Missing instance count")?.parse()?,
+            "--size" => {
+                let val = args.next().ok_or("Missing WxH")?;
+                let (w, h) = val.split_once('x').ok_or("Expected WxH")?;
+                size = [w.parse()?, h.parse()?];
+            }
+            "--smoke" => smoke = true,
+            "--version" => {
+                println!("Syndocal 3D 0.1.0");
+                std::process::exit(0);
+            }
+            _ if arg.to_lowercase().ends_with(".sdc") => v.open(Path::new(&arg))?,
+            _ => return Err(USAGE.into()),
         }
     }
     if size.iter().any(|n| !(64..=8192).contains(n)) || bench > 32 || !v.time.is_finite() {
@@ -320,7 +333,7 @@ fn main() -> Result<()> {
                 v.lights.push(l);
             }
         }
-        gpu.render(&view, v.camera(opt.size), &v.lights);
+        gpu.render(&view, v.camera(opt.size), &mut v.lights);
         gpu.device.poll(wgpu::PollType::wait())?;
         if i >= 12 {
             samples.push(start.elapsed().as_secs_f64() * 1e3);

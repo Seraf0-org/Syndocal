@@ -4,7 +4,23 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "syndocal-3d"
+path = "src/bin/syndocal-3d/main.rs"
+required-features = ["viewer"]
+
+[features]
+viewer = ["dep:bytemuck", "dep:image", "dep:io", "dep:muda", "dep:pollster", "dep:rfd", "dep:tao", "dep:wgpu"]
+
 [dependencies]
+bytemuck = { version = "1.25", optional = true }
+image = { workspace = true, optional = true }
+io = { workspace = true, optional = true }
+muda = { version = "=0.16.1", default-features = false, optional = true }
+pollster = { workspace = true, optional = true }
 protocol.workspace = true
+rfd = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+tao = { version = "=0.33.0", optional = true }
+wgpu = { workspace = true, optional = true }

@@ -91,6 +91,7 @@ impl Viewer {
         self.mode = mode;
         self.show = next;
         if first {
+            self.catalog = false;
             self.paused = false;
         }
         if rebuild {
@@ -111,7 +112,9 @@ impl Viewer {
     pub fn apply_layout(&mut self, layout: &Layout, fit: bool) -> bool {
         let surfaces = self.show.patch.video_outputs.clone();
         let previous = self.show.patch.stage_objects.clone();
-        let mut reload = !self.models.is_empty();
+        let mut reload = !self.show.style.tripods.is_empty()
+            || !self.models.is_empty()
+            || self.show.style != layout.style;
         if self.models.is_empty() {
             layout.apply(&mut self.show);
         } else {

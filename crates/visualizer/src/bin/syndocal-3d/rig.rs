@@ -1,6 +1,7 @@
 //! Local meshes are uploaded once. A frame changes only the rigid transforms,
 //! emitted RGB and the light instances, including for a dark moving head.
-use crate::{fixed, geometry::*, moving, profile, show::Show};
+pub use crate::catalog::Kind;
+use crate::{geometry::*, profile, show::Show};
 use std::{collections::HashMap, ops::Range};
 use visualizer::{FixtureGeometryNode, VisualizerScene};
 
@@ -65,84 +66,6 @@ fn rotation(axis: V, degrees: f32) -> impl Fn(V) -> V {
     }
 }
 
-#[derive(PartialEq, Eq, Clone, Copy, Debug)]
-pub enum Kind {
-    Spot,
-    Wash,
-    Bar,
-    Par,
-    Blinder,
-    Laser,
-}
-impl Kind {
-    fn detect(f: &protocol::PatchedFixtureSummary) -> Self {
-        let name = format!("{} {}", f.profile_name, f.label).to_lowercase();
-        let has = |terms: &[&str]| terms.iter().any(|k| name.contains(k));
-        if has(&["laser", "レーザー"])
-            || f.geometries.iter().any(|g| {
-                g.beam_type
-                    .as_deref()
-                    .is_some_and(|t| t.eq_ignore_ascii_case("laser"))
-            })
-        {
-            Self::Laser
-        } else if has(&["blinder", "ブラインダー", "strobe", "ストロボ"]) {
-            Self::Blinder
-        } else if has(&[
-            "batten",
-            "pixelbar",
-            "ledbar",
-            " bar",
-            "strip",
-            "バーライト",
-        ]) || f.plan_length.is_some()
-        {
-            Self::Bar
-        } else if has(&[
-            "par can",
-            "parcan",
-            "パーライト",
-            "led par",
-            "par64",
-            "par 64",
-        ]) || name.starts_with("par ")
-        {
-            Self::Par
-        } else if has(&["wash", "ウォッシュ"]) {
-            Self::Wash
-        } else {
-            Self::Spot
-        }
-    }
-    fn aperture(self) -> (f32, f32) {
-        match self {
-            Self::Spot => (0.225, 0.085),
-            Self::Wash => (0.15, 0.145),
-            Self::Bar => (0.068, 0.028),
-            Self::Par => (0.16, 0.095),
-            Self::Blinder => (0.1, 0.1),
-            Self::Laser => (0.16, 0.004),
-        }
-    }
-    fn placement(
-        self,
-        f: &protocol::PatchedFixtureSummary,
-        optic: Option<&FixtureGeometryNode>,
-    ) -> (V, f32) {
-        // An authored beam marks the lens at rest, not the tilt pivot.
-        let pivot = optic.map_or_else(
-            || vec3(f.position),
-            |g| sub(vec3(g.position), mul(vec3(g.direction), self.aperture().0)),
-        );
-        let width = if self == Kind::Bar {
-            f.plan_length.unwrap_or(1.).clamp(0.08, 12.)
-        } else {
-            1.
-        };
-        (pivot, width)
-    }
-}
-
 fn optics(scene: &VisualizerScene) -> HashMap<u64, &FixtureGeometryNode> {
     scene
         .fixture_geometries
@@ -192,8 +115,8 @@ impl Rig {
             && self
                 .lamps
                 .iter()
-                .zip(&show.patch.fixtures)
-                .all(|(lamp, f)| !lamp.imported && lamp.kind == Kind::detect(f))
+                .enumerate()
+                .all(|(i, lamp)| !lamp.imported && lamp.kind == Kind::for_lamp(show, i))
     }
 
     /// Refresh a compatible plan in place. The next update applies the new
@@ -219,6 +142,11 @@ impl Rig {
             truss_height: scene.bounds.max.y.max(3.) + 0.72,
             ..Self::default()
         };
+        for (id, f) in show.source_ids.iter().zip(&show.patch.fixtures) {
+            if show.style.tripods.contains(id) {
+                crate::structure::tripod(&mut stage.mesh, vec3(f.position));
+            }
+        }
         let mesh = &mut stage.mesh.0;
         rig.parts.push(Part {
             verts: 0..mesh.len() as u32,
@@ -227,7 +155,7 @@ impl Rig {
         });
         let optics = optics(scene);
         for (i, f) in show.patch.fixtures.iter().enumerate() {
-            let kind = Kind::detect(f);
+            let kind = Kind::for_lamp(show, i);
             let optic = if demo {
                 None
             } else {
@@ -235,9 +163,11 @@ impl Rig {
             };
             let (pivot, mut width) = kind.placement(f, optic);
             let mut center = pivot;
-            let model = models.get(&f.id);
+            let model = models
+                .get(&f.id)
+                .filter(|_| !show.style.models.contains_key(&show.source_ids[i]));
             let articulation = model.and_then(|_| Articulation::new(f));
-            let mut radius = kind.aperture().1;
+            let mut radius = kind.spec().radius;
             if let Some(model) = model {
                 if let Some(r) = optics
                     .get(&f.id)
@@ -310,14 +240,7 @@ impl Rig {
                 poses: [[[0.; 4]; 4]; 3],
             });
         }
-        for kind in [
-            Kind::Spot,
-            Kind::Wash,
-            Kind::Par,
-            Kind::Bar,
-            Kind::Laser,
-            Kind::Blinder,
-        ] {
+        for &kind in Kind::ALL {
             let fixtures: Vec<_> = rig
                 .lamps
                 .iter()
@@ -328,17 +251,7 @@ impl Rig {
             if fixtures.is_empty() {
                 continue;
             }
-            let [mut a, mut b, mut c] = std::array::from_fn(|_| Batch::default());
-            match kind {
-                Kind::Spot | Kind::Wash => {
-                    moving::build(&mut a, &mut b, &mut c, kind == Kind::Wash)
-                }
-                Kind::Bar => fixed::bar(&mut c),
-                Kind::Laser => fixed::laser(&mut c),
-                Kind::Par => fixed::par_split(&mut b, &mut c),
-                Kind::Blinder => fixed::blinder(&mut c),
-            }
-            for (joint, part) in [a, b, c].into_iter().enumerate() {
+            for (joint, part) in kind.build().into_iter().enumerate() {
                 if part.0.is_empty() {
                     continue;
                 }
@@ -359,12 +272,14 @@ impl Rig {
         if lamp.imported {
             return (lamp.center, lamp.width);
         }
-        match lamp.kind {
-            Kind::Spot | Kind::Wash => ([0., -0.11, 0.], 1.02),
-            Kind::Bar => ([0.; 3], lamp.width * 0.92),
-            Kind::Par | Kind::Blinder => ([0.; 3], 0.72),
-            Kind::Laser => ([0.; 3], 0.59),
+        let spec = lamp.kind.spec();
+        if lamp.kind.bar() {
+            return ([0.; 3], lamp.width.max(0.27) * spec.distance);
         }
+        (
+            [0., (spec.half[1] - spec.base).min(0.) * 0.46, 0.],
+            spec.distance,
+        )
     }
     pub fn update(
         &mut self,
@@ -379,8 +294,8 @@ impl Rig {
         for (i, b) in scene.beams.iter().enumerate() {
             let lamp = &mut self.lamps[i];
             let kind = lamp.kind;
-            let laser = kind == Kind::Laser;
-            let offset = kind.aperture().0;
+            let laser = kind.laser();
+            let offset = kind.spec().lens;
             let radius = lamp.radius;
             let rgb = if laser && !lasers {
                 [0.; 3]
@@ -391,7 +306,7 @@ impl Rig {
             // Hinge around the pan axis. Keep the base still as DMX changes.
             let p = if inspecting { [0.; 3] } else { lamp.pivot };
             let dir = if inspecting {
-                if matches!(kind, Kind::Spot | Kind::Wash) {
+                if kind.spec().base > 0. {
                     unit([0.21, 0.23, 1.])
                 } else {
                     Z
@@ -399,7 +314,7 @@ impl Rig {
             } else {
                 unit(vec3(b.direction))
             };
-            let has_fork = matches!(kind, Kind::Spot | Kind::Wash | Kind::Par);
+            let has_fork = kind.fork();
             let sign = if !inspecting && p[1] > 1. && has_fork {
                 -1.
             } else {
@@ -422,7 +337,7 @@ impl Rig {
                 right = add(mul(right, c), mul(top, s));
                 top = cross(dir, right);
             }
-            let width = if kind == Kind::Bar { lamp.width } else { 1. };
+            let width = if kind.bar() { lamp.width } else { 1. };
             let light = if inspecting { mul(rgb, 0.065) } else { rgb };
             let origin = if let Some(joints) = &lamp.articulation {
                 let f = &scene.fixtures[i];
@@ -434,11 +349,20 @@ impl Rig {
                 vec3(b.origin)
             } else {
                 lamp.poses = [
-                    pose(p, mul(X, sign), up, Z, rgb),
+                    if kind == Kind::TiltBar {
+                        pose(p, right, up, cross(right, up), rgb)
+                    } else {
+                        pose(p, mul(X, sign), up, Z, rgb)
+                    },
                     pose(p, right, up, cross(right, up), rgb),
                     pose(p, mul(right, width), top, dir, light),
                 ];
-                add(p, mul(dir, offset))
+                let front = add(p, mul(dir, offset));
+                if kind == Kind::F3200 {
+                    add(front, add(mul(right, -0.035), mul(top, 0.018)))
+                } else {
+                    front
+                }
             };
             if inspecting || rgb == [0.; 3] {
                 continue;
@@ -478,18 +402,32 @@ impl Rig {
                         radius + b.length * (a.to_radians() * 0.5).tan()
                     })
                     .max(radius);
-                let cells = match kind {
-                    Kind::Bar if !lamp.imported => 12,
-                    Kind::Blinder if !lamp.imported => 2,
-                    _ => 1,
+                let (nx, ny, sx, sy) = if lamp.imported {
+                    (1, 1, 0., 0.)
+                } else {
+                    match kind {
+                        Kind::Bar => (12, 1, width / 12., 0.),
+                        Kind::MegaBar => (8, 1, width * (0.956 * 10. / 79. / 0.997), 0.),
+                        Kind::TiltBar => (10, 1, 0.088, 0.),
+                        Kind::Blinder => (2, 1, 0.26, 0.),
+                        Kind::Blinder4 => (2, 2, 0.232, 0.232),
+                        Kind::Matrix => (8, 4, 0.062, 0.062),
+                        Kind::Strongpoint => (4, 1, 0.110, 0.),
+                        Kind::Xenon => (6, 1, 0.071, 0.),
+                        _ => (1, 1, 0., 0.),
+                    }
                 };
-                for j in 0..cells {
-                    let x = if cells == 2 {
-                        (j as f32 - 0.5) * 0.26
-                    } else {
-                        ((j as f32 + 0.5) / cells as f32 - 0.5) * width
-                    };
-                    emit(add(origin, mul(right, x)), dir, 1. / cells as f32, end);
+                for r in 0..ny {
+                    for c in 0..nx {
+                        let x = (c as f32 - (nx - 1) as f32 * 0.5) * sx;
+                        let y = (r as f32 - (ny - 1) as f32 * 0.5) * sy;
+                        emit(
+                            add(origin, add(mul(right, x), mul(top, y))),
+                            dir,
+                            1. / (nx * ny) as f32,
+                            end,
+                        );
+                    }
                 }
             }
         }
@@ -541,7 +479,7 @@ mod tests {
             }
         }
         let initial = crate::scene(&show);
-        let mut stage = Stage::new(&initial, false);
+        let mut stage = Stage::new(&initial, false, &show.style);
         Rig::build(&mut stage, &show, &initial, false, &HashMap::new());
         let rig = &mut stage.rig;
         let mut lights = Vec::new();
@@ -624,7 +562,7 @@ mod tests {
         }
         let models = HashMap::from([(f.id, mesh)]);
         let frame = crate::scene(&show);
-        let mut stage = Stage::new(&frame, false);
+        let mut stage = Stage::new(&frame, false, &show.style);
         let first = stage.mesh.0.len();
         Rig::build(&mut stage, &show, &frame, false, &models);
         assert!(!stage.rig.compatible(&show));

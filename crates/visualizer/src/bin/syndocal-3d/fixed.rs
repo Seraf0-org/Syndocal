@@ -3,6 +3,9 @@
 use crate::geometry::*;
 use std::f32::consts::TAU;
 
+mod vl;
+pub use vl::{fresnel, megapar, pinspot, profile, saber};
+
 type Finish = (V, f32);
 const BODY: Finish = ([0.046, 0.054, 0.065], 0.);
 const EDGE: Finish = ([0.082, 0.096, 0.114], 0.);

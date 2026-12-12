@@ -1,0 +1,572 @@
+//! Fixed fixtures, +Z out of the lens. Local measurements are millimetres
+//! about the tilt pivot. Housings and supports use approximate dimensions.
+use crate::geometry::*;
+use std::f32::consts::TAU;
+
+type Surface = (V, f32);
+const CASE: Surface = ([0.042, 0.05, 0.062], 0.);
+const EDGE: Surface = ([0.09, 0.102, 0.122], 0.);
+const DARK: Surface = ([0.008, 0.011, 0.016], 0.);
+const ALLOY: Surface = ([0.33, 0.37, 0.42], 6.);
+const STEEL: Surface = ([0.13, 0.15, 0.18], 6.);
+const GLASS: Surface = ([0.023, 0.053, 0.073], 5.);
+const LIGHT: Surface = ([1.; 3], 4.);
+const X: V = [1., 0., 0.];
+const Y: V = [0., 1., 0.];
+const Z: V = [0., 0., 1.];
+const REAR: V = [0., 0., -1.];
+
+fn mm(p: V) -> V {
+    mul(p, 0.001)
+}
+fn block(b: &mut Batch, center: V, size: V, f: Surface) {
+    b.block(mm(center), mm(size), f.0, f.1, 0.);
+}
+fn quad(b: &mut Batch, points: [V; 4], f: Surface) {
+    let n = unit(cross(sub(points[1], points[0]), sub(points[3], points[0])));
+    b.quad(points.map(mm), n, f.0, f.1);
+}
+fn tile(b: &mut Batch, p: V, w: f32, h: f32, f: Surface) {
+    let x = w * 0.5;
+    let y = h * 0.5;
+    quad(
+        b,
+        [[-x, -y, 0.], [x, -y, 0.], [x, y, 0.], [-x, y, 0.]].map(|v| add(p, v)),
+        f,
+    );
+}
+
+// A closed extrusion of a convex profile in the plane of u and v.
+fn extrusion(b: &mut Batch, p: V, axes: [V; 2], outline: &[[f32; 2]], depth: f32, f: Surface) {
+    let [u, v] = axes;
+    let n = cross(u, v);
+    let at = |i: usize, t: f32| {
+        let [x, y] = outline[i % outline.len()];
+        add(p, add(add(mul(u, x), mul(v, y)), mul(n, t * depth * 0.5)))
+    };
+    for i in 0..outline.len() {
+        quad(b, [at(i, -1.), at(i + 1, -1.), at(i + 1, 1.), at(i, 1.)], f);
+        for s in [-1., 1.] {
+            let mut tri = [add(p, mul(n, s * depth * 0.5)), at(i, s), at(i + 1, s)];
+            if s < 0. {
+                tri.swap(1, 2);
+            }
+            b.0.extend(tri.map(|v| vertex(mm(v), mul(n, s), f.0, f.1)));
+        }
+    }
+}
+
+fn shell(b: &mut Batch, p: V, size: V, c: f32, f: Surface) {
+    let [x, y, d] = mul(size, 0.5);
+    extrusion(
+        b,
+        p,
+        [X, Y],
+        &[
+            [-x + c, -y],
+            [x - c, -y],
+            [x, -y + c],
+            [x, y - c],
+            [x - c, y],
+            [-x + c, y],
+            [-x, y - c],
+            [-x, -y + c],
+        ],
+        d * 2.,
+        f,
+    );
+}
+
+// Two circular edges or a fan. The single-pole case costs one triangle per
+// side, including the convex caps used for the individual bar lenses.
+fn section(b: &mut Batch, p: V, n: V, ends: [[f32; 2]; 2], sides: usize, f: Surface) {
+    let [[r, z], [r2, z2]] = ends;
+    let u = unit(cross(Y, n));
+    let v = cross(n, u);
+    let point = |i: usize, outer: bool| {
+        let (sin, cos) = (TAU * (i % sides) as f32 / sides as f32).sin_cos();
+        let radial = add(mul(u, cos), mul(v, sin));
+        let (radius, offset) = if outer { (r, z) } else { (r2, z2) };
+        let normal = if radius == 0. {
+            n
+        } else {
+            unit(add(mul(n, r - r2), mul(radial, z2 - z)))
+        };
+        vertex(
+            mm(add(p, add(mul(n, offset), mul(radial, radius)))),
+            normal,
+            f.0,
+            f.1,
+        )
+    };
+    for i in 0..sides {
+        b.0.extend([point(i, true), point(i + 1, true), point(i, false)]);
+        if r2 > 0. {
+            b.0.extend([point(i, false), point(i + 1, true), point(i + 1, false)]);
+        }
+    }
+}
+fn disc(b: &mut Batch, p: V, n: V, r: f32, f: Surface) {
+    section(b, p, n, [[r, 0.], [0., 0.]], 12, f);
+}
+fn knob(b: &mut Batch, p: V, n: V, r: f32, d: f32, f: Surface) {
+    section(b, p, n, [[r, 0.], [r, d]], 16, f);
+    section(b, p, n, [[r, d], [0., d]], 16, f);
+}
+fn dmx(b: &mut Batch, p: V, r: f32) {
+    knob(b, p, REAR, r, 5., ALLOY);
+    disc(b, add(p, [0., 0., -5.3]), REAR, r * 0.79, DARK);
+    for [x, y] in [[-0.31, -0.2], [0.31, -0.2], [0., 0.35]] {
+        disc(b, add(p, [r * x, r * y, -6.]), REAR, r * 0.105, ALLOY);
+    }
+}
+
+fn display(b: &mut Batch, p: V, w: f32) {
+    block(b, p, [w, w * 0.4, 3.], GLASS);
+    for i in 0..4 {
+        let x = (i as f32 - 1.5) * w * 0.215;
+        for j in [-1., 0., 1.] {
+            block(
+                b,
+                add(p, [x, j * w * 0.126, -1.65]),
+                [w * 0.112, w * 0.019, 0.5],
+                ([0.37, 0.052, 0.027], 0.),
+            );
+        }
+        for s in [-1., 1.] {
+            block(
+                b,
+                add(p, [x + s * w * 0.069, 0., -1.65]),
+                [w * 0.019, w * 0.23, 0.5],
+                ([0.37, 0.052, 0.027], 0.),
+            );
+        }
+        knob(b, add(p, [x, -w * 0.42, 1.]), REAR, w * 0.056, 4., EDGE);
+    }
+}
+
+fn fan(b: &mut Batch, p: V, r: f32, slots: usize) {
+    knob(b, p, REAR, r, 2., STEEL);
+    disc(b, add(p, [0., 0., -2.3]), REAR, r * 0.9, DARK);
+    for i in 0..slots {
+        let (s, c) = (TAU * i as f32 / slots as f32).sin_cos();
+        let q = |x: f32, y: f32| add(p, [r * (x * c - y * s), r * (x * s + y * c), -3.]);
+        quad(
+            b,
+            [
+                q(0.19, -0.045),
+                q(0.19, 0.045),
+                q(0.94, 0.13),
+                q(0.94, 0.035),
+            ],
+            EDGE,
+        );
+    }
+    disc(b, add(p, [0., 0., -3.2]), REAR, r * 0.26, CASE);
+}
+
+fn support(b: &mut Batch, half: f32, floor: f32, back: f32) {
+    let x = half + 9.;
+    for sign in [-1., 1.] {
+        let n = mul(X, sign);
+        let pivot = mul(n, half);
+        knob(b, pivot, n, 24., 10., STEEL);
+        knob(b, add(pivot, mul(n, 10.)), n, 21., 11., DARK);
+        disc(b, add(pivot, mul(n, 22.)), n, 8., EDGE);
+        let arm = unit([0., -floor + 9., -back]);
+        let side = cross(n, arm);
+        let end = floor - 9.;
+        extrusion(
+            b,
+            [sign * x, -end * 0.5, -back * 0.5],
+            [arm, side],
+            &[
+                [-end.hypot(back) * 0.5 - 10., -16.],
+                [end.hypot(back) * 0.5 + 1., -16.],
+                [end.hypot(back) * 0.5 + 1., 16.],
+                [-end.hypot(back) * 0.5 - 10., 16.],
+            ],
+            5.,
+            CASE,
+        );
+    }
+    block(b, [0., -floor + 5., -back], [x * 2. + 5., 10., 35.], CASE);
+    for t in [-0.7, 0., 0.7] {
+        block(b, [x * t, -floor + 10., -back], [14., 0.7, 6.], DARK);
+    }
+}
+
+/// Two flat layers preserve the SMD ceramic border and die
+/// without drawing thousands of invisible sides under the protective panel.
+pub fn strongpoint(b: &mut Batch) {
+    extrusion(
+        b,
+        [0.; 3],
+        [Z, Y],
+        &[
+            [-85., -105.],
+            [-55., -132.],
+            [65., -132.],
+            [85., -127.5],
+            [85., 127.5],
+            [60., 136.],
+            [-45., 136.],
+            [-85., 105.],
+        ],
+        490.,
+        CASE,
+    );
+    block(
+        b,
+        [0., 0., 86.5],
+        [453., 216., 2.5],
+        ([0.012, 0.022, 0.019], 0.),
+    );
+    for s in [-1., 1.] {
+        block(b, [0., 119. * s, 90.], [489., 21., 10.], EDGE);
+        block(b, [235. * s, 0., 90.], [20., 220., 10.], EDGE);
+        block(b, [247. * s, 0., -5.], [4., 231., 158.], CASE);
+        for y in [-95., -84., -73., -62., -51., 56., 67., 78., 89., 100.] {
+            for z in [-29., 37.] {
+                block(b, [249.4 * s, y, z], [1.3, 3.4, 25.], DARK);
+            }
+        }
+        for y in [125., 129.] {
+            block(b, [0., s * y, 87.], [493., 2.2, 16.], STEEL);
+        }
+        for y in [-113., 113.] {
+            disc(b, [233. * s, y, 96.], Z, 2.3, ALLOY);
+        }
+    }
+    for row in 0..20 {
+        for col in 0..48 {
+            let x = -218. + 436. * col as f32 / 47.;
+            let y = -99.5 + 199. * row as f32 / 19.;
+            tile(b, [x, y, 90.2], 6.9, 7.2, ([0.57, 0.59, 0.57], 0.));
+            tile(b, [x, y, 90.75], 4.6, 4.7, LIGHT);
+        }
+    }
+    support(b, 249., 177., 85.);
+    block(b, [0., 0., -86.5], [478., 209., 5.], EDGE);
+    fan(b, [0., 0., -89.], 44., 16);
+    display(b, [-129., 22., -90.], 75.);
+    for y in [27., -25.] {
+        dmx(b, [-205., y, -90.], 12.5);
+    }
+    for (y, f) in [
+        (32., ([0.012, 0.045, 0.64], 0.)),
+        (-29., ([0.65, 0.68, 0.69], 0.)),
+    ] {
+        shell(b, [185., y, -91.], [44., 41., 5.], 4., f);
+        knob(b, [185., y, -93.], REAR, 16., 5., f);
+        disc(b, [185., y, -98.4], REAR, 10.8, DARK);
+    }
+}
+
+/// The silver scanner surround is deliberately off-centre.
+pub fn f3200a(b: &mut Batch) {
+    shell(b, [0.; 3], [210., 170., 260.], 14., CASE);
+    for s in [-1., 1.] {
+        shell(b, [0., 0., s * 133.], [214., 174., 8.], 11., EDGE);
+        for t in [-1., 1.] {
+            for z in [-139., 139.] {
+                disc(b, [s * 92., t * 71., z], mul(Z, z.signum()), 4., ALLOY);
+            }
+            block(b, [s * 75., -96., t * 95.], [24., 24., 24.], DARK);
+        }
+        for x in [61., 67., 73., 79.] {
+            block(b, [s * x, 85., 0.], [2., 3., 245.], DARK);
+        }
+        for y in [-55., -47., -39., 38., 46.] {
+            block(b, [s * 105., y, 0.], [3., 2., 244.], DARK);
+        }
+        knob(b, [s * 105., 0., 0.], mul(X, s), 17., 27., DARK);
+        block(b, [119. * s, 81., 0.], [6., 166., 24.], CASE);
+        for i in 0..8 {
+            let a = TAU * (i as f32 + 0.5) / 32.;
+            let (sin, cos) = a.sin_cos();
+            extrusion(
+                b,
+                [s * (96. + 23. * cos), 164. + 23. * sin, 0.],
+                [[s * cos, sin, 0.], [-s * sin, cos, 0.]],
+                &[[-3., -2.55], [3., -2.55], [3., 2.55], [-3., 2.55]],
+                24.,
+                CASE,
+            );
+        }
+    }
+    block(b, [0., 187., 0.], [192., 6., 24.], CASE);
+    block(b, [0., 190., 0.], [10., 0.6, 9.], DARK);
+    let p = [-35., 18., 137.];
+    for ends in [
+        [[45., 0.], [45., 10.]],
+        [[45., 10.], [43., 12.]],
+        [[43., 12.], [37., 12.]],
+        [[37., 12.], [37., 4.]],
+    ] {
+        section(b, p, Z, ends, 40, ALLOY);
+    }
+    section(b, p, Z, [[37., 5.], [0., 5.]], 40, GLASS);
+    block(b, [-34., 10., 143.], [54., 47., 2.], DARK);
+    block(b, [-23., 27., 145.], [19., 7., 1.], ALLOY);
+    knob(b, [-35., 18., 144.], Z, 5., 6.9, GLASS);
+    section(b, [-35., 18., 152.], Z, [[4., -1.], [0., 0.]], 16, LIGHT);
+    b.0.extend(
+        [[46., 10., 139.], [84., 10., 139.], [65., 42., 139.]]
+            .map(|v| vertex(mm(v), Z, [0.89, 0.56, 0.01], 0.)),
+    );
+    tile(b, [65., 26., 139.5], 2.8, 10., DARK);
+    tile(b, [65., 16., 139.5], 3., 3., DARK);
+    disc(b, [50., 59., 141.], Z, 3., GLASS);
+    // Compact model mark, cut from flat strips like the screen-printed face.
+    let strokes = [
+        (0., 6., 7., 1.5),
+        (4., 3., 1.5, 6.),
+        (4., -3., 1.5, 6.),
+        (0., -6., 7., 1.5),
+        (-4., -3., 1.5, 6.),
+        (-4., 3., 1.5, 6.),
+        (0., 0., 7., 1.5),
+    ];
+    for (i, glyph) in [0x71, 0x4f, 0x5b, 0x3f, 0x3f, 0x77].into_iter().enumerate() {
+        for (j, (x, y, w, h)) in strokes.into_iter().enumerate() {
+            if glyph & (1 << j) != 0 {
+                tile(
+                    b,
+                    [(i as f32 - 2.5) * 13. + x, y - 48., 138.],
+                    w,
+                    h,
+                    ([0.58; 3], 0.),
+                );
+            }
+        }
+    }
+    display(b, [25., 35., -138.], 66.);
+    for y in [10., 47.] {
+        dmx(b, [-75., y, -139.], 16.);
+    }
+    for x in [-52., -75.] {
+        block(b, [x, -39., -141.], [21., 20., 8.], ALLOY);
+        block(b, [x, -39., -146.], [16., 14., 2.], DARK);
+    }
+    shell(b, [71., -44., -142.], [38., 43., 10.], 3., DARK);
+    fan(b, [0., -43., -138.], 27., 8);
+}
+
+/// The installed housing is 997 mm. Only its X coordinates
+/// are normalized for the rig, including the CAD spacing of the 320 diodes.
+pub fn megabar(b: &mut Batch) {
+    let start = b.0.len();
+    shell(b, [0.; 3], [997., 71.48, 70.], 4., CASE);
+    block(b, [0., 0., 35.8], [974., 53., 3.], DARK);
+    for s in [-1., 1.] {
+        block(b, [s * 494.5, 0., 0.], [8., 71.48, 71.], EDGE);
+        for t in [-1., 1.] {
+            disc(b, [s * 489., t * 30., 37.], Z, 1.5, ALLOY);
+        }
+        for y in [19., 24., 29.] {
+            block(b, [0., s * y, -35.8], [970., 1.8, 1.5], DARK);
+        }
+        block(b, [s * 440., 0., -37.5], [27., 18., 7.], DARK);
+        for x in [-6., 0., 6.] {
+            block(
+                b,
+                [s * 440. + x, if x == 0. { 4. } else { -3. }, -41.5],
+                [1.8, 4., 2.],
+                ALLOY,
+            );
+        }
+        dmx(b, [s * 390., 0., -35.], 10.);
+        block(b, [s * 425., -43., -15.], [5., 25., 31.], EDGE);
+        block(b, [s * 425., -56., -26.], [38., 4., 121.], EDGE);
+        for z in [-75., 22.] {
+            block(b, [s * 425., -54., z], [7., 0.5, 10.], DARK);
+        }
+    }
+    display(b, [0., 6., -36.5], 34.);
+    let pattern = [b"RGBAG", b"BGABR", b"GABRG", b"BRGAB"];
+    for (row, colors) in pattern.into_iter().enumerate() {
+        for col in 0..80 {
+            let x = -478. + 956. * col as f32 / 79.;
+            let y = (row as f32 - 1.5) * 11.5;
+            let tint = match colors[col % 5] {
+                b'R' => [1., 0.01, 0.005],
+                b'G' => [0.01, 1., 0.025],
+                b'B' => [0.01, 0.045, 1.],
+                _ => [1., 0.36, 0.018],
+            };
+            let p = [x, y, 41.];
+            section(b, p, Z, [[5.1, -3.], [0., -3.]], 8, ALLOY);
+            section(b, p, Z, [[4.65, -2.8], [0., 0.]], 8, (tint, 4.));
+        }
+    }
+    for v in &mut b.0[start..] {
+        v[0] /= 0.997;
+    }
+}
+
+fn panel(b: &mut Batch, w: f32, h: f32, d: f32, floor: f32) {
+    shell(b, [0., 0., -4.], [w, h, 2. * d - 8.], 13., CASE);
+    shell(b, [0., 0., d - 9.], [w + 2., h + 2., 10.], 12., EDGE);
+    shell(b, [0., 0., d - 3.], [w - 16., h - 16., 4.], 7., DARK);
+    support(b, w * 0.5 + 1., floor, 0.);
+    for s in [-1., 1.] {
+        for t in [-1., 1.] {
+            disc(
+                b,
+                [s * (w * 0.5 - 10.), t * (h * 0.5 - 10.), d - 2.],
+                Z,
+                2.5,
+                ALLOY,
+            );
+            for i in 0..8 {
+                block(
+                    b,
+                    [s * w * 0.5, t * (h * 0.5 - 42.), i as f32 * 14. - 53.],
+                    [1.5, 36., 5.],
+                    DARK,
+                );
+            }
+        }
+        fan(b, [s * 155., 0., -d], 38., 12);
+        dmx(b, [s * 76., 0., -d], 12.);
+    }
+    display(b, [0., 13., -d - 1.], 62.);
+}
+
+/// A continuous flash tube between insulating end caps and folded reflector.
+pub fn xenon(b: &mut Batch) {
+    panel(b, 504., 235., 74., 190.);
+    let flank = [
+        [-103., 99.],
+        [-72., 84.],
+        [-36., 76.],
+        [0., 74.],
+        [36., 76.],
+        [72., 84.],
+        [103., 99.],
+    ];
+    for seg in flank.windows(2) {
+        let [[y, z], [y2, z2]] = [seg[0], seg[1]];
+        quad(
+            b,
+            [[-222., y, z], [222., y, z], [222., y2, z2], [-222., y2, z2]],
+            ALLOY,
+        );
+    }
+    for s in [-1., 1.] {
+        block(b, [s * 230., 0., 86.], [16., 213., 28.], STEEL);
+        block(
+            b,
+            [s * 214., 0., 87.],
+            [18., 39., 24.],
+            ([0.69, 0.66, 0.59], 0.),
+        );
+        block(b, [0., s * 105., 86.], [456., 6., 29.], EDGE);
+        block(b, [0., s * 64., 102.], [446., 2., 2.], STEEL);
+    }
+    section(b, [0., 0., 87.], X, [[13., -205.], [13., 205.]], 20, LIGHT);
+}
+
+fn reflector(b: &mut Batch, p: V, r: f32, sides: usize) {
+    for (r1, z1, r2, z2, f) in [
+        (1.15, -0.27, 1.15, -0.07, CASE),
+        (1.15, -0.07, 1.10, -0.025, STEEL),
+        (1.10, -0.025, 1.04, -0.025, ALLOY),
+        (1.04, -0.025, 1., -0.09, DARK),
+        (1., -0.09, 0.83, -0.053, ([0.53; 3], 4.)),
+        (0.83, -0.053, 0.45, -0.013, ([0.88; 3], 4.)),
+        (0.45, -0.013, 0., 0., LIGHT),
+    ] {
+        section(b, p, Z, [[r * r1, r * z1], [r * r2, r * z2]], sides, f);
+    }
+}
+
+pub fn blinder4(b: &mut Batch) {
+    panel(b, 494., 458., 97., 280.);
+    for x in [-116., 116.] {
+        for y in [-116., 116.] {
+            reflector(b, [x, y, 119.], 93., 32);
+            for s in [-1., 1.] {
+                for t in [-1., 1.] {
+                    disc(b, [x + 95. * s, y + 90. * t, 97.], Z, 3., ALLOY);
+                }
+            }
+        }
+    }
+}
+
+pub fn matrix(b: &mut Batch) {
+    panel(b, 524., 270., 93., 215.);
+    for i in 0..8 {
+        for j in 0..4 {
+            reflector(
+                b,
+                [(i as f32 - 3.5) * 62., (j as f32 - 1.5) * 62., 98.],
+                25.,
+                12,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn array_meshes_have_valid_faces_mounting_and_emission() {
+        for (build, width, floor, face) in [
+            (strongpoint as fn(&mut Batch), 0.542, 0.177, 0.09075),
+            (f3200a, 0.264, 0.108, 0.152),
+            (megabar, 1., 0.058, 0.041),
+            (xenon, 0.55, 0.19, 0.100),
+            (blinder4, 0.54, 0.28, 0.119),
+            (matrix, 0.57, 0.215, 0.098),
+        ] {
+            let mut b = Batch::default();
+            build(&mut b);
+            assert!(b.0.len() < 3 * 8500);
+            let mut bounds = [0_f32; 3];
+            for tri in b.0.chunks_exact(3) {
+                let [p, q, r] = [0, 1, 2].map(|i| [tri[i][0], tri[i][1], tri[i][2]]);
+                assert!(cross(sub(q, p), sub(r, p)).iter().any(|x| x.abs() > 1e-12));
+                for v in tri {
+                    assert!(v.iter().all(|x| x.is_finite()));
+                    assert!((v[3].hypot(v[4]).hypot(v[5]) - 1.).abs() < 1e-4);
+                    bounds[0] = bounds[0].max(2. * v[0].abs());
+                    bounds[1] = bounds[1].max(-v[1]);
+                    if v[9] == 4. {
+                        bounds[2] = bounds[2].max(v[2]);
+                    }
+                }
+            }
+            for (actual, expected) in bounds.into_iter().zip([width, floor, face]) {
+                assert!((actual - expected).abs() < 1e-5, "{actual} vs {expected}");
+            }
+        }
+    }
+
+    #[test]
+    fn grids_match_the_smd_and_rgba_counts() {
+        let mut b = Batch::default();
+        strongpoint(&mut b);
+        assert_eq!(b.0.iter().filter(|v| v[9] == 4.).count(), 960 * 6);
+        b.0.clear();
+        megabar(&mut b);
+        let mut counts = [0; 4];
+        for v in b.0.iter().filter(|v| v[9] == 4.) {
+            let k = if v[8] == 1. {
+                2
+            } else if v[7] == 1. {
+                1
+            } else if v[7] > 0.2 {
+                3
+            } else {
+                0
+            };
+            counts[k] += 1;
+        }
+        assert_eq!(counts, [64, 96, 96, 64].map(|n| n * 8 * 3));
+    }
+}

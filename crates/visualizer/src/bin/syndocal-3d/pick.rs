@@ -40,7 +40,7 @@ struct Bounds {
 }
 
 impl Bounds {
-    fn object(o: &StageObjectSummary, height: f32) -> Self {
+    fn object(o: &StageObjectSummary, height: f32, style: &crate::structure::Style) -> Self {
         let (s, c) = o.rotation_deg.to_radians().sin_cos();
         let mut w = o.width.abs().max(0.01);
         let mut d = o.depth.abs().max(0.01);
@@ -52,14 +52,35 @@ impl Bounds {
                 } else {
                     w = section;
                 }
-                (height, section)
+                let top = style.height(o.id, height + section * 0.5);
+                let support = style.support(o.id, &o.label);
+                if support == crate::structure::Support::Rail {
+                    (top - 0.02, 0.08)
+                } else if support == crate::structure::Support::Tower {
+                    w = section;
+                    d = section;
+                    (top * 0.5, top)
+                } else {
+                    (top - section * 0.5, section)
+                }
             }
-            Object::Mask => (height * 0.5, height),
-            Object::Screen => {
-                let h = (w * 9. / 16.).max(1.);
-                (h * 0.5, h)
+            Object::Screen | Object::Mask => {
+                let top = style.height(
+                    o.id,
+                    if o.kind == Object::Mask {
+                        height
+                    } else {
+                        (w * 9. / 16.).max(1.)
+                    },
+                );
+                let bottom = style.bottoms.get(&o.id).copied().unwrap_or(0.);
+                ((top + bottom) * 0.5, top - bottom)
             }
-            Object::Riser => (0.26, 0.52),
+            Object::Riser => {
+                let h = style.height(o.id, 0.52);
+                let b = style.bottoms.get(&o.id).copied().unwrap_or(0.);
+                ((h + b) * 0.5, h - b)
+            }
             Object::Stage => (-0.21, 0.42),
         };
         Self {
@@ -108,7 +129,7 @@ pub fn anchor(pick: Pick, show: &Show, stage: &Stage) -> Option<V> {
         }
         Pick::Object(id) => {
             let o = show.patch.stage_objects.iter().find(|o| o.id == id)?;
-            let b = Bounds::object(o, stage.rig.truss_height);
+            let b = Bounds::object(o, stage.rig.truss_height, &show.style);
             Some(if matches!(o.kind, Object::Stage | Object::Riser) {
                 add(b.center, mul(Y, b.half[1]))
             } else {
@@ -170,27 +191,50 @@ pub fn hit(camera: Camera, mouse: [f32; 2], show: &Show, stage: &Stage) -> Optio
             } else {
                 axes = axes.map(crate::profile::mounting(fixture));
             }
-            match kind {
-                Kind::Spot | Kind::Wash => {
-                    let up = if center[1] > 1. { -1. } else { 1. };
-                    consider(
-                        pick,
-                        Bounds {
-                            center: add(center, mul(Y, -0.325 * up)),
-                            axes: [X, Y, Z],
-                            half: [0.278, 0.135, 0.16],
-                        },
-                        0,
-                    );
-                    [0.245, 0.193, 0.225]
-                }
-                Kind::Bar => [width * 0.5, 0.085, 0.078],
-                Kind::Par => [0.18, 0.175, 0.18],
-                Kind::Laser => [0.18, 0.13, 0.17],
-                Kind::Blinder => [0.27, 0.155, 0.115],
+            let spec = kind.spec();
+            if spec.base > 0. {
+                let up = if center[1] > 1. { -1. } else { 1. };
+                let w = match kind {
+                    Kind::MiniSpot => 0.083,
+                    Kind::MiniGobo => 0.089,
+                    Kind::Wash7 => 0.167,
+                    Kind::TiltBar => 0.5,
+                    _ => 0.278,
+                };
+                consider(
+                    pick,
+                    Bounds {
+                        center: add(center, mul(Y, -spec.base * 0.69 * up)),
+                        axes: [X, Y, Z],
+                        half: [w, spec.base * 0.31, (w * 0.65).min(0.16)],
+                    },
+                    0,
+                );
+            }
+            if kind.bar() {
+                [width * 0.5, spec.half[1], spec.half[2]]
+            } else {
+                spec.half
             }
         };
         consider(pick, Bounds { center, axes, half }, 0);
+    }
+    for post in &stage.posts {
+        let (s, c) = post.angle.sin_cos();
+        for (y, h, w) in [
+            (post.height * 0.5, post.height, post.width),
+            (0.016, 0.032, post.base()),
+        ] {
+            consider(
+                Pick::Object(post.id),
+                Bounds {
+                    center: add(post.foot, mul(Y, y)),
+                    axes: [[c, 0., s], Y, [-s, 0., c]],
+                    half: [w * 0.5, h * 0.5, w * 0.5],
+                },
+                2,
+            );
+        }
     }
     for o in &show.patch.stage_objects {
         let rank = match o.kind {
@@ -202,7 +246,7 @@ pub fn hit(camera: Camera, mouse: [f32; 2], show: &Show, stage: &Stage) -> Optio
         };
         consider(
             Pick::Object(o.id),
-            Bounds::object(o, stage.rig.truss_height),
+            Bounds::object(o, stage.rig.truss_height, &show.style),
             rank,
         );
     }
@@ -319,7 +363,7 @@ mod tests {
         objects[1].depth = 0.6;
         objects[1].rotation_deg = 90.;
         let scene = crate::scene(&show);
-        let mut stage = Stage::new(&scene, false);
+        let mut stage = Stage::new(&scene, false, &show.style);
         Rig::build(&mut stage, &show, &scene, false, &Default::default());
         stage
             .rig

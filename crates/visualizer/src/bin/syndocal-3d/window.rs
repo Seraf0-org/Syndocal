@@ -46,8 +46,8 @@ fn menus(window: &Window) -> Result<Menu> {
                 ("redo", "やり直す      Y"),
                 ("left-yaw", "左に5°回転      Q"),
                 ("right-yaw", "右に5°回転      W"),
-                ("up", "灯体を10cm上げる      Page Up"),
-                ("down", "灯体を10cm下げる      Page Down"),
+                ("up", "灯体・構造物の上端を10cm上げる      Page Up"),
+                ("down", "灯体・構造物の上端を10cm下げる      Page Down"),
                 ("pitch-up", "灯体を上に5°      I"),
                 ("pitch-down", "灯体を下に5°      K"),
             ],
@@ -57,7 +57,14 @@ fn menus(window: &Window) -> Result<Menu> {
             &[
                 ("deck", "ステージを追加"),
                 ("riser", "ひな壇を追加"),
-                ("truss", "トラスを追加"),
+                ("truss", "横トラスを追加（両端に柱）"),
+                ("tower", "床から垂直トラス柱を追加"),
+                ("flat", "平トラス／ボックストラスを切替"),
+                ("both", "両端に柱を立てる"),
+                ("start-post", "始点側だけに柱を立てる"),
+                ("end-post", "終点側だけに柱を立てる"),
+                ("suspend", "吊りトラス（柱なし）"),
+                ("rail", "天井レールに変更"),
                 ("screen", "スクリーンを追加"),
                 ("mask", "幕を追加"),
                 ("wider", "幅を10cm広げる"),
@@ -97,6 +104,23 @@ fn menus(window: &Window) -> Result<Menu> {
         }
         bar.append(&menu)?;
     }
+    let menu = Submenu::new("灯体モデル", true);
+    for (id, label) in [
+        ("catalog", "全モデルを確認（デモへ移動）"),
+        ("model-auto", "選択灯体を自動判定に戻す"),
+        ("tripod", "選択灯体の三脚を切替"),
+    ] {
+        menu.append(&MenuItem::with_id(id, label, true, None))?;
+    }
+    for (i, kind) in catalog::Kind::ALL.iter().enumerate() {
+        menu.append(&MenuItem::with_id(
+            format!("model-{i}"),
+            kind.spec().name,
+            true,
+            None,
+        ))?;
+    }
+    bar.append(&menu)?;
     #[cfg(windows)]
     {
         use tao::platform::windows::WindowExtWindows;
@@ -206,6 +230,20 @@ fn action(
                 gpu.upload(&mut v.stage);
             }
         }
+        "catalog" => {
+            if !editing::may_discard(v) {
+                return Ok(());
+            }
+            v.catalog();
+            gpu.upload(&mut v.stage);
+        }
+        cmd if v.mode == Mode::Demo && cmd.starts_with("model-") && cmd != "model-auto" => {
+            if !v.catalog {
+                v.catalog();
+                gpu.upload(&mut v.stage);
+            }
+            v.inspect(cmd[6..].parse()?)?;
+        }
         "demo" => {
             if !editing::may_discard(v) {
                 return Ok(());
@@ -249,7 +287,7 @@ fn action(
         "work" => v.work = !v.work,
         "inspect" | "back" => {
             let samples = [0, 8, 24, 25, 26, 27];
-            let demo = v.mode == Mode::Demo;
+            let demo = v.mode == Mode::Demo && !v.catalog;
             let n = if demo {
                 samples.len()
             } else {
@@ -305,7 +343,28 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
     if smoke && v.mode != Mode::Demo && !v.show.source_ids.is_empty() {
         v.source = None;
         let start = layout::Layout::of(&v.show);
-        for cmd in ["edit", "select-next", "up", "riser", "undo", "undo"] {
+        for cmd in [
+            "edit",
+            "select-next",
+            "up",
+            "model-22",
+            "tripod",
+            "tower",
+            "flat",
+            "up",
+            "truss",
+            "suspend",
+            "riser",
+            "undo",
+            "undo",
+            "undo",
+            "undo",
+            "undo",
+            "undo",
+            "undo",
+            "undo",
+            "undo",
+        ] {
             action(cmd, &mut v, &mut gpu, &window, None)?;
         }
         if layout::Layout::of(&v.show) != start {
@@ -578,7 +637,10 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
             }
         } else if !command.is_empty() {
             selected_drag = None;
-            if matches!(command.as_str(), "open" | "demo" | "link" | "unlink") {
+            if matches!(
+                command.as_str(),
+                "open" | "demo" | "catalog" | "link" | "unlink"
+            ) {
                 sync_note.clear();
             }
             message = action(&command, &mut v, &mut gpu, &window, file)

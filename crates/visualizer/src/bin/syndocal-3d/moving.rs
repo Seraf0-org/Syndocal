@@ -3,6 +3,9 @@
 use crate::geometry::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+mod variants;
+pub use variants::{beam, mini_gobo, mini_spot, tilt_bar, wash7};
+
 const X: V = [1., 0., 0.];
 const UP: V = [0., 1., 0.];
 const FRONT: V = [0., 0., 1.];

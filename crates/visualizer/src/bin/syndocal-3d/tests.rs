@@ -308,6 +308,13 @@ fn independent_layout_round_trip_leaves_patch_and_source_alone() {
     v.open(Path::new(SAMPLE)).unwrap();
     let mut layout = layout::Layout::of(&v.show);
     let id = v.show.source_ids[0];
+    let pick::Pick::Object(n) = layout.insert_tower([10., 0., 5.]) else {
+        unreachable!()
+    };
+    layout.support_mode(n, None);
+    layout.change_height(n, 3., 0.1);
+    layout.style.tripods.insert(id);
+    layout.style.models.insert(id, catalog::Kind::F3200);
     layout.move_by(pick::Pick::Lamp(id), [1., 1.5, 0.], 45., -15., [0.; 2]);
     let path = std::env::temp_dir().join(format!(
         "syndocal-3d-{}-{}.s3d",
@@ -323,10 +330,92 @@ fn independent_layout_round_trip_leaves_patch_and_source_alone() {
     let copy = layout::Layout::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
     assert!(!saved.contains("address") && !saved.contains("profile_source_path"));
+    assert!(layout == copy);
     v.place(&copy);
+    assert!(v
+        .stage
+        .posts
+        .iter()
+        .any(|p| p.id == n && p.flat && (p.foot[1] + p.height - 3.25).abs() < 0.0001));
+    assert_eq!(catalog::Kind::for_lamp(&v.show, 0), catalog::Kind::F3200);
     assert_eq!(v.show.patch.fixtures[0].position.x, -1.);
     assert_eq!(v.show.patch.fixtures[0].rotation.yaw, 45.);
     v.align(None, true).unwrap();
     assert_eq!(v.show.patch.fixtures[0].position.x, -2.);
     assert_eq!(v.show.patch.fixtures[0].rotation.yaw, 0.);
+}
+
+#[test]
+fn catalog_and_live_overrides_survive_reordering() {
+    let mut v = demo();
+    v.catalog();
+    for (i, &kind) in catalog::Kind::ALL.iter().enumerate() {
+        v.inspect(i).unwrap();
+        assert_eq!(catalog::Kind::for_lamp(&v.show, i), kind);
+    }
+    let mut project: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(SAMPLE).unwrap()).unwrap();
+    v.sync(snapshot_with_patch(&mut project, &[(89, 0., 1)]));
+    assert!(!v.catalog && !v.paused);
+    let mut layout = layout::Layout::of(&v.show);
+    layout.style.models.insert(89, catalog::Kind::Saber);
+    layout.style.tripods.insert(89);
+    v.place(&layout);
+    v.sync(snapshot_with_patch(
+        &mut project,
+        &[(42, 1., 1), (89, 22., 33)],
+    ));
+    assert_eq!(catalog::Kind::for_lamp(&v.show, 1), catalog::Kind::Saber);
+    assert_eq!(v.show.patch.fixtures[1].address, 33);
+    assert_eq!(v.show.patch.fixtures[1].position.x, 0.);
+    v.align(None, false).unwrap();
+    assert_eq!(v.show.patch.fixtures[1].position.x, 22.);
+    assert!(v.show.style.tripods.contains(&89));
+    v.sync(snapshot_with_patch(&mut project, &[(42, 1., 1)]));
+    assert!(v.show.style.models.is_empty() && v.show.style.tripods.is_empty());
+}
+
+#[test]
+fn full_rig_shares_four_floor_posts() {
+    use protocol::{StageObjectKind, StageObjectSummary};
+    let mut v = demo();
+    v.show.patch.stage_objects.clear();
+    for (id, x, z, w, d) in [
+        (1, 0., 2.6, 6.5, 0.25),
+        (2, 0., -3.6, 6.5, 0.25),
+        (3, -3.125, -0.5, 0.25, 6.25),
+        (4, 3.125, -0.5, 0.25, 6.25),
+    ] {
+        v.show.patch.stage_objects.push(StageObjectSummary {
+            id,
+            label: "Span".into(),
+            kind: StageObjectKind::Truss,
+            x,
+            z,
+            width: w,
+            depth: d,
+            rotation_deg: 0.,
+            color: None,
+        });
+        v.show.style.heights.insert(id, 2.8);
+        v.show.style.flat.insert(id);
+    }
+    v.reload();
+    assert_eq!(v.stage.posts.len(), 4);
+    for p in &v.stage.posts {
+        assert!(p.flat && p.foot[1] == 0. && (p.foot[0].abs() - 3.125).abs() < 0.001);
+        assert!(((p.foot[2] + 0.5).abs() - 3.10).abs() < 0.001);
+        assert!((p.base() - 0.6).abs() < 0.001);
+    }
+    let mut layout = layout::Layout::of(&v.show);
+    for id in 1..=4 {
+        layout.support_mode(id, Some(structure::Support::Suspended));
+    }
+    v.place(&layout);
+    assert!(v.stage.posts.is_empty());
+    layout.support_mode(2, Some(structure::Support::End));
+    layout.insert(protocol::StageObjectKind::Stage, [10., 0., 0.]);
+    v.place(&layout);
+    assert_eq!(v.stage.posts.len(), 1);
+    assert_eq!(v.stage.posts[0].foot[1], -0.42);
 }

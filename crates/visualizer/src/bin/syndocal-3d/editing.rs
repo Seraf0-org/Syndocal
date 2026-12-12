@@ -5,6 +5,7 @@ use super::{
     pick::{self, Pick},
     Mode, Result, Viewer,
 };
+use crate::{catalog::Kind, structure::Support};
 use protocol::StageObjectKind;
 use std::path::PathBuf;
 
@@ -80,8 +81,14 @@ impl Viewer {
             Some(Pick::Lamp(id)) => self.show.source_ids.iter().position(|s| *s == id).map(|i| {
                 let f = &self.show.patch.fixtures[i];
                 format!(
-                    "{}  U{} / {}   X {:.2}   Y {:.2}   Z {:.2}   yaw {:.0}°   pitch {:.0}°",
+                    "{} · {}{}  U{} / {}   X {:.2}   Y {:.2}   Z {:.2}   yaw {:.0}°   pitch {:.0}°",
                     f.label,
+                    Kind::for_lamp(&self.show, i).spec().name,
+                    if self.show.style.tripods.contains(&id) {
+                        " + tripod"
+                    } else {
+                        ""
+                    },
                     f.universe,
                     f.address,
                     f.position.x,
@@ -98,8 +105,24 @@ impl Viewer {
                 .iter()
                 .find(|o| o.id == id)
                 .map(|o| {
+                    let style = &self.show.style;
+                    let mut info = String::new();
+                    if o.kind == StageObjectKind::Truss {
+                        info = format!(
+                            " · {} {:?}",
+                            if style.flat.contains(&id) {
+                                "Flat"
+                            } else {
+                                "Box"
+                            },
+                            style.support(id, &o.label)
+                        );
+                    }
+                    if let Some(h) = style.heights.get(&id) {
+                        info.push_str(&format!(" · top {h:.2} m"));
+                    }
                     format!(
-                        "{}   X {:.2}   Z {:.2}   {:.2} × {:.2}   {:.0}°",
+                        "{}{info}   X {:.2}   Z {:.2}   {:.2} × {:.2}   {:.0}°",
                         o.label, o.x, o.z, o.width, o.depth, o.rotation_deg
                     )
                 }),
@@ -199,6 +222,53 @@ impl Viewer {
                             _ => StageObjectKind::Mask,
                         };
                         self.editor.selected = Some(next.insert(kind, self.stage.center));
+                    }
+                    "tower" => self.editor.selected = Some(next.insert_tower(self.stage.center)),
+                    "both" | "start-post" | "end-post" | "suspend" | "rail" | "flat" => {
+                        let Some(Pick::Object(n)) = selected else {
+                            return Err("Select a truss first".into());
+                        };
+                        next.support_mode(
+                            n,
+                            match id {
+                                "both" => Some(Support::Both),
+                                "start-post" => Some(Support::Start),
+                                "end-post" => Some(Support::End),
+                                "suspend" => Some(Support::Suspended),
+                                "rail" => Some(Support::Rail),
+                                _ => None,
+                            },
+                        );
+                    }
+                    "up" | "down" if matches!(selected, Some(Pick::Object(_))) => {
+                        if let Some(Pick::Object(n)) = selected {
+                            next.change_height(
+                                n,
+                                self.stage.rig.truss_height,
+                                if id == "up" { 0.1 } else { -0.1 },
+                            );
+                        }
+                    }
+                    "tripod" => {
+                        let Some(Pick::Lamp(n)) = selected else {
+                            return Err("Select a fixture first".into());
+                        };
+                        if !next.style.tripods.insert(n) {
+                            next.style.tripods.remove(&n);
+                        }
+                    }
+                    cmd if cmd.starts_with("model-") => {
+                        let Some(Pick::Lamp(n)) = selected else {
+                            return Err("Select a fixture first".into());
+                        };
+                        if cmd == "model-auto" {
+                            next.style.models.remove(&n);
+                        } else {
+                            let k = cmd[6..].parse::<usize>()?;
+                            next.style
+                                .models
+                                .insert(n, *Kind::ALL.get(k).ok_or("Unknown model")?);
+                        }
                     }
                     "remove" => {
                         let Some(Pick::Object(n)) = selected else {

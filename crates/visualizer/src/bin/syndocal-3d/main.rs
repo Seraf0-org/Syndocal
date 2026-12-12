@@ -1,4 +1,6 @@
 //! Standalone stage editor. Show input is read-only, layouts are independent.
+mod arrays;
+mod catalog;
 mod editing;
 mod fixed;
 mod follow;
@@ -13,6 +15,7 @@ mod profile;
 mod remount;
 mod rig;
 mod show;
+mod structure;
 #[cfg(test)]
 mod tests;
 mod watch;
@@ -50,6 +53,7 @@ struct Viewer {
     lights: Vec<Light>,
     models: HashMap<u64, Batch>,
     inspect: Option<usize>,
+    catalog: bool,
     work: bool,
     haze: f32,
     show_lasers: bool,
@@ -86,7 +90,7 @@ impl Viewer {
         let mut show = Show::demo();
         show.animate(0.);
         let frame = scene(&show);
-        let mut stage = Stage::new(&frame, true);
+        let mut stage = Stage::new(&frame, true, &show.style);
         rig::Rig::build(&mut stage, &show, &frame, true, &HashMap::new());
         Self {
             show,
@@ -101,6 +105,7 @@ impl Viewer {
             lights: Vec::new(),
             models: HashMap::new(),
             inspect: None,
+            catalog: false,
             work: false,
             haze: 1.,
             show_lasers: true,
@@ -113,6 +118,47 @@ impl Viewer {
         }
     }
 
+    fn catalog(&mut self) {
+        let mut v = Self::new(self.addr);
+        v.catalog = true;
+        v.paused = true;
+        v.name = "Fixture library".into();
+        v.show.patch.fixtures.truncate(catalog::Kind::ALL.len());
+        v.show.source_ids.truncate(catalog::Kind::ALL.len());
+        v.show.patch.stage_objects.clear();
+        for (i, (&kind, f)) in catalog::Kind::ALL
+            .iter()
+            .zip(&mut v.show.patch.fixtures)
+            .enumerate()
+        {
+            f.label = kind.spec().name.into();
+            f.profile_name = f.label.clone();
+            f.position = protocol::Vec3 {
+                x: (i % 6) as f32 * 1.4 - 3.5,
+                y: 0.52,
+                z: (i / 6) as f32 * 1.5 - 2.25,
+            };
+            f.rotation = protocol::Rotation3 {
+                yaw: 0.,
+                pitch: 0.,
+                roll: 0.,
+            };
+            f.geometries.clear();
+            for a in &mut f.attribute_values {
+                a.value = match a.attribute.as_str() {
+                    "Dimmer" => 24000,
+                    "ColorRed" => 47800,
+                    "ColorGreen" => 57800,
+                    "ColorBlue" => 65535,
+                    _ => 32768,
+                };
+            }
+            v.show.style.models.insert(f.id, kind);
+        }
+        v.reload();
+        v.inspect(0).expect("library is nonempty");
+        *self = v;
+    }
     fn open(&mut self, path: &Path) -> Result<()> {
         let watcher = watch::Watch::start(path)?;
         let show = read_show(path)?;
@@ -128,6 +174,7 @@ impl Viewer {
             .into_owned();
         self.set_mode(Mode::Saved)?;
         self.reload();
+        self.catalog = false;
         self.work = false;
         self.stage_view();
         Ok(())
@@ -148,7 +195,7 @@ impl Viewer {
 
     fn reload(&mut self) {
         let frame = scene(&self.show);
-        self.stage = Stage::new(&frame, false);
+        self.stage = Stage::new(&frame, false, &self.show.style);
         rig::Rig::build(&mut self.stage, &self.show, &frame, false, &self.models);
     }
     fn import(&mut self, path: &Path) -> Result<()> {
@@ -309,7 +356,7 @@ impl Viewer {
                 self.yaw += dt * 0.115;
                 self.elevation = 0.25 + 0.24 * (self.time * 0.29).sin();
             }
-            if self.mode == Mode::Demo {
+            if self.mode == Mode::Demo && !self.catalog {
                 self.show.animate(self.time);
             }
         }
@@ -320,7 +367,7 @@ impl Viewer {
         self.lights.clear();
         self.stage.rig.update(
             &frame,
-            self.mode == Mode::Demo,
+            self.mode == Mode::Demo && !self.catalog,
             self.show_lasers,
             self.time,
             self.inspect,
@@ -338,7 +385,7 @@ struct Options {
 }
 fn options() -> Result<Options> {
     const USAGE: &str = concat!(
-        "syndocal-3d [show.sdc] [--layout file.s3d] [--gdtf file.gdtf] [--work] [--fixture N] [--artnet LOCAL_IPV4:PORT] ",
+        "syndocal-3d [show.sdc | --catalog] [--layout file.s3d] [--gdtf file.gdtf] [--work] [--fixture N] [--artnet LOCAL_IPV4:PORT] ",
         "[--cue INDEX] [--capture frame.png] [--size WxH] [--bench COPIES]"
     );
     let mut v = Viewer::new(SocketAddrV4::new(
@@ -352,6 +399,7 @@ fn options() -> Result<Options> {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--catalog" => v.catalog(),
             "--artnet" => {
                 v.addr = args.next().ok_or("Specify local IPv4:port")?.parse()?;
                 if v.addr.ip().is_unspecified() || v.addr.ip().is_multicast() || v.addr.port() == 0
@@ -410,7 +458,7 @@ fn options() -> Result<Options> {
             }
             "--smoke" => smoke = true,
             "--version" => {
-                println!("Syndocal 3D 0.3.0");
+                println!("Syndocal 3D 0.4.0");
                 std::process::exit(0);
             }
             _ if arg.to_lowercase().ends_with(".sdc") => v.open(Path::new(&arg))?,

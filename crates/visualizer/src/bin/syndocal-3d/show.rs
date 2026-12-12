@@ -46,6 +46,7 @@ struct Cue {
 
 #[derive(Clone, PartialEq)]
 pub struct Show {
+    pub style: crate::structure::Style,
     pub patch: VisualizerSnapshot,
     pub source_ids: Vec<u64>,
     cues: Vec<Cue>,
@@ -113,6 +114,7 @@ impl Show {
             });
         }
         Ok(Self {
+            style: Default::default(),
             source_ids,
             saved: p.dmx_previews.clone(),
             saved_values: p

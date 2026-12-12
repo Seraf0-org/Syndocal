@@ -83,7 +83,37 @@ impl Batch {
             prev = next;
         }
     }
-    fn truss(&mut self, center: V, axis: V, side: V, length: f32, width: f32) {
+    pub fn ladder(&mut self, center: V, axis: V, web: V, len: f32, width: f32) {
+        let r = (width * 0.1).min(0.026);
+        let at = |t: f32, sign: f32| {
+            add(
+                center,
+                add(
+                    mul(axis, (t - 0.5) * len),
+                    mul(web, (width * 0.5 - r) * sign),
+                ),
+            )
+        };
+        for sign in [-1., 1.] {
+            self.tube(at(0., sign), at(1., sign), r, STEEL, 10);
+        }
+        let bays = (len / (width * 0.87)).ceil().clamp(1., 160.) as usize;
+        let mut sign = 1.;
+        for i in 0..bays {
+            self.tube(
+                at(i as f32 / bays as f32, sign),
+                at((i + 1) as f32 / bays as f32, -sign),
+                r * 0.34,
+                STEEL,
+                6,
+            );
+            sign = -sign;
+        }
+        for t in [0., 1.] {
+            self.tube(at(t, -1.), at(t, 1.), r * 0.55, TRIM, 6);
+        }
+    }
+    pub fn truss(&mut self, center: V, axis: V, side: V, length: f32, width: f32) {
         let up = cross(side, axis);
         let r = width * 0.45;
         let corners = [[-r, -r], [r, -r], [r, r], [-r, r]];
@@ -96,17 +126,21 @@ impl Batch {
         };
         for (i, &a) in corners.iter().enumerate() {
             let b = corners[(i + 1) % 4];
-            self.tube(p(0., a), p(1., a), 0.032, STEEL, 6);
+            self.tube(p(0., a), p(1., a), (width * 0.073).min(0.028), STEEL, 8);
+            for t in [0., 1.] {
+                self.tube(p(t, a), p(t, b), width * 0.044, STEEL, 6);
+            }
             for j in 0..bays {
                 let t = (j + j % 2) as f32 / bays as f32;
                 let u = (j + 1 - j % 2) as f32 / bays as f32;
-                self.tube(p(t, a), p(u, b), 0.014, TRIM, 4);
+                self.tube(p(t, a), p(u, b), (width * 0.035).min(0.015), TRIM, 5);
             }
         }
     }
 }
 
 pub struct Stage {
+    pub posts: Vec<crate::structure::Post>,
     pub mesh: Batch,
     pub rig: crate::rig::Rig,
     pub center: V,
@@ -114,7 +148,9 @@ pub struct Stage {
     pub scale: f32,
 }
 impl Stage {
-    pub fn new(scene: &VisualizerScene, demo: bool) -> Self {
+    pub fn new(scene: &VisualizerScene, demo: bool, style: &crate::structure::Style) -> Self {
+        use crate::structure::{Post, Support};
+        let mut posts = Vec::new();
         let mut mesh = Batch::default();
         let mut min = vec3(scene.bounds.min);
         let mut max = vec3(scene.bounds.max);
@@ -165,23 +201,95 @@ impl Stage {
                 Truss => {
                     let width = w.min(d).clamp(0.18, 0.6);
                     let (axis, side) = if w >= d { (u, v) } else { (v, u) };
-                    mesh.truss(p(0., height, 0.), axis, side, w.max(d), width);
-                    max[1] = max[1].max(height + width / 2.);
-                    if demo {
-                        for x in [-w / 2., w / 2.] {
-                            mesh.truss(p(x, height / 2., 0.), Y, Z, height, width);
+                    let top = style.height(o.id, height + width * 0.5);
+                    let support = style.support(o.id, &o.label);
+                    let tower = support == Support::Tower;
+                    let flat = style.flat.contains(&o.id);
+                    if support == Support::Rail {
+                        // Narrow ceiling track, slot and suspension fittings.
+                        let length = w.max(d);
+                        let c = p(0., top - 0.02, 0.);
+                        let angle = if w >= d {
+                            a
+                        } else {
+                            a + std::f32::consts::FRAC_PI_2
+                        };
+                        mesh.block(c, [length, 0.04, 0.048], TRIM, 6., angle);
+                        mesh.block(
+                            add(c, [0., -0.021, 0.]),
+                            [length, 0.003, 0.019],
+                            SHELL,
+                            0.,
+                            angle,
+                        );
+                        let count = (length / 1.5).ceil().clamp(1., 32.) as u32;
+                        for i in 0..=count {
+                            let q = add(
+                                c,
+                                mul(axis, length * 0.96 * (i as f32 / count as f32 - 0.5)),
+                            );
+                            mesh.block(
+                                add(q, mul(Y, 0.025)),
+                                [0.085, 0.022, 0.062],
+                                STEEL,
+                                6.,
+                                angle,
+                            );
+                            mesh.tube(add(q, mul(Y, 0.035)), add(q, mul(Y, 0.18)), 0.006, STEEL, 8);
+                            mesh.block(
+                                add(q, mul(Y, 0.18)),
+                                [0.074, 0.009, 0.074],
+                                TRIM,
+                                6.,
+                                angle,
+                            );
                         }
+                    } else if !tower && flat {
+                        mesh.ladder(p(0., top - width * 0.5, 0.), axis, Y, w.max(d), width);
+                    } else if !tower {
+                        mesh.truss(p(0., top - width * 0.5, 0.), axis, side, w.max(d), width);
+                    }
+                    max[1] = max[1].max(top);
+                    let ends: &[f32] = match support {
+                        Support::Tower => &[0.],
+                        Support::Suspended | Support::Rail => &[],
+                        Support::Start => &[-1.],
+                        Support::End => &[1.],
+                        Support::Both => &[-1., 1.],
+                    };
+                    for &sign in ends {
+                        let foot = add(
+                            p(0., 0., 0.),
+                            mul(axis, sign * (w.max(d) - width).max(0.) * 0.5),
+                        );
+                        Post {
+                            id: o.id,
+                            foot,
+                            width,
+                            angle: if w >= d {
+                                a
+                            } else {
+                                a + std::f32::consts::FRAC_PI_2
+                            },
+                            flat,
+                            height: if tower { top } else { top - width * 0.94 },
+                        }
+                        .insert(&mut posts);
                     }
                 }
                 Screen | Mask => {
-                    let h = if o.kind == Mask {
-                        height
-                    } else {
-                        (w * 9. / 16.).max(1.)
-                    };
+                    let h = style.height(
+                        o.id,
+                        if o.kind == Mask {
+                            height
+                        } else {
+                            (w * 9. / 16.).max(1.)
+                        },
+                    );
+                    let bottom = style.bottoms.get(&o.id).copied().unwrap_or(0.);
                     mesh.block(
-                        p(0., h / 2., 0.),
-                        [w, h, d],
+                        p(0., (h + bottom) * 0.5, 0.),
+                        [w, h - bottom, d],
                         tint.map_or(SHELL, |t| mul(t, 0.19)),
                         0.,
                         a,
@@ -189,8 +297,17 @@ impl Stage {
                     max[1] = max[1].max(h);
                 }
                 Stage | Riser => {
-                    let top = if o.kind == Riser { 0.52_f32 } else { 0. };
-                    let h = top.max(0.42);
+                    let top = if o.kind == Riser {
+                        style.height(o.id, 0.52_f32)
+                    } else {
+                        0.
+                    };
+                    max[1] = max[1].max(top);
+                    let h = if o.kind == Riser {
+                        top - style.bottoms.get(&o.id).copied().unwrap_or(0.)
+                    } else {
+                        0.42
+                    };
                     let col = tint.map_or(SHELL, |t| add(SHELL, mul(t, 0.085)));
                     mesh.block(p(0., top - h / 2., 0.), [w, h, d], col, 1., a);
                     if demo {
@@ -208,6 +325,28 @@ impl Stage {
                         }
                     }
                 }
+            }
+        }
+        let has_deck = scene.stage_objects.iter().any(|o| o.kind == Stage);
+        for post in &mut posts {
+            // Stage top is Y=0. Beyond its footprint the venue floor is lower.
+            if has_deck
+                && !scene.stage_objects.iter().any(|o| {
+                    if o.kind != Stage {
+                        return false;
+                    }
+                    let (s, c) = o.rotation_deg.to_radians().sin_cos();
+                    let [x, _, z] = sub(post.foot, vec3(o.position));
+                    (x * c + z * s).abs() <= o.width * 0.5 && (z * c - x * s).abs() <= o.depth * 0.5
+                })
+            {
+                post.foot[1] = if demo { -0.48 } else { -0.42 };
+                post.height -= post.foot[1];
+            }
+            post.draw(&mut mesh);
+            for i in [0, 2] {
+                min[i] = min[i].min(post.foot[i] - post.base() * 0.71);
+                max[i] = max[i].max(post.foot[i] + post.base() * 0.71);
             }
         }
         for s in &scene.video_surfaces {
@@ -235,9 +374,10 @@ impl Stage {
         let center = mul(add(max, min), 0.5);
         let span = sub(max, min);
         let scale = span[0].max(span[2]).max(span[1] * 1.6).max(6.);
-        if !scene.stage_objects.iter().any(|o| o.kind == Stage) {
+        if !demo || !has_deck {
+            let floor = if has_deck { -0.42 } else { 0. };
             mesh.block(
-                [center[0], -0.09, center[2]],
+                [center[0], floor - 0.09, center[2]],
                 [scale * 1.35, 0.18, scale * 1.35],
                 SHELL,
                 1.,
@@ -273,6 +413,7 @@ impl Stage {
             );
         }
         Self {
+            posts,
             mesh,
             rig: Default::default(),
             center,

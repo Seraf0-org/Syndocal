@@ -40,7 +40,7 @@ def package():
     mac = sys.platform == "darwin"
     system = "Windows" if windows else "macOS" if mac else "Linux"
     arch = {"amd64": "x86_64", "aarch64": "arm64"}.get(platform.machine().lower(), platform.machine().lower())
-    version = "0.3.0"
+    version = "0.4.0"
     base = f"Syndocal-3D-{version}-{system}-{arch}"
     out = Path(os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
     folder = out / base

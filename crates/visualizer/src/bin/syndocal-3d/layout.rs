@@ -16,6 +16,8 @@ struct Placement {
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Layout {
+    #[serde(default)]
+    pub style: crate::structure::Style,
     version: u32,
     fixtures: BTreeMap<u64, Placement>,
     objects: Vec<StageObjectSummary>,
@@ -25,6 +27,7 @@ pub struct Layout {
 impl Layout {
     pub fn of(show: &Show) -> Self {
         Self {
+            style: show.style.clone(),
             version: 1,
             fixtures: show
                 .source_ids
@@ -53,6 +56,12 @@ impl Layout {
         }
     }
     pub fn apply(&self, show: &mut Show) {
+        show.style.clone_from(&self.style);
+        if !show.style.models.is_empty() || !show.style.tripods.is_empty() {
+            let ids = show.source_ids.iter().copied().collect::<HashSet<_>>();
+            show.style.tripods.retain(|id| ids.contains(id));
+            show.style.models.retain(|id, _| ids.contains(id));
+        }
         for (id, f) in show.source_ids.iter().zip(&mut show.patch.fixtures) {
             if let Some(p) = self.fixtures.get(id) {
                 f.position = p.position;
@@ -73,7 +82,16 @@ impl Layout {
     pub fn align(&mut self, source: &Self, only: Option<Pick>, include_stage: bool) -> bool {
         match only {
             None if !include_stage => self.fixtures.clone_from(&source.fixtures),
-            None => *self = source.clone(),
+            None => {
+                self.fixtures.clone_from(&source.fixtures);
+                self.objects.clone_from(&source.objects);
+                self.surfaces.clone_from(&source.surfaces);
+                let ids = self.objects.iter().map(|o| o.id).collect::<HashSet<_>>();
+                self.style.flat.retain(|id| ids.contains(id));
+                self.style.bottoms.retain(|id, _| ids.contains(id));
+                self.style.heights.retain(|id, _| ids.contains(id));
+                self.style.supports.retain(|id, _| ids.contains(id));
+            }
             Some(Pick::Lamp(id)) => {
                 let Some(p) = source.fixtures.get(&id) else {
                     return false;
@@ -112,6 +130,11 @@ impl Layout {
                     o.x = offset(o.x, x);
                     o.z = offset(o.z, z);
                     o.rotation_deg = (o.rotation_deg + yaw) % 360.;
+                    if self.style.supports.get(&id) == Some(&crate::structure::Support::Tower) {
+                        o.width = (o.width + size[0] + size[1]).clamp(0.18, 0.6);
+                        o.depth = o.width;
+                        return;
+                    }
                     o.width = (o.width + size[0]).clamp(0.05, 1000.);
                     o.depth = (o.depth + size[1]).clamp(0.05, 1000.);
                 }
@@ -144,8 +167,60 @@ impl Layout {
         });
         Pick::Object(id)
     }
+    pub fn insert_tower(&mut self, center: V) -> Pick {
+        let pick = self.insert(StageObjectKind::Truss, center);
+        let o = self.objects.last_mut().unwrap();
+        o.width = 0.3;
+        o.depth = 0.3;
+        o.label = o.label.replace("Truss", "Tower");
+        self.style
+            .supports
+            .insert(o.id, crate::structure::Support::Tower);
+        pick
+    }
+    pub fn change_height(&mut self, id: u64, default: f32, step: f32) {
+        let Some(o) = self.objects.iter().find(|o| o.id == id) else {
+            return;
+        };
+        use StageObjectKind::*;
+        let (top, min) = match o.kind {
+            Truss => (
+                default + o.width.min(o.depth).clamp(0.18, 0.6) * 0.5,
+                0.8_f32,
+            ),
+            Riser => (0.52, 0.05),
+            Mask => (default, 0.05),
+            Screen => ((o.width * 9. / 16.).max(1.), 0.05),
+            Stage => return,
+        };
+        let bottom = self.style.bottoms.get(&id).copied().unwrap_or(0.);
+        self.style.heights.insert(
+            id,
+            (self.style.height(id, top) + step).clamp(min.max(bottom + 0.05).min(100.), 100.),
+        );
+    }
+    pub fn support_mode(&mut self, id: u64, mode: Option<crate::structure::Support>) {
+        let Some(o) = self
+            .objects
+            .iter()
+            .find(|o| o.id == id && o.kind == StageObjectKind::Truss)
+        else {
+            return;
+        };
+        if let Some(mode) = mode {
+            if self.style.support(id, &o.label) != crate::structure::Support::Tower {
+                self.style.supports.insert(id, mode);
+            }
+        } else if !self.style.flat.insert(id) {
+            self.style.flat.remove(&id);
+        }
+    }
     pub fn remove(&mut self, id: u64) {
         self.objects.retain(|o| o.id != id);
+        self.style.flat.remove(&id);
+        self.style.bottoms.remove(&id);
+        self.style.supports.remove(&id);
+        self.style.heights.remove(&id);
     }
     pub fn read(path: &Path) -> Result<Self> {
         let mut data = Vec::new();
@@ -159,6 +234,33 @@ impl Layout {
         let mut ids = HashSet::new();
         let valid = |v: f32| v.abs() <= 10000.;
         if layout.version != 1
+            || layout
+                .style
+                .heights
+                .values()
+                .any(|v| !(0.05..=100.).contains(v))
+            || layout
+                .style
+                .bottoms
+                .iter()
+                .any(|(id, b)| *b < 0. || !layout.style.heights.get(id).is_some_and(|h| *h > *b))
+            || layout
+                .style
+                .supports
+                .keys()
+                .chain(layout.style.flat.iter())
+                .any(|id| {
+                    !layout
+                        .objects
+                        .iter()
+                        .any(|o| o.id == *id && o.kind == StageObjectKind::Truss)
+                })
+            || layout.style.heights.keys().any(|id| {
+                !layout.objects.iter().any(|o| {
+                    o.id == *id
+                        && (o.kind != StageObjectKind::Truss || layout.style.heights[id] >= 0.8)
+                })
+            })
             || layout.objects.len() > 1024
             || layout.objects.iter().any(|o| {
                 !ids.insert(o.id)

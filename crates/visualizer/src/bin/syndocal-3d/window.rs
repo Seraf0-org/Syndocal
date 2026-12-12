@@ -15,6 +15,10 @@ fn menus(window: &Window) -> Result<Menu> {
             "Project",
             &[
                 ("open", "Open .sdc…      O"),
+                ("link", "Web Remote のコピー済みURLで接続      R"),
+                ("unlink", "自動更新を停止      X"),
+                ("save-layout", "3D配置を別名で保存…"),
+                ("load-layout", "3D配置を開く…"),
                 ("shapes", "Use stored .sdc shapes      P"),
                 ("gdtf", "Load fixture models (.gdtf)…      G"),
                 ("demo", "Demo      D"),
@@ -28,6 +32,39 @@ fn menus(window: &Window) -> Result<Menu> {
                 ("prev", "Previous cue      ←"),
                 ("next", "Next cue      →"),
                 ("live", "Art-Net input      A"),
+            ],
+        ),
+        (
+            "3D配置",
+            &[
+                ("edit", "配置の編集 切替      E"),
+                ("select-next", "次の灯体・オブジェクト      Tab"),
+                ("align-one", "選択のみ2Dマッピングに合わせる"),
+                ("align-lamps", "全灯体を2Dマッピングに合わせる"),
+                ("align", "2Dマッピングに合わせる（舞台を含む全体）"),
+                ("undo", "元に戻す      Z"),
+                ("redo", "やり直す      Y"),
+                ("left-yaw", "左に5°回転      Q"),
+                ("right-yaw", "右に5°回転      W"),
+                ("up", "灯体を10cm上げる      Page Up"),
+                ("down", "灯体を10cm下げる      Page Down"),
+                ("pitch-up", "灯体を上に5°      I"),
+                ("pitch-down", "灯体を下に5°      K"),
+            ],
+        ),
+        (
+            "ステージ",
+            &[
+                ("deck", "ステージを追加"),
+                ("riser", "ひな壇を追加"),
+                ("truss", "トラスを追加"),
+                ("screen", "スクリーンを追加"),
+                ("mask", "幕を追加"),
+                ("wider", "幅を10cm広げる"),
+                ("narrower", "幅を10cm狭める"),
+                ("deeper", "奥行きを10cm広げる"),
+                ("shallower", "奥行きを10cm狭める"),
+                ("remove", "選択した舞台物を取り除く      Delete"),
             ],
         ),
         (
@@ -85,6 +122,19 @@ fn key(k: KeyCode) -> &'static str {
     use KeyCode::*;
     match k {
         KeyO => "open",
+        KeyR => "link",
+        KeyX => "unlink",
+        KeyE => "edit",
+        Tab => "select-next",
+        KeyQ => "left-yaw",
+        KeyW => "right-yaw",
+        KeyI => "pitch-up",
+        KeyK => "pitch-down",
+        PageUp => "up",
+        PageDown => "down",
+        KeyZ => "undo",
+        KeyY => "redo",
+        Delete => "remove",
         KeyD => "demo",
         KeyS => "saved",
         KeyA => "live",
@@ -118,6 +168,17 @@ fn action(
     file: Option<PathBuf>,
 ) -> Result<()> {
     match id {
+        "link" => {
+            // Clipboard access is only on the explicit Connect command.
+            let url = zeroize::Zeroizing::new(
+                arboard::Clipboard::new()
+                    .and_then(|mut c| c.get_text())
+                    .map_err(|_| "Copy a Web Remote URL in Syndocal first")?,
+            );
+            let link = link::Link::start(url.trim())?;
+            v.source = Some(follow::Source::Editor(link));
+        }
+        "unlink" => v.source = None,
         "shapes" => {
             v.primitives()?;
             gpu.upload(&mut v.stage);
@@ -138,11 +199,17 @@ fn action(
                     .add_filter("Syndocal", &["sdc"])
                     .pick_file()
             }) {
+                if !editing::may_discard(v) {
+                    return Ok(());
+                }
                 v.open(&path)?;
                 gpu.upload(&mut v.stage);
             }
         }
         "demo" => {
+            if !editing::may_discard(v) {
+                return Ok(());
+            }
             *v = Viewer::new(v.addr);
             gpu.upload(&mut v.stage);
         }
@@ -168,7 +235,13 @@ fn action(
             };
             v.set_mode(Mode::Cue(i))?;
         }
-        "fit" => v.preset(0),
+        "fit" => {
+            if v.mode != Mode::Demo {
+                v.reload();
+                gpu.upload(&mut v.stage);
+            }
+            v.stage_view();
+        }
         "front" => v.preset(1),
         "top" => v.preset(2),
         "side" => v.preset(3),
@@ -201,7 +274,7 @@ fn action(
             let enable = id == "full" && window.fullscreen().is_none();
             window.set_fullscreen(enable.then_some(Fullscreen::Borderless(None)));
         }
-        _ => (),
+        _ => v.edit_command(id, file, gpu)?,
     }
     Ok(())
 }
@@ -227,11 +300,34 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
         .ok_or("Unsupported window")?;
     config.present_mode = wgpu::PresentMode::AutoVsync;
     gpu.upload(&mut v.stage);
+    // Exercise the same menu actions as a user in the extracted native builds.
+    // The smoke session only modifies its own in-memory layout.
+    if smoke && v.mode != Mode::Demo && !v.show.source_ids.is_empty() {
+        v.source = None;
+        let start = layout::Layout::of(&v.show);
+        for cmd in ["edit", "select-next", "up", "riser", "undo", "undo"] {
+            action(cmd, &mut v, &mut gpu, &window, None)?;
+        }
+        if layout::Layout::of(&v.show) != start {
+            return Err("Layout undo failed".into());
+        }
+        for cmd in ["redo", "select-next", "align-one", "align-lamps"] {
+            action(cmd, &mut v, &mut gpu, &window, None)?;
+        }
+        if v.align(None, false)? {
+            return Err("Fixture alignment failed".into());
+        }
+        println!("Verified 3D editing, undo/redo and 2D alignment");
+    }
     let mut last = Instant::now();
     let mut stats = last;
     let mut frames = 0;
     let mut presented = 0;
     let mut drag = false;
+    let mut selected_drag = None;
+    let mut shift = false;
+    let mut sync_note = String::new();
+    let mut next_poll = Instant::now();
     let mut cursor = None;
     let mut dirty = true;
     let mut message = String::new();
@@ -248,12 +344,20 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
             Event::UserEvent(e) => command = e.id.0,
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => {
+                    if !editing::may_discard(&v) {
+                        return;
+                    }
                     *flow = ControlFlow::Exit;
                     return;
                 }
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => dirty = true,
                 WindowEvent::DroppedFile(path) => {
                     command = if path
+                        .extension()
+                        .is_some_and(|x| x.eq_ignore_ascii_case("s3d"))
+                    {
+                        "load-layout"
+                    } else if path
                         .extension()
                         .is_some_and(|x| x.eq_ignore_ascii_case("gdtf"))
                     {
@@ -269,14 +373,44 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
                 {
                     command = key(event.physical_key).into()
                 }
-                WindowEvent::MouseInput {
-                    button: MouseButton::Left,
-                    state,
-                    ..
-                } => drag = state == ElementState::Pressed,
-                WindowEvent::Focused(false) => drag = false,
+                WindowEvent::ModifiersChanged(m) => shift = m.shift_key(),
+                WindowEvent::MouseInput { button, state, .. }
+                    if matches!(button, MouseButton::Left | MouseButton::Right) =>
+                {
+                    let pressed = state == ElementState::Pressed;
+                    if !pressed {
+                        drag = false;
+                        selected_drag = None;
+                    } else if button == MouseButton::Left && v.editor.enabled && v.inspect.is_none()
+                    {
+                        drag = false;
+                        if let Some((x, y)) = cursor {
+                            let size = window.inner_size();
+                            if size.width > 0 && size.height > 0 {
+                                selected_drag = v.begin_drag(
+                                    [x as f32, y as f32],
+                                    [size.width, size.height],
+                                    shift,
+                                );
+                                dirty = true;
+                            }
+                        }
+                    } else {
+                        drag = true;
+                    }
+                }
+                WindowEvent::Focused(false) => {
+                    drag = false;
+                    shift = false;
+                    selected_drag = None;
+                }
                 WindowEvent::CursorMoved { position, .. } => {
-                    if let Some((x, y)) = cursor {
+                    if let Some(g) = &mut selected_drag {
+                        if v.move_drag(g, [position.x as f32, position.y as f32]) {
+                            gpu.upload(&mut v.stage);
+                        }
+                        dirty = true;
+                    } else if let Some((x, y)) = cursor {
                         if drag {
                             v.orbit = false;
                             v.yaw -= (position.x - x) as f32 * 0.006;
@@ -300,6 +434,32 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
                 _ => (),
             },
             Event::MainEventsCleared => {
+                if Instant::now() >= next_poll {
+                    next_poll = Instant::now() + Duration::from_millis(40);
+                    if let Some(update) = v.source.as_ref().and_then(follow::Source::poll) {
+                        match update {
+                            Ok(next) => {
+                                let remote = matches!(v.source, Some(follow::Source::Editor(_)));
+                                if remote {
+                                    v.name = "Web Remote".into();
+                                }
+                                let revised = v.sync(next);
+                                if v.editor.selected.is_none() {
+                                    selected_drag = None;
+                                }
+                                if revised == follow::Change::Mesh {
+                                    gpu.upload(&mut v.stage);
+                                }
+                                dirty |= revised != follow::Change::None || !sync_note.is_empty();
+                                sync_note.clear();
+                            }
+                            Err(e) => {
+                                dirty |= sync_note != e;
+                                sync_note = e;
+                            }
+                        }
+                    }
+                }
                 let continuous = smoke
                     || v.mode == Mode::Live
                     || (!v.paused && (v.mode == Mode::Demo || v.orbit));
@@ -309,6 +469,8 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
                 }
                 *flow = if continuous {
                     ControlFlow::WaitUntil(next)
+                } else if v.source.is_some() {
+                    ControlFlow::WaitUntil(next_poll)
                 } else {
                     ControlFlow::Wait
                 };
@@ -385,7 +547,18 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
                     } else {
                         String::new()
                     };
-                    window.set_title(&format!("Syndocal 3D    |    {}    ·    {}    ·    {} rays    ·    Haze {:.0}%{}    {}",v.name,status,v.lights.len(),v.haze*100.,fps,message));
+                    let source = match &v.source {
+                        Some(follow::Source::Editor(_)) => "Editor",
+                        Some(follow::Source::File(_)) => "File watch",
+                        None => "",
+                    };
+                    let status = if v.editor.enabled && v.inspect.is_none() {
+                        v.edit_status()
+                    } else {
+                        status
+                    };
+                    let mark = if v.editor.dirty { "*" } else { "" };
+                    window.set_title(&format!("Syndocal 3D {mark}   |   {}   {source}   {sync_note}   {message}   ·   {status}   ·   {} rays   ·   Haze {:.0}%{fps}",v.name,v.lights.len(),v.haze*100.));
                     if !fps.is_empty() {
                         stats = now;
                         frames = 0;
@@ -400,12 +573,21 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
             _ => (),
         }
         if command == "quit" {
-            *flow = ControlFlow::Exit;
+            if editing::may_discard(&v) {
+                *flow = ControlFlow::Exit;
+            }
         } else if !command.is_empty() {
+            selected_drag = None;
+            if matches!(command.as_str(), "open" | "demo" | "link" | "unlink") {
+                sync_note.clear();
+            }
             message = action(&command, &mut v, &mut gpu, &window, file)
                 .err()
                 .map(|e| e.to_string())
                 .unwrap_or_default();
+            if command == "link" && message.is_empty() {
+                sync_note = "Connecting…".into();
+            }
             dirty = true;
         }
     };

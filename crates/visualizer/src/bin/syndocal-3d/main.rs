@@ -1,14 +1,21 @@
-//! Standalone read-only stage viewer. No Tauri, media loading or DMX output.
+//! Standalone stage editor. Show input is read-only, layouts are independent.
+mod editing;
 mod fixed;
+mod follow;
 mod geometry;
 mod gpu;
+mod layout;
+mod link;
 mod live;
 mod moving;
+mod pick;
 mod profile;
+mod remount;
 mod rig;
 mod show;
 #[cfg(test)]
 mod tests;
+mod watch;
 mod window;
 use geometry::{add, mul, Batch, Light, Stage};
 use show::Show;
@@ -32,6 +39,8 @@ enum Mode {
 
 struct Viewer {
     show: Show,
+    editor: layout::Editor,
+    source: Option<follow::Source>,
     stage: Stage,
     mode: Mode,
     name: String,
@@ -61,6 +70,17 @@ fn scene(show: &Show) -> visualizer::VisualizerScene {
         },
     )
 }
+pub(crate) fn read_show(path: &Path) -> Result<Show> {
+    use std::io::Read;
+    let mut data = Vec::new();
+    std::fs::File::open(path)?
+        .take(LIMIT + 1)
+        .read_to_end(&mut data)?;
+    if data.len() as u64 > LIMIT {
+        return Err("Show exceeds the 64 MiB project limit".into());
+    }
+    Ok(Show::open(&data)?)
+}
 impl Viewer {
     fn new(addr: SocketAddrV4) -> Self {
         let mut show = Show::demo();
@@ -70,6 +90,8 @@ impl Viewer {
         rig::Rig::build(&mut stage, &show, &frame, true, &HashMap::new());
         Self {
             show,
+            editor: Default::default(),
+            source: None,
             stage,
             mode: Mode::Demo,
             name: "Demo".into(),
@@ -92,15 +114,11 @@ impl Viewer {
     }
 
     fn open(&mut self, path: &Path) -> Result<()> {
-        use std::io::Read;
-        let mut data = Vec::new();
-        std::fs::File::open(path)?
-            .take(LIMIT + 1)
-            .read_to_end(&mut data)?;
-        if data.len() as u64 > LIMIT {
-            return Err("Show exceeds the 64 MiB project limit".into());
-        }
-        let show = Show::open(&data)?;
+        let watcher = watch::Watch::start(path)?;
+        let show = read_show(path)?;
+        self.source = Some(follow::Source::File(watcher));
+        self.editor = Default::default();
+        self.editor.source = Some(layout::Layout::of(&show));
         self.models.clear();
         self.show = show;
         self.name = path
@@ -111,6 +129,11 @@ impl Viewer {
         self.set_mode(Mode::Saved)?;
         self.reload();
         self.work = false;
+        self.stage_view();
+        Ok(())
+    }
+
+    fn stage_view(&mut self) {
         self.preset(0);
         if self
             .show
@@ -121,7 +144,6 @@ impl Viewer {
         {
             self.yaw += std::f32::consts::PI;
         }
-        Ok(())
     }
 
     fn reload(&mut self) {
@@ -268,7 +290,7 @@ impl Viewer {
             [
                 if self.inspect.is_some() {
                     2.
-                } else if self.work {
+                } else if self.work || self.editor.enabled {
                     1.
                 } else {
                     0.
@@ -277,6 +299,7 @@ impl Viewer {
                 self.stage.scale,
                 0.,
             ],
+            self.selection_mark(),
         ]
     }
     fn update(&mut self, dt: f32) {
@@ -315,7 +338,7 @@ struct Options {
 }
 fn options() -> Result<Options> {
     const USAGE: &str = concat!(
-        "syndocal-3d [show.sdc] [--gdtf file.gdtf] [--work] [--fixture N] [--artnet LOCAL_IPV4:PORT] ",
+        "syndocal-3d [show.sdc] [--layout file.s3d] [--gdtf file.gdtf] [--work] [--fixture N] [--artnet LOCAL_IPV4:PORT] ",
         "[--cue INDEX] [--capture frame.png] [--size WxH] [--bench COPIES]"
     );
     let mut v = Viewer::new(SocketAddrV4::new(
@@ -335,6 +358,14 @@ fn options() -> Result<Options> {
                 {
                     return Err("Specify a local interface".into());
                 }
+            }
+            "--layout" => {
+                if v.mode == Mode::Demo {
+                    return Err("Specify the .sdc first".into());
+                }
+                let l =
+                    layout::Layout::read(Path::new(&args.next().ok_or("Missing layout path")?))?;
+                v.apply_layout(&l, true);
             }
             "--work" => v.work = true,
             "--primitives" => v.primitives()?,
@@ -379,7 +410,7 @@ fn options() -> Result<Options> {
             }
             "--smoke" => smoke = true,
             "--version" => {
-                println!("Syndocal 3D 0.2.0");
+                println!("Syndocal 3D 0.3.0");
                 std::process::exit(0);
             }
             _ if arg.to_lowercase().ends_with(".sdc") => v.open(Path::new(&arg))?,

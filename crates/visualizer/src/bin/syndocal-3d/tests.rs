@@ -171,3 +171,162 @@ fn artnet_loopback_follows_dmx_and_expires() {
     assert_eq!(v.receiving, 0);
     assert!(v.lights.is_empty());
 }
+
+fn snapshot_with_patch(data: &mut serde_json::Value, ids: &[(u64, f32, u16)]) -> Show {
+    let snap = &mut data["snapshot"];
+    let mut fixture = snap["fixtures"][0].clone();
+    snap["cues"] = serde_json::json!([]);
+    snap["dmx_previews"] = serde_json::json!([]);
+    snap["dmx_preview"] = serde_json::json!([]);
+    snap["fixtures"] = serde_json::Value::Array(
+        ids.iter()
+            .map(|&(id, x, address)| {
+                fixture["id"] = id.into();
+                fixture["address"] = address.into();
+                fixture["position"]["x"] = x.into();
+                fixture.clone()
+            })
+            .collect(),
+    );
+    Show::remote(
+        &serde_json::to_vec(&serde_json::json!({"ok":true,"type":"snapshot","snapshot":snap}))
+            .unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn patch_tracks_live_but_layout_waits_for_explicit_alignment() {
+    use crate::{follow::Change, layout::Layout, pick::Pick};
+    let mut project: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(SAMPLE).unwrap()).unwrap();
+    let mut v = demo();
+    assert_eq!(
+        v.sync(snapshot_with_patch(
+            &mut project,
+            &[(89, -2., 1), (40, 2., 9)]
+        )),
+        Change::Mesh
+    );
+    let mut user = Layout::of(&v.show);
+    user.move_by(Pick::Lamp(89), [3., 1., 2.], 25., -10., [0.; 2]);
+    let deck = user.insert(protocol::StageObjectKind::Riser, [1., 0., 4.]);
+    assert!(v.place(&user));
+    v.editor.selected = Some(Pick::Lamp(89));
+    let mut changed =
+        snapshot_with_patch(&mut project, &[(40, 4., 9), (89, 5., 33), (553, 7., 17)]);
+    changed.patch.fixtures[1].universe = 7;
+    changed
+        .patch
+        .dmx_previews
+        .push(protocol::DmxUniversePreview {
+            universe: 7,
+            values: {
+                let mut b = vec![0; 512];
+                b[32..40].copy_from_slice(&[255, 0, 255, 0, 128, 0, 128, 0]);
+                b
+            },
+        });
+    let source = changed.clone();
+    assert_eq!(v.sync(changed), Change::Mesh);
+    v.update(0.);
+    let f = &v.show.patch.fixtures[1];
+    assert_eq!(
+        (f.position.x, f.position.y, f.position.z, f.rotation.yaw),
+        (1., 4., 2., 25.)
+    );
+    assert_eq!(v.show.patch.fixtures[0].position.x, 2.);
+    assert_eq!(v.show.patch.fixtures[2].position.x, 7.);
+    assert_eq!((f.universe, f.address), (7, 33));
+    assert_eq!(v.lights.len(), 1);
+    assert_eq!(&v.lights[0][8..11], &[0., 1., 0.]);
+    assert!(pick::anchor(deck, &v.show, &v.stage).is_some());
+    assert_eq!(v.sync(source), Change::None);
+    v.align(v.editor.selected, false).unwrap();
+    assert_eq!(v.show.patch.fixtures[1].position.x, 5.);
+    assert_eq!(v.show.patch.fixtures[0].position.x, 2.);
+    assert!(pick::anchor(deck, &v.show, &v.stage).is_some());
+    v.align(None, false).unwrap();
+    assert_eq!(v.show.patch.fixtures[0].position.x, 4.);
+    assert!(pick::anchor(deck, &v.show, &v.stage).is_some());
+    let undo = v.editor.history(Layout::of(&v.show), false).unwrap();
+    v.place(&undo);
+    v.align(None, true).unwrap();
+    assert_eq!(v.show.patch.fixtures[0].position.x, 4.);
+    assert!(pick::anchor(deck, &v.show, &v.stage).is_none());
+    let undo = v.editor.history(Layout::of(&v.show), false).unwrap();
+    v.place(&undo);
+    assert_eq!(v.show.patch.fixtures[0].position.x, 2.);
+    assert!(pick::anchor(deck, &v.show, &v.stage).is_some());
+    v.sync(snapshot_with_patch(&mut project, &[(40, 8., 49)]));
+    assert_eq!(v.show.source_ids, [40]);
+    assert_eq!(v.show.patch.fixtures[0].position.x, 2.);
+    assert_eq!(v.show.patch.fixtures[0].address, 49);
+}
+
+#[test]
+fn editing_drag_keeps_camera_and_latest_patch() {
+    let mut project: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(SAMPLE).unwrap()).unwrap();
+    let mut v = demo();
+    v.sync(snapshot_with_patch(&mut project, &[(89, 0., 1)]));
+    v.editor.enabled = true;
+    v.preset(2);
+    v.update(0.);
+    let dims = [800, 600];
+    let camera = v.camera(dims);
+    let point = pick::anchor(pick::Pick::Lamp(89), &v.show, &v.stage).unwrap();
+    let depth = |axis: usize| {
+        (0..3)
+            .map(|i| (point[i] - camera[0][i]) * camera[axis][i])
+            .sum::<f32>()
+    };
+    let x = (1. + depth(1) / depth(3) / camera[1][3]) * 400.;
+    let y = (1. - depth(2) / depth(3) / camera[2][3]) * 300.;
+    let mut drag = v.begin_drag([x, y], dims, false).unwrap();
+    v.move_drag(&mut drag, [x + 40., y]);
+    let moved = v.show.patch.fixtures[0].position.x;
+    assert!(moved > 0.);
+    v.sync(snapshot_with_patch(&mut project, &[(89, -5., 33)]));
+    v.move_drag(&mut drag, [x + 80., y]);
+    assert_eq!(v.show.patch.fixtures[0].address, 33);
+    assert!((v.show.patch.fixtures[0].position.x - 2. * moved).abs() < 1e-4);
+    assert_eq!(v.camera(dims)[0], camera[0]);
+    let previous = v
+        .editor
+        .history(layout::Layout::of(&v.show), false)
+        .unwrap();
+    v.place(&previous);
+    assert_eq!(v.show.patch.fixtures[0].position.x, 0.);
+    v.align(v.editor.selected, false).unwrap();
+    assert_eq!(v.show.patch.fixtures[0].position.x, -5.);
+}
+
+#[test]
+fn independent_layout_round_trip_leaves_patch_and_source_alone() {
+    let mut v = demo();
+    v.open(Path::new(SAMPLE)).unwrap();
+    let mut layout = layout::Layout::of(&v.show);
+    let id = v.show.source_ids[0];
+    layout.move_by(pick::Pick::Lamp(id), [1., 1.5, 0.], 45., -15., [0.; 2]);
+    let path = std::env::temp_dir().join(format!(
+        "syndocal-3d-{}-{}.s3d",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    assert!(layout.save(Path::new(SAMPLE)).is_err());
+    layout.save(&path).unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    let copy = layout::Layout::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(!saved.contains("address") && !saved.contains("profile_source_path"));
+    v.place(&copy);
+    assert_eq!(v.show.patch.fixtures[0].position.x, -1.);
+    assert_eq!(v.show.patch.fixtures[0].rotation.yaw, 45.);
+    v.align(None, true).unwrap();
+    assert_eq!(v.show.patch.fixtures[0].position.x, -2.);
+    assert_eq!(v.show.patch.fixtures[0].rotation.yaw, 0.);
+}

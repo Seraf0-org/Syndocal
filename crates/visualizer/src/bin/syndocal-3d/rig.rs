@@ -2,7 +2,7 @@
 //! emitted RGB and the light instances, including for a dark moving head.
 use crate::{fixed, geometry::*, moving, profile, show::Show};
 use std::{collections::HashMap, ops::Range};
-use visualizer::VisualizerScene;
+use visualizer::{FixtureGeometryNode, VisualizerScene};
 
 const X: V = [1., 0., 0.];
 const Y: V = [0., 1., 0.];
@@ -124,6 +124,33 @@ impl Kind {
             Self::Laser => (0.16, 0.004),
         }
     }
+    fn placement(
+        self,
+        f: &protocol::PatchedFixtureSummary,
+        optic: Option<&FixtureGeometryNode>,
+    ) -> (V, f32) {
+        // An authored beam marks the lens at rest, not the tilt pivot.
+        let pivot = optic.map_or_else(
+            || vec3(f.position),
+            |g| sub(vec3(g.position), mul(vec3(g.direction), self.aperture().0)),
+        );
+        let width = if self == Kind::Bar {
+            f.plan_length.unwrap_or(1.).clamp(0.08, 12.)
+        } else {
+            1.
+        };
+        (pivot, width)
+    }
+}
+
+fn optics(scene: &VisualizerScene) -> HashMap<u64, &FixtureGeometryNode> {
+    scene
+        .fixture_geometries
+        .iter()
+        .filter(|g| g.kind.eq_ignore_ascii_case("Beam"))
+        .rev()
+        .map(|g| (g.fixture_id, g))
+        .collect()
 }
 
 struct Part {
@@ -145,10 +172,41 @@ struct Lamp {
 pub struct Rig {
     parts: Vec<Part>,
     lamps: Vec<Lamp>,
+    pub truss_height: f32,
     pub draws: Vec<(Range<u32>, Range<u32>)>,
     pub poses: Vec<Pose>,
 }
 impl Rig {
+    pub fn center(&self, i: usize) -> V {
+        self.lamps[i].center
+    }
+
+    pub fn pick_frame(&self, i: usize) -> Option<(Kind, Pose, f32, bool)> {
+        self.lamps
+            .get(i)
+            .map(|lamp| (lamp.kind, lamp.poses[2], lamp.width, lamp.imported))
+    }
+
+    pub fn compatible(&self, show: &Show) -> bool {
+        self.lamps.len() == show.patch.fixtures.len()
+            && self
+                .lamps
+                .iter()
+                .zip(&show.patch.fixtures)
+                .all(|(lamp, f)| !lamp.imported && lamp.kind == Kind::detect(f))
+    }
+
+    /// Refresh a compatible plan in place. The next update applies the new
+    /// mounting directions and writes both poses and emitters for this frame.
+    pub fn reposition(&mut self, show: &Show, scene: &VisualizerScene) {
+        debug_assert!(self.compatible(show));
+        let optics = optics(scene);
+        for (lamp, f) in self.lamps.iter_mut().zip(&show.patch.fixtures) {
+            (lamp.pivot, lamp.width) = lamp.kind.placement(f, optics.get(&f.id).copied());
+            lamp.center = lamp.pivot;
+        }
+    }
+
     pub fn build(
         stage: &mut Stage,
         show: &Show,
@@ -156,35 +214,27 @@ impl Rig {
         demo: bool,
         models: &HashMap<u64, Batch>,
     ) {
-        let mut rig = Self::default();
+        // Match Stage::new before the screen and video extents expand the bounds.
+        let mut rig = Self {
+            truss_height: scene.bounds.max.y.max(3.) + 0.72,
+            ..Self::default()
+        };
         let mesh = &mut stage.mesh.0;
         rig.parts.push(Part {
             verts: 0..mesh.len() as u32,
             fixtures: vec![],
             joint: 0,
         });
-        let optics: HashMap<_, _> = scene
-            .fixture_geometries
-            .iter()
-            .filter(|g| g.kind.eq_ignore_ascii_case("Beam"))
-            .rev()
-            .map(|g| (g.fixture_id, g))
-            .collect();
+        let optics = optics(scene);
         for (i, f) in show.patch.fixtures.iter().enumerate() {
             let kind = Kind::detect(f);
-            let mut pivot = vec3(f.position);
-            let mut center = pivot;
-            let mut width = if kind == Kind::Bar {
-                f.plan_length.unwrap_or(1.).clamp(0.08, 12.)
+            let optic = if demo {
+                None
             } else {
-                1.
+                optics.get(&f.id).copied()
             };
-            if !demo {
-                if let Some(g) = optics.get(&f.id) {
-                    pivot = sub(vec3(g.position), mul(vec3(g.direction), kind.aperture().0));
-                    center = pivot;
-                }
-            }
+            let (pivot, mut width) = kind.placement(f, optic);
+            let mut center = pivot;
             let model = models.get(&f.id);
             let articulation = model.and_then(|_| Articulation::new(f));
             let mut radius = kind.aperture().1;
@@ -479,6 +529,59 @@ mod tests {
     }
 
     #[test]
+    fn live_plan_moves_the_bar_and_all_emitters_together() {
+        let mut show = Show::demo();
+        show.patch.fixtures.truncate(1);
+        let f = &mut show.patch.fixtures[0];
+        f.plan_length = Some(1.);
+        f.geometries[0].matrix[11] = 0.4;
+        for attr in &mut f.attribute_values {
+            if !matches!(attr.attribute.as_str(), "Pan" | "Tilt") {
+                attr.value = u16::MAX;
+            }
+        }
+        let initial = crate::scene(&show);
+        let mut stage = Stage::new(&initial, false);
+        Rig::build(&mut stage, &show, &initial, false, &HashMap::new());
+        let rig = &mut stage.rig;
+        let mut lights = Vec::new();
+        rig.update(&initial, false, true, 0., None, &mut lights);
+        let draws = rig.draws.clone();
+
+        let f = &mut show.patch.fixtures[0];
+        f.position = protocol::Vec3 {
+            x: 3.,
+            y: 2.,
+            z: 1.,
+        };
+        f.rotation.yaw = 90.;
+        f.plan_length = Some(2.4);
+        assert!(rig.compatible(&show));
+        let moved = crate::scene(&show);
+        rig.reposition(&show, &moved);
+        lights.clear();
+        rig.update(&moved, false, true, 0., None, &mut lights);
+
+        assert_eq!(rig.draws, draws);
+        assert_eq!(lights.len(), 12);
+        let bar = rig.lamps[0].poses[2];
+        close(transform(bar, [0.; 3]), [3.332, 2., 1.]);
+        for (i, light) in lights.iter().enumerate() {
+            let x = (i as f32 + 0.5) / 12. - 0.5;
+            close(transform(bar, [x, 0., 0.068]), [3.4, 2., 1. - 2.4 * x]);
+            close(
+                light[..3].try_into().unwrap(),
+                transform(bar, [x, 0., 0.068]),
+            );
+            close(light[4..7].try_into().unwrap(), X);
+        }
+        show.patch.fixtures[0].plan_length = None;
+        assert!(!rig.compatible(&show));
+        show.patch.fixtures.clear();
+        assert!(!rig.compatible(&show));
+    }
+
+    #[test]
     fn imported_mesh_and_emitter_share_mounted_pan_and_tilt() {
         let mut show = Show::demo();
         show.patch.fixtures.truncate(1);
@@ -524,6 +627,7 @@ mod tests {
         let mut stage = Stage::new(&frame, false);
         let first = stage.mesh.0.len();
         Rig::build(&mut stage, &show, &frame, false, &models);
+        assert!(!stage.rig.compatible(&show));
         assert_eq!(stage.mesh.0.len(), first + 9);
         assert!(stage.mesh.0[first..].iter().all(|v| v[9] == 0.));
         let mut lights = Vec::new();

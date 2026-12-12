@@ -36,15 +36,18 @@ struct Universe {
 struct Outputs {
     outputs: Vec<VideoOutputSummary>,
 }
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, PartialEq)]
 struct Cue {
+    #[serde(default)]
+    id: Option<u64>,
     label: String,
     targets: Vec<CueFixtureTarget>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Show {
     pub patch: VisualizerSnapshot,
+    pub source_ids: Vec<u64>,
     cues: Vec<Cue>,
     saved: Vec<DmxUniversePreview>,
     saved_values: Vec<Vec<protocol::AttributeValueSummary>>,
@@ -57,7 +60,27 @@ impl Show {
         if file.app != "Syndocal" || !matches!(file.version, 1 | 2) {
             return Err("Expected a Syndocal .sdc v1 or v2 file".into());
         }
-        let mut p = file.snapshot;
+        Self::from_patch(file.snapshot)
+    }
+
+    pub fn remote(bytes: &[u8]) -> Result<Self, String> {
+        #[derive(Deserialize)]
+        struct Reply {
+            ok: bool,
+            #[serde(rename = "type")]
+            kind: String,
+            snapshot: Patch,
+        }
+        let reply: Reply =
+            serde_json::from_slice(bytes).map_err(|_| "Editor snapshot unavailable")?;
+        if !reply.ok || reply.kind != "snapshot" {
+            return Err("Unexpected editor reply".into());
+        }
+        Self::from_patch(reply.snapshot)
+    }
+
+    fn from_patch(mut p: Patch) -> Result<Self, String> {
+        let source_ids = p.fixtures.iter().map(|f| f.id).collect();
         // Dense local IDs keep cue targeting and laser lookup constant-time.
         let mut ids = HashMap::new();
         for (i, f) in p.fixtures.iter_mut().enumerate() {
@@ -90,6 +113,7 @@ impl Show {
             });
         }
         Ok(Self {
+            source_ids,
             saved: p.dmx_previews.clone(),
             saved_values: p
                 .fixtures
@@ -143,6 +167,14 @@ impl Show {
     }
     pub fn cue_count(&self) -> usize {
         self.cues.len()
+    }
+
+    pub fn matching_cue(&self, old: &Self, index: usize) -> Option<usize> {
+        let cue = old.cues.get(index)?;
+        self.cues.iter().position(|c| match cue.id {
+            Some(_) => c.id == cue.id,
+            None => c.label == cue.label,
+        })
     }
 
     pub fn demo() -> Self {
@@ -215,6 +247,7 @@ impl Show {
                 place("LED Bar", side * x, 0.62, -1.02);
             }
         }
+        show.source_ids = show.patch.fixtures.iter().map(|f| f.id).collect();
         show
     }
 

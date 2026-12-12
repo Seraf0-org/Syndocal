@@ -3,6 +3,7 @@ struct View {
     eye:vec4f, right:vec4f, up:vec4f, forward:vec4f,
     frame:vec4f, // dimensions, time, haze density
     env:vec4f,   // work / inspection, reserved, scale, gamma
+    selection:vec4f,
 }
 @group(0) @binding(0) var<uniform> cam: View;
 @group(0) @binding(1) var depth:texture_depth_2d;
@@ -320,6 +321,17 @@ fn ambient(pixel:vec2f)->f32 {
     // Filmic shoulder, slight highlight desaturation, retain deep saturated blues.
     c=(c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14);
     c=clamp(c,vec3f(0.),vec3f(1.));
+    if cam.selection.w>0. {
+        let p=view(cam.selection.xyz);
+        if p.z>NEAR {
+            let screen=(0.5+vec2f(0.5,-0.5)*p.xy/p.z)*cam.frame.xy;
+            let delta=abs(pixel.xy-screen);
+            let ring=abs(length(delta)-clamp(0.16*cam.frame.y/(cam.up.w*p.z),13.,65.));
+            let mark=min(ring,select(20.,min(delta.x,delta.y),max(delta.x,delta.y)<5.));
+            c=mix(c,vec3f(0.002),1.-smoothstep(1.4,2.6,mark));
+            c=mix(c,vec3f(1.,0.64,0.06),1.-smoothstep(0.65,1.55,mark));
+        }
+    }
     if cam.env.w>0.5 {c=pow(c,vec3f(1./2.2));}
     return vec4f(c,1.);
 }

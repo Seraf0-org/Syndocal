@@ -59,6 +59,17 @@ impl Receiver {
         Ok(receiver)
     }
 
+    // Repatch without cycling the socket. Never replay a removed universe.
+    pub fn repatch(&self, patch: &VisualizerSnapshot) {
+        let universes: std::collections::BTreeSet<_> =
+            patch.fixtures.iter().map(|f| f.universe).collect();
+        let mut frames = self.0.lock().unwrap();
+        frames.retain(|u, _| universes.contains(u));
+        for u in universes {
+            frames.entry(u).or_insert_with(|| (None, vec![0; 512]));
+        }
+    }
+
     pub fn apply(&self, patch: &mut VisualizerSnapshot) -> usize {
         let mut count = 0;
         patch.dmx_previews = self

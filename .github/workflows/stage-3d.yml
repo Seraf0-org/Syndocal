@@ -47,7 +47,7 @@ jobs:
           ./syndocal-3d --size 960x540 --capture "$RUNNER_TEMP/preview.png"
           ./syndocal-3d --size 640x480 --fixture 9 --capture "$RUNNER_TEMP/wash.png"
           ./syndocal-3d phase1-mini-show.sdc --cue 0 --size 640x360 --capture "$RUNNER_TEMP/cue.png"
-          timeout 60 xvfb-run -a ./syndocal-3d --smoke
+          timeout 60 xvfb-run -a ./syndocal-3d phase1-mini-show.sdc --cue 0 --smoke
       - name: Test extracted macOS release
         if: runner.os == 'macOS'
         shell: bash
@@ -61,7 +61,7 @@ jobs:
           if "$exe" --size 960x540 --capture "$RUNNER_TEMP/preview.png" 2> "$RUNNER_TEMP/gpu.log"; then
             "$exe" --size 640x480 --fixture 9 --capture "$RUNNER_TEMP/wash.png"
             "$exe" phase1-mini-show.sdc --cue 0 --size 640x360 --capture "$RUNNER_TEMP/cue.png"
-            "$exe" --smoke
+            "$exe" phase1-mini-show.sdc --cue 0 --smoke
           else
             cat "$RUNNER_TEMP/gpu.log"
             grep -Eiq 'NotFound|no (suitable |compatible )?(graphics )?adapter|no available adapter' "$RUNNER_TEMP/gpu.log" || exit 1

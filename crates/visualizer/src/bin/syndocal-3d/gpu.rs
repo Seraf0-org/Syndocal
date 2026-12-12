@@ -6,7 +6,7 @@ use wgpu::{util::DeviceExt, *};
 
 const HDR: TextureFormat = TextureFormat::Rgba16Float;
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
-pub type Camera = [[f32; 4]; 6];
+pub type Camera = [[f32; 4]; 7];
 
 pub struct Gpu {
     pub device: Device,

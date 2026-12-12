@@ -56,6 +56,41 @@ fn demo_draws_scans_but_never_synthesizes_project_lasers() {
 }
 
 #[test]
+fn orbit_keeps_imported_housing_in_frame() {
+    let mut v = demo();
+    v.open(Path::new(SAMPLE)).unwrap();
+    let points = [
+        [-0.2, -0.1, -0.2],
+        [0.2, -0.1, -0.2],
+        [0.2, -0.1, 0.2],
+        [-0.2, -0.1, 0.2],
+        [0., 0.37, 0.],
+    ];
+    let mut mesh = Batch::default();
+    for i in 0..4 {
+        mesh.0.extend(
+            [points[i], points[(i + 1) % 4], points[4]]
+                .map(|p| geometry::vertex(p, [0., 1., 0.], [0.08; 3], 0.)),
+        );
+    }
+    v.models.insert(1, mesh);
+    v.reload();
+    v.inspect(0).unwrap();
+    for k in 0..36 {
+        v.yaw = (k as f32 * 10.).to_radians();
+        for dims in [[480, 360], [360, 480]] {
+            let c = v.camera(dims);
+            for p in points {
+                let dot = |row: usize| (0..3).map(|j| (p[j] - c[0][j]) * c[row][j]).sum::<f32>();
+                for axis in [1, 2] {
+                    assert!(dot(axis).abs() < dot(3) * c[axis][3]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn isolate_fixture_and_return_to_stage() {
     let mut v = demo();
     v.update(0.);

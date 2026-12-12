@@ -205,7 +205,17 @@ impl Rig {
                     }
                 }
                 center = mul(add(hi, lo), 0.5);
-                width = sub(hi, lo).into_iter().fold(0.1, f32::max) * 1.4;
+                // Fit the actual bounding sphere, including the near corners
+                // as the inspection camera orbits an asymmetric housing.
+                let radius_from_center = model
+                    .0
+                    .iter()
+                    .map(|v| {
+                        let [x, y, z] = sub([v[0], v[1], v[2]], center);
+                        x.hypot(y).hypot(z)
+                    })
+                    .fold(0.05, f32::max);
+                width = radius_from_center * 2.48;
                 // The importer's negative material tags belong to whole
                 // triangles. Strip them when packing the immutable GPU mesh.
                 let count = if articulation.is_some() { 3 } else { 1 };

@@ -775,7 +775,8 @@ The four gates noted above as failing on the parent commit were diagnosed:
   names ellipsized at two lines. The number now flows inline at the start
   of the name and the primary row is the two-line clamp box, so the second
   line runs under the number; natively 7 names still need a third line and
-  card heights are unchanged. The matrix gate's name-clipping measurement
+  card heights are unchanged. Every name carries its full text as a tooltip,
+  which those 7 need. The matrix gate's name-clipping measurement
   moved from the (now inline) name to that row; `--scene-matrix-only`,
   `--cue-recall-only` and `check:scene-rename-browser` pass.
 - Failing on the parent with identical failed checks, unchanged here:

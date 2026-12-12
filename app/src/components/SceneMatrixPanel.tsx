@@ -1484,6 +1484,7 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
                                   <strong
                                     data-no-localize
                                     data-scene-matrix-cue-name
+                                    title={cue.label}
                                   >
                                     {cue.label}
                                   </strong>

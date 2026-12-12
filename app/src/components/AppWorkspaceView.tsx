@@ -2168,9 +2168,10 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
           ratio={activeTopSplitRatio()}
           defaultRatio={activeTopSplitDefaultRatio()}
           minFirstPx={280}
-          // At the compact-height floor, prioritize the Video desk above while
-          // retaining a scrollable persistent stage pane below it.
-          minSecondPx={workspaceTab() === "control" && controlMode() === "mixer" ? 220 : 310}
+          // Video lets the operator drag the Thumbnail / Media Properties
+          // band down to its header plus a few scrollable rows, so the clip
+          // pane above can grow; other desks keep the taller stage floor.
+          minSecondPx={workspaceTab() === "control" && controlMode() === "mixer" ? 160 : 310}
           firstTrackBonusPx={workspaceTab() === "control" ? 36 : 0}
           label="Resize upper and lower workspace panes"
           splitter="upper-lower"

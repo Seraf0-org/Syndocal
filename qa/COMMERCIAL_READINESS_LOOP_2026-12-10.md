@@ -623,3 +623,11 @@ a later-drawn fixture's target covered its neighbours' bodies.
   stashed, so they predate it. `check-control-upper-workspaces-browser.mjs`
   cannot start headless Chrome or Edge on this machine (browser exits before
   DevToolsActivePort), so it was not run.
+- Edit > Video lower band (Thumbnail / Media Properties) can be dragged down
+  to 160px instead of 220px; other desks keep the 310px floor. At 1280x752
+  the stored 0.68 split now gives the band 192px and the clip pane 146px
+  (was 220 / 136); dragged to the floor the band is 160px with Media
+  Properties' empty state and both disclosures still visible. The mixer's
+  0.64 / 0.36 row split sends most of the freed height to the monitors
+  (260 -> 280px at the floor). Static chain 52/52; viewport
+  `--pane-mixer-only`, `--edit-ia-video-only`, `--operator-vj-only` pass.

@@ -33061,6 +33061,32 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   -webkit-line-clamp: 2;
 }
 
+/* The scene number reads as the start of the name, so the second line runs
+   under it and the name gets the card's full width. Beside a separate number
+   column the name had about 86px of a 147px card at 1280 and 23 of VL2027's
+   151 scene names ellipsized; inline, 7 still need a third line. The row is
+   now the two-line clamp box, centred like the old flex row. */
+.sceneMatrixTrigger > .sceneMatrixCuePrimaryRow {
+  display: -webkit-box;
+  align-self: center;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sceneMatrixTrigger > .sceneMatrixCuePrimaryRow > .sceneMatrixCueNumber {
+  display: inline;
+  margin-right: 4px;
+}
+
+.sceneMatrixTrigger > .sceneMatrixCuePrimaryRow > strong {
+  display: inline;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+
 /* One row: kind and recall badges sit beside the fade time so a scene card
    stays two lines tall (owner 2026-12-12). Badges give way, the time never. */
 .sceneMatrixCueMetaRow {

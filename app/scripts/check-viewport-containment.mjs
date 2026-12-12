@@ -22560,13 +22560,17 @@ async function measureSceneMatrixPane(client) {
           && primaryRect.top < metaRect.top
           && primaryRect.bottom <= metaRect.top + 1
         ),
+        // The number and name flow inline inside the primary row, which is the
+        // two-line clamp box, so clipping is measured on that row.
         nameFullyDisplayed: Boolean(
           name
-          && name.scrollWidth <= name.clientWidth + 1
-          && name.scrollHeight <= name.clientHeight + 1
+          && primary
+          && name.getClientRects().length > 0
+          && primary.scrollWidth <= primary.clientWidth + 1
+          && primary.scrollHeight <= primary.clientHeight + 1
         ),
-        nameClientWidth: name?.clientWidth ?? 0,
-        nameScrollWidth: name?.scrollWidth ?? 0,
+        nameClientWidth: primary?.clientWidth ?? 0,
+        nameScrollWidth: primary?.scrollWidth ?? 0,
         nameSingleLine: name ? getComputedStyle(name).whiteSpace === 'nowrap' : false,
         nameIdentityMatchesNumber: Boolean(
           name

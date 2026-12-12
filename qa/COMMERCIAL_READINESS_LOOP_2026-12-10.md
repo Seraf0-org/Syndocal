@@ -770,3 +770,15 @@ The four gates noted above as failing on the parent commit were diagnosed:
   still open; at 1366 and 1280 wide the popover covers the shelf's last
   card. It now closes Tools before measuring the shelf, as it already did
   before the later Tools steps.
+- Edit > Lighting scene cards: the number sat in its own flex column, so at
+  1280 a name had about 86px of a 147px card and 23 of VL2027's 151 scene
+  names ellipsized at two lines. The number now flows inline at the start
+  of the name and the primary row is the two-line clamp box, so the second
+  line runs under the number; natively 7 names still need a third line and
+  card heights are unchanged. The matrix gate's name-clipping measurement
+  moved from the (now inline) name to that row; `--scene-matrix-only`,
+  `--cue-recall-only` and `check:scene-rename-browser` pass.
+- Failing on the parent with identical failed checks, unchanged here:
+  `--scene-live-modifier-only` (touch strip / flash pad),
+  `--scene-matrix-strip-drag-only` (cross-bank Undo did not settle) and
+  `--scene-settings-only` (six settings-desk checks).

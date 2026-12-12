@@ -638,3 +638,24 @@ a later-drawn fixture's target covered its neighbours' bodies.
   the clip pane is 184px and the monitors 254px. Transport and the Master
   strip stay contained. Static chain 52/52; viewport `--pane-mixer-only`,
   `--edit-ia-video-only`, `--operator-vj-only` pass. Checked natively.
+- Edit > Video clip pane leads with what the operator works with. The Clip
+  Bank now sits directly under the Media Library row, above the Audio In /
+  Auto VJ / Reactive drawers (it was below all three, so at 1280x752 it
+  started off-screen). With no layers and nothing imported the bank has
+  nothing to address, so the mixer shows the first-run / Import card in its
+  place instead of
+  folding it under "Layer transport & capture" below the bank; the card
+  drops the duplicate "Clip Grid 0 clip(s)" column and its 44px "Choose
+  Media & Set Up" button is inside the pane at 1920x1080 (it was 140px below
+  the pane's bottom edge). Once media is imported (VL2027: 2 assets, 0
+  layers) the Media Library row keeps its place above the bank instead, so
+  the card cannot push the assets below the fold.
+- Edit > Video Outputs with no outputs offers "Set up outputs…" (the same
+  jump to Setup > Video as the Perform desk) under "No configured video
+  outputs." instead of a dead end.
+- `--fullscreen-vj` acceptance followed the retired stacked Outputs-over-
+  Layers recipe and a 35px header. The mixer context is one Outputs / Layers
+  tab set in Edit and Fullscreen (see the "share one tabbed context" rule in
+  styles.css) and pane headers use the 32px `--pane-header-h` token, so the
+  gate now asserts exactly one tabbed context pane spanning the context below
+  its tabs (>= 760px wide at 1920x1080) and a >= 32px compact header.

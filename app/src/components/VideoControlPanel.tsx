@@ -181,6 +181,12 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
     (props.clipGrid.firstRunBusy || props.clipGrid.firstRunAvailable || Boolean(props.clipGrid.firstRunError));
   const sourceCreateVisible = () =>
     !props.mixer && !firstRunGuarded() && (props.clipGrid.layers.length > 0 || !props.clipGrid.firstRunAvailable);
+  // An empty show (no layers, nothing imported) leads with the first-run card.
+  // Once media is imported the Media Library row is the next step, so it
+  // keeps its place above the bank.
+  const mixerFirstRun = () =>
+    Boolean(props.mixer) && !props.libraryOnly &&
+    props.clipGrid.layers.length === 0 && props.mediaLibrary.assets.length === 0;
   const importIssues = createMemo(() => props.mediaLibrary.lastImportReport?.entries.filter(
     (entry) => entry.status === "failed" || entry.status === "skipped",
   ) ?? []);
@@ -376,6 +382,16 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
               )}
             </For>
           </div>
+        </Show>
+        {/* With nothing imported the Clip Bank has nothing to address, so
+            the mixer leads with the first-run / import guidance instead of
+            folding it under "Layer transport & capture" below the bank. */}
+        <Show when={mixerFirstRun()}>
+          <VideoClipGridPanel
+            {...props.clipGrid}
+            compact
+            sourceCreateVisible={sourceCreateVisible()}
+          />
         </Show>
         <details class="videoMediaLibraryRail" data-media-library-rail open={props.libraryOnly}
           onDragOver={event => {
@@ -574,6 +590,9 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
           />
         </Show>
         <Show when={!props.libraryOnly}>
+        <Show when={!mixerFirstRun()}>
+          <VideoClipSlotBankPanel {...props.clipSlotBank} />
+        </Show>
         <Show when={props.mixer}>
           <MixerDrawerBar id="audio-in" title="Audio In" status={audioInStatus()} open={audioInOpen()} onToggle={() => toggleDrawer("audio-in")} />
           <LiveAudioInputRail {...props.clipGrid} compact />
@@ -582,7 +601,7 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
           <MixerDrawerBar id="reactive" title="Reactive" status={reactiveStatus()} open={reactiveOpen()} onToggle={() => toggleDrawer("reactive")} />
           <AudioReactiveVjStrip {...props.audioReactive} />
         </Show>
-        <VideoClipSlotBankPanel {...props.clipSlotBank} />
+        <Show when={!mixerFirstRun()}>
         <details class="videoClipLegacyTransport" open={!props.mixer}>
           <summary>Layer transport &amp; capture</summary>
           <VideoClipGridPanel
@@ -591,6 +610,7 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
             sourceCreateVisible={sourceCreateVisible()}
           />
         </details>
+        </Show>
         </Show>
       </section>
       <Show when={!props.libraryOnly}>
@@ -612,7 +632,11 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
             <span>OUTPUTS</span>
           </header>
           </Show>
-          <VideoOutputControlListPanel {...props.outputControls} compact={props.mixer} />
+          <VideoOutputControlListPanel
+            {...props.outputControls}
+            compact={props.mixer}
+            onOpenOutputSetup={props.performContext?.onOpenOutputSetup}
+          />
         </section>
         <section class="videoMixerLayerPane" aria-label="Live video layers" hidden={props.mixer && contextSurface() !== "layers"}>
           <Show when={!props.mixer}>

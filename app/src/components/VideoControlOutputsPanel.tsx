@@ -75,6 +75,8 @@ interface VideoOutputControlListPanelProps {
   renderPlanState: (output: VideoOutputSummary) => VideoOutputRenderPlanStateView;
   windowStatusForOutput: (outputId: number) => VideoOutputWindowStatus | null;
   windowState: (outputId: number) => VideoOutputWindowStateView;
+  /** When set, the empty state offers a direct jump to Setup > Video. */
+  onOpenOutputSetup?: () => void;
 }
 
 export function VideoOutputControlListPanel(props: VideoOutputControlListPanelProps) {
@@ -166,7 +168,23 @@ export function VideoOutputControlListPanel(props: VideoOutputControlListPanelPr
         <span>{props.windowSummary}</span>
         <button onClick={() => void props.onRefreshWindows()}>Check Windows</button>
       </div>
-      <Show when={props.outputs.length > 0} fallback={<span class="emptyState">No configured video outputs.</span>}>
+      <Show
+        when={props.outputs.length > 0}
+        fallback={
+          <Show when={props.onOpenOutputSetup} fallback={<span class="emptyState">No configured video outputs.</span>}>
+            <div class="emptyState emptyStateAction videoOutputsEmptySetup">
+              <span>No configured video outputs.</span>
+              <button
+                type="button"
+                class="primary"
+                data-video-outputs-open-setup
+                title="Add or change screen, NDI, Spout and Syphon outputs in Setup > Video"
+                onClick={() => props.onOpenOutputSetup?.()}
+              >Set up outputs…</button>
+            </div>
+          </Show>
+        }
+      >
         <For each={visibleOutputs()}>
           {(output) => {
             const renderPlanState = () => props.renderPlanState(output);

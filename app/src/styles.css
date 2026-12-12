@@ -40806,6 +40806,12 @@ body.outputBody, body.outputBody #root { background: #000; color: #fff; }
 }
 .app .videoControlPanelMixer .videoMixerTopContent .videoMasterControls .buttonRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .app .videoControlPanelMixer .videoMixerTopContent .videoMasterControls button { min-height: 44px; }
+/* With no layers the mixer leads with the first-run card. The pane header
+   already says "Clips 0 layers", so the Clip Grid header column is dropped
+   and the card spans the pane at its natural height. */
+.app .videoControlPanelMixer .videoMixerClipPane > .videoClipGridPanel.empty { grid-template-columns: minmax(0, 1fr); }
+.app .videoControlPanelMixer .videoMixerClipPane > .videoClipGridPanel.empty > .videoClipGridHeader { display: none; }
+.app .videoControlPanelMixer .videoMixerClipPane > .videoClipGridPanel.empty > .emptyState { grid-column: 1; min-height: 0; }
 /* Control desk toolbar (Edit/Live, page, Scenes) is a header row too. */
 .app .layoutTouch .touchSurfaceToolbar,
 .app .layoutTouch.touchDomainLighting .touchSurfaceToolbar { min-height: var(--pane-header-h); padding: 0; }

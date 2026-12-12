@@ -2518,6 +2518,9 @@ function installAutoVjMockInPage() {
       return packet;
     }
     mock.calls.push({ command, args: clone(args) });
+    // The renderer registers its project transaction owner before any
+    // history-backed command; the other fixture mocks accept it the same way.
+    if (command === "register_project_transaction_owner") return null;
     if (command === "begin_project_transaction") {
       mock.transactionId += 1;
       return mock.transactionId;
@@ -11900,6 +11903,16 @@ async function measure(client, label) {
           lowerPanesSideBySide: Boolean(clips && context && clips.right <= context.left + 1 && Math.abs(clips.top - context.top) <= 1),
           lowerPanesShareBottom: Boolean(clips && context && Math.abs(clips.bottom - context.bottom) <= 1),
           contextStacksOutputsAboveLayers: Boolean(program && layers && Math.abs(program.left - layers.left) <= 1 && Math.abs(program.right - layers.right) <= 1 && program.bottom <= layers.top + 1),
+          // The mixer shows Outputs and Layers as one tabbed context: exactly
+          // one of them is visible, spanning the context pane below its tabs.
+          contextTabbedSinglePane: (() => {
+            const tabs = document.querySelector('.videoMixerContextPane > .videoMixerContextTabs')?.getBoundingClientRect() ?? null;
+            const visible = [program, layers].filter((pane) => pane && pane.width > 0 && pane.height > 0);
+            const pane = visible[0];
+            return Boolean(context && tabs && tabs.height > 0 && visible.length === 1 &&
+              Math.abs(pane.left - context.left) <= 1 && Math.abs(pane.right - context.right) <= 1 &&
+              pane.top >= tabs.bottom - 1 && Math.abs(pane.bottom - context.bottom) <= 1);
+          })(),
         };
       })(),
       videoMixerTopPaneUsability: (() => {
@@ -17237,7 +17250,10 @@ async function runFullscreenVjAcceptanceViewport(client, viewport) {
     result.videoMixerSharedGrid.dividerSpansLower &&
     result.videoMixerSharedGrid.lowerPanesSideBySide &&
     result.videoMixerSharedGrid.lowerPanesShareBottom &&
-    result.videoMixerSharedGrid.contextStacksOutputsAboveLayers;
+    // Outputs and Layers are one tabbed context in Edit and Fullscreen (see
+    // the "share one tabbed context" rule in styles.css); the retired stacked
+    // recipe is no longer the contract.
+    result.videoMixerSharedGrid.contextTabbedSinglePane;
   const requiredTelemetryTokens = ["OVR ", "XRUN ", "C→W ", "I/O ", "BUF ", "CB ", "Q "];
   const checks = focusViewport
     ? {
@@ -17253,8 +17269,7 @@ async function runFullscreenVjAcceptanceViewport(client, viewport) {
         focusPaneWidths:
           (live.videoMixerSharedGrid.clips?.width ?? 0) >= 680 &&
           (live.videoMixerSharedGrid.context?.width ?? 0) >= 760 &&
-          (live.videoMixerSharedGrid.program?.width ?? 0) >= 760 &&
-          (live.videoMixerSharedGrid.layers?.width ?? 0) >= 760,
+          Math.max(live.videoMixerSharedGrid.program?.width ?? 0, live.videoMixerSharedGrid.layers?.width ?? 0) >= 760,
         programMonitorPriority: monitorRatio >= 1.45 && monitorRatio <= 1.58,
         audioDockHeight: live.liveAudioRailHeight >= 84 && live.liveAudioRailHeight <= 96,
         primaryControlTargets: stopped.liveAudioRailPrimaryControlMinHeight >= 32,
@@ -17281,8 +17296,9 @@ async function runFullscreenVjAcceptanceViewport(client, viewport) {
         fullscreenModeApplied: stopped.windowMode === "fullscreen" && live.windowMode === "fullscreen",
         compactHeaderPreserved:
           stopped.visibleVideoMixerOuterHeaderCount === 1 &&
-          stopped.videoMixerOuterHeaderHeight >= 35 &&
-          stopped.videoMixerBodyTopGap >= 35,
+          // Pane headers use the shared --pane-header-h token (32px).
+          stopped.videoMixerOuterHeaderHeight >= 32 &&
+          stopped.videoMixerBodyTopGap >= 32,
         compactAudioDockPreserved: live.liveAudioRailHeight >= 56 && live.liveAudioRailHeight <= 64,
         compactMonitorBalance: Math.abs(live.videoMonitorProgramWidth - live.videoMonitorPreviewWidth) <= 2,
         telemetryPresent: liveAudio.liveAudioRailTelemetryBadgeCount === 6,

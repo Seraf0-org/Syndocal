@@ -611,3 +611,15 @@ a later-drawn fixture's target covered its neighbours' bodies.
 - Edit > Video clip pane header puts the title and count on one line
   ("Clips  0 layers"), matching "Media Library  2 assets" below it; the row
   keeps its 40px contract. Checked natively.
+- Edit > Video Master is a narrow vertical strip (132px: readout, vertical
+  Level fader, Out / Full at 44px) beside the transport instead of a 432px
+  pane holding one horizontal slider and two 23px buttons above empty space.
+  The transport keeps its 264px column, so Preview and Program grow from
+  270px to 420px wide at 1280x752. Checked natively in VL2027.
+  Viewport `--pane-mixer-only`, `--edit-ia-video-only` and
+  `--operator-vj-only` pass; theme check passes. `--fullscreen-vj`
+  (sharedTwoRowGrid / focusPaneWidths at 1920x1080, compactHeaderPreserved at
+  1366x768 and 1280x720) and `--vj-empty` fail identically with this change
+  stashed, so they predate it. `check-control-upper-workspaces-browser.mjs`
+  cannot start headless Chrome or Edge on this machine (browser exits before
+  DevToolsActivePort), so it was not run.

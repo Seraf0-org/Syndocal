@@ -40781,6 +40781,31 @@ body.outputBody, body.outputBody #root { background: #000; color: #fff; }
 .app .videoControlPanelMixer .videoMixerContextPane > .videoMixerLayerPane:not([hidden]) { display: block; overflow: hidden auto; }
 .app .videoControlPanelMixer .videoMixerContextPane > .videoMixerLayerPane .videoLayerList { overflow: visible; }
 .app .videoControlPanelMixer .videoMixerContextTabs { padding: 0; gap: 0; }
+/* Master is one fader, so it stands as a narrow vertical strip beside the
+   transport, like a mixer's master channel. The transport keeps its width and
+   the freed width goes to the Preview and Program monitors. */
+.app .videoControlPanelMixer .videoMixerTopContent { grid-template-columns: minmax(0, 1fr) 132px; }
+.app .videoControlPanelMixer .videoMixerTopContent > .liveVideoMonitorPanel { grid-template-columns: minmax(0, 1fr) 264px; }
+.app .videoControlPanelMixer .videoMixerTopContent > .videoMasterControls {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-content: stretch;
+  overflow: hidden;
+  margin: 6px 6px 6px 0;
+}
+.app .videoControlPanelMixer .videoMixerTopContent .videoMasterFader {
+  grid-template-rows: auto minmax(0, 1fr);
+  justify-items: center;
+  min-height: 0;
+}
+.app .videoControlPanelMixer .videoMixerTopContent .videoMasterFader input {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 28px;
+  height: 100%;
+  min-height: 0;
+}
+.app .videoControlPanelMixer .videoMixerTopContent .videoMasterControls .buttonRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.app .videoControlPanelMixer .videoMixerTopContent .videoMasterControls button { min-height: 44px; }
 /* Control desk toolbar (Edit/Live, page, Scenes) is a header row too. */
 .app .layoutTouch .touchSurfaceToolbar,
 .app .layoutTouch.touchDomainLighting .touchSurfaceToolbar { min-height: var(--pane-header-h); padding: 0; }

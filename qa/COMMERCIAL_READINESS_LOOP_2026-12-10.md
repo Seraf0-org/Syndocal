@@ -673,3 +673,33 @@ a later-drawn fixture's target covered its neighbours' bodies.
   timeline_runtime }` envelope. Under load right after other gates its
   "Program audio default-device config registration" wait (2.5 s) can time
   out once; two immediate reruns passed.
+
+### Control and Setup density pass (2026-12-12)
+
+- Control FADERS header: the EDIT / eye / LIVE write toggle is three 48px
+  segments plus a border on each side (146px), but its header slot was
+  124px, so LIVE was clipped past the window edge at 1280px in Control >
+  Lighting and Control > Both. The slot is now 146px in the base, 1500px and
+  timeline-desk rules.
+- Control > Both no longer scrolls at 1280x752 (grid 302/220 before, 216/216
+  after in the browser preview): card titles read on one line, each master
+  is one row (label, slider, value), the Video detail cells read inline, and
+  Back / GO / Release get 96px widths (GO was 34px). Targets stay 48px tall.
+- Control > Timeline cue list rows use the 32px cue-row density the owner
+  allowed for Scene / Props / Cue rows: one line (number, label, cue list,
+  fade, badge) instead of two-line 56px cards; natively at 1280x752 the
+  144px list shows four whole cues where two and a half did.
+- Native check (VL2027, 1280x752): LIVE segment right edge 1275 in Control
+  > Lighting and Both; Both grid 216/216; Setup > Video tools at x330 beside
+  the Outputs list, Add display output bottom 327.
+- Setup > Video with no output selected: the status column is only a
+  heading, so Compositions / New Output move up beside the Outputs list
+  instead of wrapping below it; "Add display output" is visible without
+  scrolling at 1280x752.
+- Checks: static chain 52/52; `--cue-recall-only` and
+  `--live-desk-header-only` pass. `--control-mode-surface-only` (5 fail /
+  1 pass), `--workspace-operator-only` (fullOverlay, 5 fail),
+  `--live-edit-types-only` (legacyTargetSummaryRowRemovedForMultipleSelection,
+  5 fail) and `--control-stage-chrome-only` (waitForApp error after 1 pass)
+  fail with the same labels on the parent commit with these changes stashed,
+  so they predate this pass and are left for a separate fix.

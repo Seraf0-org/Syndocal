@@ -176,7 +176,7 @@
   .controlContextPane:has(> .faders.timelineDesk-show)
   .controlFaderWriteHeader {
   order: 0;
-  flex: 0 0 124px;
+  flex: 0 0 146px;
 }
 
 .layoutSharedWorkspace.layoutControl.controlModeLive
@@ -31743,7 +31743,8 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   flex-flow: row nowrap;
   align-items: center;
   align-self: center;
-  min-width: 124px;
+  /* Three 48px segments plus the 1px border on each side. */
+  min-width: 146px;
   max-width: 420px;
   height: 24px;
   min-height: 24px;
@@ -31962,7 +31963,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   }
 
   .controlFaderWriteHeader {
-    flex: 0 1 124px;
+    flex: 0 1 146px;
   }
 
   .controlFaderWriteHeader.edit {
@@ -41115,6 +41116,39 @@ strong, b { font-weight: var(--fw-text); }
   min-height: 48px;
 }
 
+/* Both is a one-glance live overview: it must not scroll at 1280x752.
+   Card titles read on one line ("LIGHTING  Live cue"), each master puts its
+   label, 48px slider and value on one row, the Video detail cells read
+   inline, and Back / GO / Release get real widths instead of hugging their
+   labels (GO was 34px wide). Touch targets stay 48px tall. */
+.layoutControl.controlModeBoth .controlBothGrid {
+  padding-block: 6px;
+}
+.layoutControl.controlModeBoth .controlBothCardHeader > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.layoutControl.controlModeBoth .controlBothActionRow > button {
+  min-width: 96px;
+}
+.layoutControl.controlModeBoth .controlBothMasterControl {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "label slider value";
+  gap: 12px;
+}
+.layoutControl.controlModeBoth .controlBothMasterControl > span { grid-area: label; }
+.layoutControl.controlModeBoth .controlBothMasterControl > output { grid-area: value; min-width: 4ch; text-align: right; }
+.layoutControl.controlModeBoth .controlBothMasterControl > input { grid-area: slider; grid-column: auto; }
+.layoutControl.controlModeBoth .controlBothVideoTruth > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
 .app .layoutControl.controlModeBoth .controlBothPanel > .workspacePaneHeader {
   height: auto;
   min-height: 48px;
@@ -41159,6 +41193,21 @@ strong, b { font-weight: var(--fw-text); }
 .app .layoutSetup.setupMode-video .videoOutputSetupShell > .videoOutputNoSelection h3,
 .app .layoutSetup.setupMode-video .videoOutputSetupShell > .videoOutputNoSelection p {
   margin: 0;
+}
+
+/* With no output selected the status column is only a heading, so the
+   Compositions / New Output tools move up beside the Outputs list instead
+   of wrapping below it and leaving the right side of the desk empty. */
+.app .layoutSetup.setupMode-video .videoOutputSetupShell:has(> .videoOutputNoSelection) {
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: start;
+}
+.app .layoutSetup.setupMode-video .videoOutputSetupShell:has(> .videoOutputNoSelection) > .videoSetupRoutingPane {
+  grid-row: 1 / span 2;
+}
+.app .layoutSetup.setupMode-video .videoOutputSetupShell:has(> .videoOutputNoSelection) > [data-video-setup-tools] {
+  grid-column: 2;
+  grid-row: 2;
 }
 
 .app .layoutSetup.setupMode-video .videoOutputDeckList {

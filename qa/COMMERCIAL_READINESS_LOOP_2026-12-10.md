@@ -759,6 +759,14 @@ The four gates noted above as failing on the parent commit were diagnosed:
 - `--timeline-expansion-only` failed on its parent with a stale 47-49px
   arranger header range; c9a47c72 set that row to 46px, so it now expects
   45-47px like the sibling check fixed in 3981bcf7.
-- Still failing on its parent and unchanged here: `--timeline-slim-only`
-  (two-line block labels, implicit-layer block contract, source shelf
-  local scroll at two viewports).
+- `--timeline-slim-only` (failing since at least the Sources rework noted
+  above) passes again. Two-line blocks: the 28px block gives each line a
+  14px band, and the 13px text floor gives a ~17.5px em box, so the old
+  em-box containment test could never pass; the check now requires the
+  label's centre in the upper half, the duration's in the lower half, and at
+  least 10px between them (the font floor check is unchanged). This also
+  clears the implicit-layer block contract. Shelf scroll: the checker opened
+  the Tools popover to count its controls and measured the shelf with it
+  still open; at 1366 and 1280 wide the popover covers the shelf's last
+  card. It now closes Tools before measuring the shelf, as it already did
+  before the later Tools steps.

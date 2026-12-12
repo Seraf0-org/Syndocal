@@ -30006,8 +30006,14 @@ async function measureTimelineSlimVisual(client) {
         (label.textContent || '').trim().length > 0 &&
         (duration.textContent || '').trim().length > 0 &&
         labelRect && durationRect &&
-        labelRect.bottom <= durationRect.top + 1 &&
-        labelRect.top >= bodyRect.top - 1 && durationRect.bottom <= bodyRect.bottom + 1
+        // Each line is centred in its own half of the block. A 13px floor gives a
+        // ~17.5px em box, which cannot sit inside a 14px band of the 28px block,
+        // so compare line centres rather than em boxes.
+        (labelRect.top + labelRect.bottom) / 2 >= bodyRect.top - 1 &&
+        (labelRect.top + labelRect.bottom) / 2 <= bodyRect.top + bodyRect.height / 2 + 1 &&
+        (durationRect.top + durationRect.bottom) / 2 >= bodyRect.top + bodyRect.height / 2 - 1 &&
+        (durationRect.top + durationRect.bottom) / 2 <= bodyRect.bottom + 1 &&
+        (durationRect.top + durationRect.bottom) / 2 - (labelRect.top + labelRect.bottom) / 2 >= 10
       );
       return {
         height: bodyRect.height,
@@ -32555,6 +32561,9 @@ async function runTimelineSlimViewport(client, viewport, recycleClient = null) {
   const initialShelfState = await readTimelineInitialShelfState(client);
   const sourceShelfSceneCards = await measureTimelineSourceShelfSceneCards(client);
   const visual = await measureTimelineSlimVisual(client);
+  // The Tools popover was opened above to count its controls; at 1366 and
+  // 1280 wide it covers the shelf, so close it before the shelf is measured.
+  await setTimelineToolsDisclosureOpen(client, false);
   const sourceShelfMediaDisclosurePrepared = await showTimelineSourceShelfMedia(client);
   const sourceShelf = await measureTimelineSourceShelf(client);
   const sourceShelfFocus = await focusTimelineSourceShelf(client);

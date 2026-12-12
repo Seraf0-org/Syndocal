@@ -419,3 +419,15 @@ fn full_rig_shares_four_floor_posts() {
     assert_eq!(v.stage.posts.len(), 1);
     assert_eq!(v.stage.posts[0].foot[1], -0.42);
 }
+
+#[test]
+fn edit_without_switching_on_work_lights() {
+    let mut v = demo();
+    v.open(Path::new(SAMPLE)).unwrap();
+    v.editor.enabled = true;
+    assert_eq!(v.camera([960, 540])[5][0], 0.);
+    v.work = true;
+    assert_eq!(v.camera([960, 540])[5][0], 1.);
+    v.inspect(0).unwrap();
+    assert_eq!(v.camera([960, 540])[5][0], 2.);
+}

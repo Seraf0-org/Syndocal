@@ -3,7 +3,8 @@ use visualizer::VisualizerScene;
 
 pub type V = [f32; 3];
 pub type Vertex = [f32; 10];
-pub type Light = [f32; 12];
+// Origin, axis, RGB and the plane of the first opaque stage surface.
+pub type Light = [f32; 16];
 const Y: V = [0., 1., 0.];
 const Z: V = [0., 0., 1.];
 const STEEL: V = [0.36, 0.42, 0.5];
@@ -151,6 +152,7 @@ impl Stage {
     pub fn new(scene: &VisualizerScene, demo: bool, style: &crate::structure::Style) -> Self {
         use crate::structure::{Post, Support};
         let mut posts = Vec::new();
+        let mut room = crate::room::Room::default();
         let mut mesh = Batch::default();
         let mut min = vec3(scene.bounds.min);
         let mut max = vec3(scene.bounds.max);
@@ -287,6 +289,13 @@ impl Stage {
                         },
                     );
                     let bottom = style.bottoms.get(&o.id).copied().unwrap_or(0.);
+                    let gain = if o.kind == Mask { 0.26 } else { 0.9 };
+                    room.panel(
+                        p(0., (h + bottom) * 0.5, 0.),
+                        [w, h - bottom, d],
+                        a,
+                        mul(tint.unwrap_or([1.; 3]), gain),
+                    );
                     mesh.block(
                         p(0., (h + bottom) * 0.5, 0.),
                         [w, h - bottom, d],
@@ -309,7 +318,17 @@ impl Stage {
                         0.42
                     };
                     let col = tint.map_or(SHELL, |t| add(SHELL, mul(t, 0.085)));
-                    mesh.block(p(0., top - h / 2., 0.), [w, h, d], col, 1., a);
+                    let pos = p(0., top - h / 2., 0.);
+                    let size = [w, h, d];
+                    if w.max(d) > 0.25 {
+                        room.panel(
+                            pos,
+                            size,
+                            a,
+                            tint.map_or([0.67; 3], |t| add([0.25; 3], mul(t, 0.55))),
+                        );
+                    }
+                    mesh.block(pos, size, col, 1., a);
                     if demo {
                         // Black skirt, a metal lip and individual deck panels.
                         mesh.block(p(0., top - 0.045, d / 2.), [w, 0.045, 0.022], TRIM, 6., a);
@@ -351,6 +370,12 @@ impl Stage {
         }
         for s in &scene.video_surfaces {
             let p = vec3(s.position);
+            room.panel(
+                p,
+                [s.width, s.height, 0.04],
+                s.rotation_deg.to_radians(),
+                [0.44; 3],
+            );
             let color = if s.enabled && !s.blackout {
                 mul([0.065, 0.3, 0.55], s.opacity)
             } else {
@@ -376,6 +401,12 @@ impl Stage {
         let scale = span[0].max(span[2]).max(span[1] * 1.6).max(6.);
         if !demo || !has_deck {
             let floor = if has_deck { -0.42 } else { 0. };
+            room.panel(
+                [center[0], floor - 0.09, center[2]],
+                [scale * 1.35, 0.18, scale * 1.35],
+                0.,
+                [0.46; 3],
+            );
             mesh.block(
                 [center[0], floor - 0.09, center[2]],
                 [scale * 1.35, 0.18, scale * 1.35],
@@ -385,6 +416,8 @@ impl Stage {
             );
         }
         if demo {
+            room.panel([0., 4.25, -5.5], [20., 9.5, 0.08], 0., [0.22; 3]);
+            room.panel([0., -0.55, 0.], [39., 0.14, 30.], 0., [0.35; 3]);
             // Overlapping pleats of a matte black upstage drape.
             for i in 0..360 {
                 let corner = |j: i32, y: f32| {
@@ -412,10 +445,11 @@ impl Stage {
                 0.,
             );
         }
+        room.bounds(center, span);
         Self {
             posts,
             mesh,
-            rig: Default::default(),
+            rig: crate::rig::Rig::empty(room),
             center,
             span,
             scale,

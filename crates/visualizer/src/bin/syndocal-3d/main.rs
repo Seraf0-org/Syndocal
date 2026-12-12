@@ -14,6 +14,7 @@ mod pick;
 mod profile;
 mod remount;
 mod rig;
+mod room;
 mod show;
 mod structure;
 #[cfg(test)]
@@ -337,7 +338,7 @@ impl Viewer {
             [
                 if self.inspect.is_some() {
                     2.
-                } else if self.work || self.editor.enabled {
+                } else if self.work {
                     1.
                 } else {
                     0.
@@ -458,7 +459,7 @@ fn options() -> Result<Options> {
             }
             "--smoke" => smoke = true,
             "--version" => {
-                println!("Syndocal 3D 0.4.0");
+                println!("Syndocal 3D 0.4.1");
                 std::process::exit(0);
             }
             _ if arg.to_lowercase().ends_with(".sdc") => v.open(Path::new(&arg))?,

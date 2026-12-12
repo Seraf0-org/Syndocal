@@ -93,6 +93,7 @@ struct Lamp {
 }
 #[derive(Default)]
 pub struct Rig {
+    pub room: crate::room::Room,
     parts: Vec<Part>,
     lamps: Vec<Lamp>,
     pub truss_height: f32,
@@ -100,6 +101,12 @@ pub struct Rig {
     pub poses: Vec<Pose>,
 }
 impl Rig {
+    pub fn empty(room: crate::room::Room) -> Self {
+        Self {
+            room,
+            ..Self::default()
+        }
+    }
     pub fn center(&self, i: usize) -> V {
         self.lamps[i].center
     }
@@ -140,6 +147,7 @@ impl Rig {
         // Match Stage::new before the screen and video extents expand the bounds.
         let mut rig = Self {
             truss_height: scene.bounds.max.y.max(3.) + 0.72,
+            room: std::mem::take(&mut stage.rig.room),
             ..Self::default()
         };
         for (id, f) in show.source_ids.iter().zip(&show.patch.fixtures) {
@@ -382,6 +390,10 @@ impl Rig {
                     g,
                     b1,
                     end,
+                    0.,
+                    0.,
+                    0.,
+                    0.,
                 ]);
             };
             if demo && laser {

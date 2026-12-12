@@ -5,6 +5,7 @@ use super::{
 use wgpu::{util::DeviceExt, *};
 
 const HDR: TextureFormat = TextureFormat::Rgba16Float;
+const NORMAL: TextureFormat = TextureFormat::Rgba8Unorm;
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 pub type Camera = [[f32; 4]; 7];
 
@@ -16,6 +17,7 @@ pub struct Gpu {
     beam: RenderPipeline,
     post: RenderPipeline,
     camera: Buffer,
+    indirect: Buffer,
     lights: Buffer,
     scene: Buffer,
     poses: Buffer,
@@ -27,6 +29,7 @@ pub struct Gpu {
 struct Targets {
     dims: [u32; 2],
     color: TextureView,
+    normals: TextureView,
     direct: TextureView,
     volume: TextureView,
     glow: TextureView,
@@ -80,6 +83,21 @@ fn pipeline(
         dst_factor: BlendFactor::One,
         operation: BlendOperation::Add,
     };
+    let targets = [
+        Some(ColorTargetState {
+            format,
+            blend: (pass == "beam").then_some(BlendState {
+                color: add,
+                alpha: add,
+            }),
+            write_mask: ColorWrites::ALL,
+        }),
+        Some(ColorTargetState {
+            format: NORMAL,
+            blend: None,
+            write_mask: ColorWrites::ALL,
+        }),
+    ];
     device.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(pass),
         layout: None,
@@ -93,14 +111,7 @@ fn pipeline(
             module: shader,
             entry_point: Some(&format!("{pass}_fs")),
             compilation_options: Default::default(),
-            targets: &[Some(ColorTargetState {
-                format,
-                blend: (pass == "beam").then_some(BlendState {
-                    color: add,
-                    alpha: add,
-                }),
-                write_mask: ColorWrites::ALL,
-            })],
+            targets: &targets[..if pass == "solid" { 2 } else { 1 }],
         }),
         primitive: Default::default(),
         depth_stencil: (pass == "solid").then_some(DepthStencilState {
@@ -164,7 +175,7 @@ impl Gpu {
             &[VertexBufferLayout {
                 array_stride: std::mem::size_of::<Light>() as u64,
                 step_mode: VertexStepMode::Instance,
-                attributes: &vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4],
+                attributes: &vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4],
             }],
         );
         let bloom = pipeline(&device, &shader, "bloom", HDR, &[]);
@@ -174,6 +185,11 @@ impl Gpu {
         let camera = buffer(
             &device,
             std::mem::size_of::<Camera>() as u64,
+            BufferUsages::UNIFORM,
+        );
+        let indirect = buffer(
+            &device,
+            std::mem::size_of::<crate::room::Samples>() as u64,
             BufferUsages::UNIFORM,
         );
         let lights = buffer(&device, 4096, BufferUsages::VERTEX);
@@ -186,6 +202,7 @@ impl Gpu {
             beam,
             post,
             camera,
+            indirect,
             lights,
             scene,
             poses,
@@ -208,6 +225,8 @@ impl Gpu {
         let d = &self.device;
         let color =
             texture(d, dims, HDR, TextureUsages::TEXTURE_BINDING).create_view(&Default::default());
+        let normals = texture(d, dims, NORMAL, TextureUsages::TEXTURE_BINDING)
+            .create_view(&Default::default());
         let direct =
             texture(d, dims, HDR, TextureUsages::TEXTURE_BINDING).create_view(&Default::default());
         let volume = texture(
@@ -253,12 +272,25 @@ impl Gpu {
             binding: 1,
             resource: BindingResource::TextureView(&depth),
         };
-        let solid = group(&self.solid, std::slice::from_ref(&uniform));
+        let solid = group(
+            &self.solid,
+            &[
+                uniform.clone(),
+                BindGroupEntry {
+                    binding: 8,
+                    resource: self.indirect.as_entire_binding(),
+                },
+            ],
+        );
         let beam = group(
             &self.beam,
             &[
                 uniform.clone(),
                 z.clone(),
+                BindGroupEntry {
+                    binding: 9,
+                    resource: BindingResource::TextureView(&normals),
+                },
                 BindGroupEntry {
                     binding: 2,
                     resource: BindingResource::TextureView(&color),
@@ -335,6 +367,7 @@ impl Gpu {
         Targets {
             dims,
             color,
+            normals,
             direct,
             volume,
             glow,
@@ -356,6 +389,12 @@ impl Gpu {
         rig: &crate::rig::Rig,
     ) {
         let dims = [camera[4][0] as u32, camera[4][1] as u32];
+        let (indirect, active) = rig.room.sample(lights, camera[4][3]);
+        camera[5][1] = active as f32;
+        if active > 0 {
+            self.queue
+                .write_buffer(&self.indirect, 0, bytemuck::cast_slice(&indirect));
+        }
         // Under high fill pressure, shade only broad wash volumes at half
         // resolution. Laser cores, narrow beams and solids stay native.
         let broad = |l: &Light| l[3] > 0. && l[11] >= 0.45;
@@ -409,16 +448,20 @@ impl Gpu {
             if index == 2 && count == 0 {
                 continue;
             }
-            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(RenderPassColorAttachment {
+            let attachment = |view| {
+                Some(RenderPassColorAttachment {
                     view,
                     resolve_target: None,
                     ops: Operations {
                         load: LoadOp::Clear(Color::TRANSPARENT),
                         store: StoreOp::Store,
                     },
-                })],
+                })
+            };
+            let attachments = [attachment(view), attachment(&t.normals)];
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: None,
+                color_attachments: &attachments[..if index == 0 { 2 } else { 1 }],
                 depth_stencil_attachment: (index == 0).then_some(
                     RenderPassDepthStencilAttachment {
                         view: &t.depth,

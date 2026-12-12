@@ -2,7 +2,7 @@
 struct View {
     eye:vec4f, right:vec4f, up:vec4f, forward:vec4f,
     frame:vec4f, // dimensions, time, haze density
-    env:vec4f,   // work / inspection, reserved, scale, gamma
+    env:vec4f,   // work / inspection, indirect sample count, scale, gamma
     selection:vec4f,
 }
 @group(0) @binding(0) var<uniform> cam: View;
@@ -13,6 +13,9 @@ struct View {
 @group(0) @binding(5) var volume:texture_2d<f32>;
 @group(0) @binding(6) var glow:texture_2d<f32>;
 @group(0) @binding(7) var halo_tex:texture_2d<f32>;
+struct Bounce { position:vec4f, color:vec4f }
+@group(0) @binding(8) var<uniform> bounce:array<Bounce,18>;
+@group(0) @binding(9) var normals:texture_2d<f32>;
 const NEAR=0.025;
 
 fn view(p:vec3f)->vec3f {
@@ -52,7 +55,28 @@ struct Solid {
 fn spec(n:vec3f,l:vec3f,v:vec3f,p:f32)->f32 {
     return pow(max(0.,dot(normalize(l+v),n)),p);
 }
-@fragment fn solid_fs(v:Solid)->@location(0) vec4f {
+struct Surface {
+    @location(0) radiance:vec4f,
+    @location(1) normal:vec4f,
+}
+// Stage-space irradiance. Keep the source direction for the broad, colored
+// highlights on the truss even if the emitter itself is behind the camera.
+fn bounced(p:vec3f,n:vec3f,eye:vec3f,albedo:vec3f,polish:f32)->vec3f {
+    var sum=vec3f(0.);
+    let reflection=reflect(-eye,n);
+    for(var i=0u;i<u32(cam.env.y);i++){
+        let delta=bounce[i].position.xyz-p;
+        let d2=dot(delta,delta);
+        let l=delta*inverseSqrt(max(d2,1e-6));
+        let grazing=0.18+0.82*max(dot(n,l),0.);
+        let h=max(dot(reflection,l),0.);
+        let h4=h*h*h*h;
+        let specular=polish*(0.06+1.12*h4*h4);
+        sum+=bounce[i].color.rgb*(albedo*grazing+specular)/(1.12+d2);
+    }
+    return sum;
+}
+@fragment fn solid_fs(v:Solid)->Surface {
     let p=v.pos;
     let n=normalize(v.normal);
     let eye=normalize(cam.eye.xyz-p);
@@ -74,7 +98,7 @@ fn spec(n:vec3f,l:vec3f,v:vec3f,p:f32)->f32 {
     let highlights=spec(n,key,eye,shine)*warm*0.52+spec(n,rim,eye,shine)*cool*1.6+
         spec(n,fill,eye,shine)*cool*0.34;
     let polish=select(select(0.095,0.54,metal),0.87,glass);
-    let level=select(0.22,0.76,cam.env.x>0.5);
+    let level=select(0.057,0.76,cam.env.x>0.5);
     var albedo=v.color.rgb;
     if k==4. {albedo=vec3f(0.012,0.032,0.055);}
     var col=level*(diffuse*albedo+(highlights+cool*fres*0.14)*polish);
@@ -92,13 +116,17 @@ fn spec(n:vec3f,l:vec3f,v:vec3f,p:f32)->f32 {
     if k==2. {col*=0.31;}
     let uv=p.xz*vec2f(0.5,1.);
     let tile=abs(fract(uv-0.5)-0.5)/max(fwidth(uv),vec2f(0.0001));
-    if k==1. && n.y>0.95 {
+    let floor=k==1. && n.y>0.95;
+    if floor {
         let seam=smoothstep(0.04,0.66,min(tile.x,tile.y));
         let rough=noise(p.xz*vec2f(15.,62.));
-        col=albedo*level*vec3f(0.41,0.48,0.69)*(0.84+0.3*rough)*(0.65+0.35*seam);
-        return vec4f(col,2.);
+        albedo*=(0.84+0.3*rough)*(0.65+0.35*seam);
+        col=albedo*level*vec3f(0.41,0.48,0.69);
     }
-    return vec4f(col,1.);
+    if !inspection && k!=3. {
+        col+=bounced(p,n,eye,albedo,select(polish,0.20,floor));
+    }
+    return Surface(vec4f(col,select(1.,2.,floor)),vec4f(n*0.5+0.5,polish));
 }
 
 struct Light {
@@ -107,14 +135,18 @@ struct Light {
     @location(1) @interpolate(flat) axis:vec4f,
     @location(2) @interpolate(flat) light:vec4f,
     @location(3) @interpolate(flat) reduced:u32,
+    @location(4) @interpolate(flat) plane:vec4f,
+    @location(5) @interpolate(flat) deck:f32,
 }
 @vertex fn beam_vs(@builtin(vertex_index) i:u32,@location(0) origin:vec4f,
-                   @location(1) axis:vec4f,@location(2) light:vec4f)->Light {
+                   @location(1) axis:vec4f,@location(2) light:vec4f,@location(3) plane:vec4f)->Light {
     let mirror=(i/6u)%2u!=0u;
     let signY=select(1.,-1.,mirror);
     let flip=vec4f(1.,signY,1.,1.);
-    let a=view(origin.xyz*flip.xyz);
-    let b=view((origin.xyz+axis.xyz*axis.w)*flip.xyz);
+    let deck=select(0.,origin.y-plane.w,plane.y>0.99);
+    let reflected=origin*flip+vec4f(0.,select(0.,2.*deck,mirror),0.,0.);
+    let a=view(reflected.xyz);
+    let b=view(reflected.xyz+axis.xyz*flip.xyz*axis.w);
     let corner=array<vec2f,6>(vec2f(0,-1),vec2f(1,-1),vec2f(0,1),vec2f(0,1),vec2f(1,-1),vec2f(1,1))[i%6u];
     var pos=vec2f(-2.);
     let extra=select(0.,0.13,mirror);
@@ -133,8 +165,8 @@ struct Light {
     } else if max(a.z,b.z)+light.w>0. {
         pos=vec2f(corner.x*2.-1.,corner.y);
     }
-    if mirror && (origin.w<0. || (cam.eye.w>0.5 && light.w>2.6) || origin.y<0.) {pos=vec2f(-2.);}
-    return Light(vec4f(pos,0.,1.),origin*flip,axis*flip,light,i/6u);
+    if mirror && (origin.w<0. || (cam.eye.w>0.5 && light.w>2.6) || origin.y<deck) {pos=vec2f(-2.);}
+    return Light(vec4f(pos,0.,1.),reflected,axis*flip,light,i/6u,plane*flip,deck);
 }
 
 fn density(p:vec3f)->f32 {
@@ -158,8 +190,8 @@ fn density(p:vec3f)->f32 {
     let px=vec2i(uv*cam.frame.xy);
     let surfaceDist=NEAR*length(line)/max(1.-textureLoad(depth,px,0),1e-7);
     let hitPos=cam.eye.xyz+dir*surfaceDist;
-    if mirror && (abs(hitPos.y)>0.012 || textureLoad(hdr,px,0).a<1.5) {discard;}
-    let deckDist=cam.eye.y/max(1e-7,-dir.y);
+    if mirror && (abs(hitPos.y-v.deck)>0.012 || textureLoad(hdr,px,0).a<1.5) {discard;}
+    let deckDist=(cam.eye.y-v.deck)/max(1e-7,-dir.y);
     let rel=v.start.xyz-cam.eye.xyz;
     let f=v.axis.xyz;
     let extent=v.axis.w;
@@ -171,9 +203,15 @@ fn density(p:vec3f)->f32 {
     let ortho=dir-f*mu;
     let ds=max(dot(ortho,ortho),1e-9);
     let ends=(along+vec2f(0.,extent))/select(mu,1e-7,abs(mu)<1e-7);
-    let lo=max(select(NEAR,deckDist,mirror),min(ends.x,ends.y));
-    let maxDist=select(min(surfaceDist,deckDist+0.004),1e4,mirror);
-    let hi=min(maxDist,max(ends.x,ends.y));
+    var lo=max(select(NEAR,deckDist,mirror),min(ends.x,ends.y));
+    var hi=min(select(surfaceDist,1e4,mirror),max(ends.x,ends.y));
+    // Clip the shaft against the first receiver in light space, including
+    // oblique spots. A camera-depth test alone lets light cross the stage.
+    let side=v.plane.w-dot(rel,v.plane.xyz);
+    let rate=dot(dir,v.plane.xyz);
+    if rate>1e-6 {lo=max(lo,(-0.004-side)/rate);}
+    else if rate< -1e-6 {hi=min(hi,(-0.004-side)/rate);}
+    else if side< -0.004 {discard;}
     if lo>=hi {discard;}
     let center=clamp(dot(rel-f*along,ortho)/ds,lo,hi);
     let at=center*mu-along;
@@ -225,7 +263,7 @@ fn density(p:vec3f)->f32 {
     energy*=transmit*cam.frame.w;
     // Source attenuation and footprint use the same lens, angle and depth as the shaft.
     let reach=surfaceDist*mu-along;
-    if !mirror && reach>0.03 && reach<extent && surfaceDist<=deckDist+0.01 {
+    if !mirror && reach>0.03 && reach<extent && side+rate*surfaceDist>= -0.009 {
         let size=r+slope*reach;
         let impact=dir*surfaceDist-rel;
         let radial=length(impact-f*reach)/max(size,pixel);
@@ -234,8 +272,11 @@ fn density(p:vec3f)->f32 {
             let floor=surface.a>1.5;
             let footprint=(1.-smoothstep(select(0.67,0.33,slope>0.09),1.,radial))*(1.-0.52*radial*radial);
             let rough=0.7+0.45*noise((cam.eye.xyz+dir*surfaceDist).xz*vec2f(37.,119.));
-            let sheen=pow(max(0.,dot(reflect(f,vec3f(0,1,0)),-dir)),24.);
-            let brdf=select(0.4,rough*(max(-f.y,0.)+sheen*2.6),floor);
+            let packed=textureLoad(normals,px,0);
+            let n=normalize(packed.xyz*2.-1.);
+            let facing=max(-dot(n,f),0.);
+            let sheen=pow(max(0.,dot(reflect(f,n),-dir)),select(36.,24.,floor));
+            let brdf=select(0.65*facing+packed.w*sheen*2.3,rough*(facing+sheen*2.6),floor);
             energy+=footprint*brdf*select(3.2/(1.+6.7*size*size),8.,laser)*exp(-0.025*reach);
         }
     }

@@ -90,7 +90,7 @@ fn menus(window: &Window) -> Result<Menu> {
         (
             "Look",
             &[
-                ("work", "Work lights      B"),
+                ("work", "作業灯を切替      B"),
                 ("lasers", "Show / hide lasers      L"),
                 ("less", "Less haze      −"),
                 ("more", "More haze      +"),
@@ -617,7 +617,12 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
                         status
                     };
                     let mark = if v.editor.dirty { "*" } else { "" };
-                    window.set_title(&format!("Syndocal 3D {mark}   |   {}   {source}   {sync_note}   {message}   ·   {status}   ·   {} rays   ·   Haze {:.0}%{fps}",v.name,v.lights.len(),v.haze*100.));
+                    let work = if v.work && v.inspect.is_none() {
+                        " · 作業灯 ON (B)"
+                    } else {
+                        ""
+                    };
+                    window.set_title(&format!("Syndocal 3D {mark}{work}   |   {}   {source}   {sync_note}   {message}   ·   {status}   ·   {} rays   ·   Haze {:.0}%{fps}",v.name,v.lights.len(),v.haze*100.));
                     if !fps.is_empty() {
                         stats = now;
                         frames = 0;

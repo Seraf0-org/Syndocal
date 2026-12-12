@@ -3439,13 +3439,23 @@ h3 {
 
 .agentAuthorityPanel > .panelHeader > div {
   display: flex;
-  align-items: baseline;
+  align-self: stretch;
+  align-items: center;
   gap: 10px;
   min-width: 0;
+  padding-inline: 12px;
 }
 
-.agentAuthorityPanel > .panelHeader h2 {
+/* The pane-title bar belongs to the eyebrow + title pair, as it does on the
+   direct-child h2 of every other pane header; on the bare h2 it sat on the
+   first letter. */
+.app .agentAuthorityPanel > .panelHeader > div {
+  box-shadow: inset var(--pane-bar) 0 0 var(--pane-bar-color, var(--pane-bar-idle));
+}
+
+.app .agentAuthorityPanel > .panelHeader h2 {
   margin: 0;
+  box-shadow: none;
 }
 
 .agentAuthoritySection {

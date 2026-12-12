@@ -5962,6 +5962,7 @@ name = "visualizer"
 version = "1.2.0-rc.3"
 dependencies = [
  "bytemuck",
+ "gdtf",
  "image",
  "io",
  "muda",

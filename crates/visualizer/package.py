@@ -22,7 +22,7 @@ def notices(folder):
         for line in sorted(set(tree.splitlines())):
             package, license_id, repo = line.removesuffix(" (*)").split("|")
             name, version = package.split()[:2]
-            if name in ("visualizer", "protocol", "io") or (name, version) in seen:
+            if name in ("visualizer", "protocol", "io", "gdtf") or (name, version) in seen:
                 continue
             seen.add((name, version))
             version = version[1:]
@@ -40,7 +40,7 @@ def package():
     mac = sys.platform == "darwin"
     system = "Windows" if windows else "macOS" if mac else "Linux"
     arch = {"amd64": "x86_64", "aarch64": "arm64"}.get(platform.machine().lower(), platform.machine().lower())
-    version = "0.1.0"
+    version = "0.2.0"
     base = f"Syndocal-3D-{version}-{system}-{arch}"
     out = Path(os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
     folder = out / base

@@ -10,10 +10,11 @@ path = "src/bin/syndocal-3d/main.rs"
 required-features = ["viewer"]
 
 [features]
-viewer = ["dep:bytemuck", "dep:image", "dep:io", "dep:muda", "dep:pollster", "dep:rfd", "dep:tao", "dep:wgpu"]
+viewer = ["dep:bytemuck", "dep:gdtf", "dep:image", "dep:io", "dep:muda", "dep:pollster", "dep:rfd", "dep:tao", "dep:wgpu"]
 
 [dependencies]
 bytemuck = { version = "1.25", optional = true }
+gdtf = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 io = { workspace = true, optional = true }
 muda = { version = "=0.16.1", default-features = false, optional = true }

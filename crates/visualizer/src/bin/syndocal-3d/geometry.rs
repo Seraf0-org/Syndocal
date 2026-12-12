@@ -1,7 +1,5 @@
 use protocol::{StageObjectKind, Vec3};
-use visualizer::{
-    build_fixture_model_primitive_mesh, build_fixture_model_render_plans, VisualizerScene,
-};
+use visualizer::VisualizerScene;
 
 pub type V = [f32; 3];
 pub type Vertex = [f32; 10];
@@ -21,31 +19,31 @@ pub fn mul(a: V, s: f32) -> V {
 pub fn add(a: V, b: V) -> V {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
-fn sub(a: V, b: V) -> V {
+pub fn sub(a: V, b: V) -> V {
     add(a, mul(b, -1.))
 }
-fn unit(a: V) -> V {
+pub fn unit(a: V) -> V {
     mul(a, 1. / (a[0].hypot(a[1]).hypot(a[2])).max(1e-7))
 }
-fn cross(a: V, b: V) -> V {
+pub fn cross(a: V, b: V) -> V {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
         a[0] * b[1] - a[1] * b[0],
     ]
 }
-fn vertex(p: V, n: V, c: V, k: f32) -> Vertex {
+pub fn vertex(p: V, n: V, c: V, k: f32) -> Vertex {
     [p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], k]
 }
 
 #[derive(Default)]
 pub struct Batch(pub Vec<Vertex>);
 impl Batch {
-    fn quad(&mut self, [a, b, c, d]: [V; 4], normal: V, color: V, material: f32) {
+    pub fn quad(&mut self, [a, b, c, d]: [V; 4], normal: V, color: V, material: f32) {
         self.0
             .extend([a, b, c, a, c, d].map(|p| vertex(p, normal, color, material)));
     }
-    fn block(&mut self, center: V, size: V, color: V, material: f32, angle: f32) {
+    pub fn block(&mut self, center: V, size: V, color: V, material: f32, angle: f32) {
         let (s, c) = angle.sin_cos();
         let axes = [[c, 0., s], Y, [-s, 0., c]];
         let half = [0, 1, 2].map(|i| mul(axes[i], size[i] * 0.5));
@@ -68,7 +66,7 @@ impl Batch {
             }
         }
     }
-    fn tube(&mut self, a: V, b: V, r: f32, color: V, steps: u32) {
+    pub fn tube(&mut self, a: V, b: V, r: f32, color: V, steps: u32) {
         let axis = unit(sub(b, a));
         let u = unit(cross(axis, if axis[1].abs() > 0.95 { Z } else { Y }));
         let v = cross(axis, u);
@@ -110,7 +108,7 @@ impl Batch {
 
 pub struct Stage {
     pub mesh: Batch,
-    pub city: Batch,
+    pub rig: crate::rig::Rig,
     pub center: V,
     pub span: V,
     pub scale: f32,
@@ -122,48 +120,27 @@ impl Stage {
         let mut max = vec3(scene.bounds.max);
         min[1] = min[1].min(0.);
         max[1] = max[1].max(3.);
-        let height = max[1] + 0.62;
-        let mut modeled = std::collections::HashSet::new();
-        for plan in build_fixture_model_render_plans(scene) {
-            if let Some(m) = build_fixture_model_primitive_mesh(&plan) {
-                modeled.insert(m.fixture_id);
-                mesh.0.extend(m.indices.into_iter().map(|i| {
-                    let v = &m.vertices[i as usize];
-                    vertex(vec3(v.position), vec3(v.normal), TRIM, 0.)
-                }));
-            }
-        }
-        for f in &scene.fixtures {
-            if modeled.contains(&f.id) {
-                continue;
-            }
-            let p = vec3(f.position);
-            let sign = if p[1] > 1. { 1. } else { -1. };
-            mesh.block(
-                add(p, [0., sign * 0.27, 0.]),
-                [0.54, 0.12, 0.36],
-                TRIM,
-                0.,
-                0.,
-            );
-            for x in [-0.215, 0.215] {
-                mesh.block(
-                    add(p, [x, sign * 0.12, 0.]),
-                    [0.055, 0.30, 0.16],
-                    SHELL,
-                    0.,
-                    0.,
-                );
-            }
-            mesh.block(p, [0.33, 0.30, 0.30], SHELL, 0., 0.);
-            if demo && sign > 0. {
-                mesh.tube(
-                    add(p, [0., 0.32, 0.]),
-                    add(p, [0., 0.52, 0.]),
-                    0.05,
-                    STEEL,
-                    6,
-                );
+        let height = max[1] + 0.72;
+        if demo {
+            // Short omega brackets on both bottom chords of a 36 cm square truss.
+            for f in &scene.fixtures {
+                let p = vec3(f.position);
+                if p[1] < 5. {
+                    continue;
+                }
+                for x in [-0.118, 0.118] {
+                    mesh.block(add(p, [x, 0.47, 0.]), [0.042, 0.025, 0.38], TRIM, 0., 0.);
+                    for z in [-0.162, 0.162] {
+                        mesh.block(add(p, [x, 0.504, z]), [0.038, 0.075, 0.032], TRIM, 0., 0.);
+                        mesh.tube(
+                            add(p, [x - 0.022, 0.558, z]),
+                            add(p, [x + 0.022, 0.558, z]),
+                            0.043,
+                            STEEL,
+                            12,
+                        );
+                    }
+                }
             }
         }
         use StageObjectKind::*;
@@ -217,32 +194,15 @@ impl Stage {
                     let col = tint.map_or(SHELL, |t| add(SHELL, mul(t, 0.085)));
                     mesh.block(p(0., top - h / 2., 0.), [w, h, d], col, 1., a);
                     if demo {
-                        for edge in [-1., 1.] {
+                        // Black skirt, a metal lip and individual deck panels.
+                        mesh.block(p(0., top - 0.045, d / 2.), [w, 0.045, 0.022], TRIM, 6., a);
+                        for i in 0..w.ceil() as i32 {
+                            let x = i as f32 - w / 2. + 0.14;
                             mesh.block(
-                                p(0., top - 0.065, edge * d / 2.),
-                                [w, 0.023, 0.025],
-                                if top > 0. {
-                                    [2., 0.52, 0.12]
-                                } else {
-                                    [0.07, 0.65, 1.35]
-                                },
-                                3.,
-                                a,
-                            );
-                            mesh.block(
-                                p(edge * w / 2., top - 0.065, 0.),
-                                [0.025, 0.023, d],
-                                TRIM,
-                                3.,
-                                a,
-                            );
-                        }
-                        for x in 0..w.ceil() as i32 {
-                            mesh.block(
-                                p(x as f32 - w / 2., top - h / 2., d / 2.),
-                                [0.02, h, 0.025],
-                                TRIM,
-                                0.,
+                                p(x, top - 0.048, d / 2. + 0.012),
+                                [0.014, 0.014, 0.01],
+                                STEEL,
+                                6.,
                                 a,
                             );
                         }
@@ -284,89 +244,40 @@ impl Stage {
                 0.,
             );
         }
+        if demo {
+            // Overlapping pleats of a matte black upstage drape.
+            for i in 0..360 {
+                let corner = |j: i32, y: f32| {
+                    let x = j as f32 / 18. - 10.;
+                    [
+                        x,
+                        y,
+                        -5.5 + 0.087 * (x * 16.8 + 0.12 * y).sin() + 0.035 * (x * 5.1).sin(),
+                    ]
+                };
+                let a = corner(i, -0.5);
+                let b = corner(i + 1, -0.5);
+                mesh.quad(
+                    [a, b, corner(i + 1, 9.), corner(i, 9.)],
+                    unit(cross(sub(b, a), Y)),
+                    [0.011, 0.012, 0.022],
+                    2.,
+                );
+            }
+            mesh.block(
+                [0., -0.55, 0.],
+                [39., 0.14, 30.],
+                [0.015, 0.017, 0.021],
+                1.,
+                0.,
+            );
+        }
         Self {
             mesh,
-            city: skyline(center, scale),
+            rig: Default::default(),
             center,
             span,
             scale,
         }
     }
-}
-
-// Several rings of distinct silhouettes. Windows are shaded procedurally.
-fn skyline(center: V, scale: f32) -> Batch {
-    let mut b = Batch::default();
-    let mut seed = 191u32;
-    let mut rand = || {
-        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        seed as f32 / u32::MAX as f32
-    };
-    let p = |x, y, z| add([center[0], 0., center[2]], mul([x, y, z], scale));
-    for ring in 0..3 {
-        let count = 32 + ring * 15;
-        for i in 0..count {
-            let (s, c) = (i as f32 / count as f32 * std::f32::consts::TAU).sin_cos();
-            let r = 3.1 + ring as f32 * 2.9 + rand() * 0.7;
-            let (x, z) = (r * s, r * c);
-            let h = (0.4 + rand().powi(2) * 2.5 + ring as f32 * 0.37) * (0.32 + s.abs());
-            let (w, d) = (0.22 + rand() * 0.27, 0.28 + rand() * 0.2);
-            let color = mul([0.09, 0.13, 0.20], 0.62 + rand() * 0.55);
-            b.block(p(x, h / 2. - 0.08, z), mul([w, h, d], scale), color, 2., 0.);
-            b.block(
-                p(x, h - 0.066, z),
-                mul([w * 1.045, 0.018, d * 1.045], scale),
-                TRIM,
-                0.,
-                0.,
-            );
-            for _ in 0..4 {
-                let off = (rand() - 0.5) * w * 0.62;
-                b.block(
-                    p(x + off, h - 0.06, z),
-                    mul([w * 0.19, rand() * 0.17, d * 0.5], scale),
-                    SHELL,
-                    0.,
-                    0.,
-                );
-            }
-            if rand() > 0.6 {
-                b.tube(
-                    p(x, h - 0.06, z),
-                    p(x, h + 0.22, z),
-                    scale * 0.003,
-                    STEEL,
-                    4,
-                );
-                b.block(
-                    p(x, h + 0.22, z),
-                    [0.01 * scale; 3],
-                    [3., 0.16, 0.02],
-                    3.,
-                    0.,
-                );
-            }
-        }
-    }
-    for x in [-1.55, 1.55] {
-        for i in 0..7 {
-            let z = i as f32 * 0.5 - 2.5;
-            b.block(
-                p(x, 0.11, z),
-                mul([0.074, 0.38, 0.09], scale),
-                SHELL,
-                0.,
-                0.,
-            );
-            b.block(p(x, 0.31, z), mul([0.22, 0.04, 0.52], scale), TRIM, 0., 0.);
-            b.block(
-                p(x - 0.1, 0.32, z),
-                mul([0.01, 0.025, 0.52], scale),
-                [1.1, 0.24, 0.04],
-                3.,
-                0.,
-            );
-        }
-    }
-    b
 }

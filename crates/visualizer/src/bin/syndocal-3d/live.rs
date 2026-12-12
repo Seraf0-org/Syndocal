@@ -51,10 +51,7 @@ impl Receiver {
                         if matches!(
                             e.kind(),
                             std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                        ) =>
-                    {
-                        ()
-                    }
+                        ) => {}
                     Err(_) => break,
                 }
             }

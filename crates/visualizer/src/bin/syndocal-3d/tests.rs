@@ -33,7 +33,7 @@ fn demo_draws_scans_but_never_synthesizes_project_lasers() {
     assert_eq!(v.lights.iter().filter(|l| l[3] < 0.).count(), 18);
     v.show_lasers = false;
     v.update(1.);
-    assert_eq!(v.lights.len(), 24);
+    assert_eq!(v.lights.len(), 24 + 2 * (2 + 1 + 3 * 12));
     assert!(v.lights.iter().flatten().all(|v| v.is_finite()));
     for i in 0..4 {
         v.preset(i);
@@ -44,7 +44,8 @@ fn demo_draws_scans_but_never_synthesizes_project_lasers() {
             .all(|v| v.is_finite()));
     }
     v.open(Path::new(SAMPLE)).unwrap();
-    v.laser[0] = true;
+    v.show.patch.fixtures[0].profile_name = "Laser".into();
+    v.reload();
     v.set_mode(Mode::Cue(0)).unwrap();
     v.update(0.);
     assert!(v.lights.is_empty());
@@ -52,6 +53,41 @@ fn demo_draws_scans_but_never_synthesizes_project_lasers() {
     v.update(0.);
     assert_eq!(v.lights.len(), 1);
     assert!(v.lights[0][3] < 0.);
+}
+
+#[test]
+fn isolate_fixture_and_return_to_stage() {
+    let mut v = demo();
+    v.update(0.);
+    let all = v.stage.rig.poses.len();
+    assert_eq!(v.show.patch.fixtures.len(), 36);
+    for index in [0, 8, 24, 25, 26, 27] {
+        v.inspect(index).unwrap();
+        v.update(0.);
+        assert!(v.lights.is_empty());
+        assert!((1..=3).contains(&v.stage.rig.poses.len()));
+        assert!(v
+            .stage
+            .rig
+            .poses
+            .iter()
+            .flatten()
+            .flatten()
+            .all(|x| x.is_finite()));
+    }
+    v.preset(1);
+    v.update(0.);
+    assert_eq!(v.stage.rig.poses.len(), all);
+    assert_eq!(v.lights.len(), 120);
+    for bank in v.lights.iter().filter(|l| l[3] < 0.) {
+        assert!(bank[5] > 0.);
+    }
+    v.open(Path::new(SAMPLE)).unwrap();
+    v.primitives().unwrap();
+    assert_eq!(v.models.len(), 1);
+    v.set_mode(Mode::Cue(0)).unwrap();
+    v.update(0.);
+    assert_eq!(v.lights.len(), 1);
 }
 #[test]
 fn reject_invalid_patch_and_unsupported_version() {

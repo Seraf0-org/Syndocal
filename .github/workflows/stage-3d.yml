@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [codex/stage-3d-visualizer]
-    paths: ['crates/visualizer/**', 'Cargo.lock', '.github/workflows/stage-3d.yml']
+    paths: ['crates/visualizer/**', 'crates/gdtf/**', 'Cargo.lock', '.github/workflows/stage-3d.yml']
 
 permissions:
   contents: read
@@ -34,7 +34,7 @@ jobs:
       - name: Build and test viewer
         run: |
           cargo build --locked --release -p visualizer --features viewer --bin syndocal-3d
-          cargo test --locked --release -p visualizer --features viewer
+          cargo test --locked --release -p visualizer -p gdtf --features viewer
       - name: Package
         run: python3 crates/visualizer/package.py
       - name: Test extracted Linux release
@@ -44,7 +44,8 @@ jobs:
           tar -xzf target/Syndocal-3D-*.tar.gz -C "$RUNNER_TEMP/verify"
           cd "$RUNNER_TEMP/verify"/Syndocal-3D-*
           ./syndocal-3d --version
-          ./syndocal-3d --size 960x540 --city --capture "$RUNNER_TEMP/preview.png"
+          ./syndocal-3d --size 960x540 --capture "$RUNNER_TEMP/preview.png"
+          ./syndocal-3d --size 640x480 --fixture 9 --capture "$RUNNER_TEMP/wash.png"
           ./syndocal-3d phase1-mini-show.sdc --cue 0 --size 640x360 --capture "$RUNNER_TEMP/cue.png"
           timeout 60 xvfb-run -a ./syndocal-3d --smoke
       - name: Test extracted macOS release
@@ -57,7 +58,8 @@ jobs:
           codesign --verify --strict 'Syndocal 3D.app'
           exe='Syndocal 3D.app/Contents/MacOS/syndocal-3d'
           "$exe" --version
-          if "$exe" --size 960x540 --city --capture "$RUNNER_TEMP/preview.png" 2> "$RUNNER_TEMP/gpu.log"; then
+          if "$exe" --size 960x540 --capture "$RUNNER_TEMP/preview.png" 2> "$RUNNER_TEMP/gpu.log"; then
+            "$exe" --size 640x480 --fixture 9 --capture "$RUNNER_TEMP/wash.png"
             "$exe" phase1-mini-show.sdc --cue 0 --size 640x360 --capture "$RUNNER_TEMP/cue.png"
             "$exe" --smoke
           else
@@ -80,5 +82,6 @@ jobs:
           path: |
             ${{ runner.temp }}/preview.png
             ${{ runner.temp }}/cue.png
+            ${{ runner.temp }}/wash.png
           if-no-files-found: ignore
           retention-days: 3

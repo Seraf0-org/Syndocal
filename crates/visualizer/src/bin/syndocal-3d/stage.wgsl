@@ -1,32 +1,28 @@
-// Y-up, right handed world. Draw the reflected geometry below the water
-// plane in the same pass. All illumination is accumulated in linear HDR.
+// Linear HDR, metres, Y up. Stage and all articulated lamp parts share a pipeline.
 struct View {
-    eye: vec4f, right: vec4f, up: vec4f, forward: vec4f,
-    // width, height, seconds, haze
-    frame: vec4f,
-    // city, water level, scene scale, encode gamma
-    env: vec4f,
+    eye:vec4f, right:vec4f, up:vec4f, forward:vec4f,
+    frame:vec4f, // dimensions, time, haze density
+    env:vec4f,   // work / inspection, reserved, scale, gamma
 }
 @group(0) @binding(0) var<uniform> cam: View;
-@group(0) @binding(1) var depth: texture_depth_2d;
-@group(0) @binding(2) var hdr: texture_2d<f32>;
-@group(0) @binding(3) var filter_sampler: sampler;
-@group(0) @binding(4) var direct: texture_2d<f32>;
-@group(0) @binding(5) var volume: texture_2d<f32>;
-@group(0) @binding(6) var reflection: texture_2d<f32>;
-const NEAR = 0.035;
-const SUN = vec3f(-0.19,0.18,-0.965);
+@group(0) @binding(1) var depth:texture_depth_2d;
+@group(0) @binding(2) var hdr:texture_2d<f32>;
+@group(0) @binding(3) var filter_sampler:sampler;
+@group(0) @binding(4) var direct:texture_2d<f32>;
+@group(0) @binding(5) var volume:texture_2d<f32>;
+@group(0) @binding(6) var glow:texture_2d<f32>;
+@group(0) @binding(7) var halo_tex:texture_2d<f32>;
+const NEAR=0.025;
 
-fn view(p: vec3f) -> vec3f {
-    let v = p-cam.eye.xyz;
+fn view(p:vec3f)->vec3f {
+    let v=p-cam.eye.xyz;
     return vec3f(dot(v,cam.right.xyz)/cam.right.w,dot(v,cam.up.xyz)/cam.up.w,dot(v,cam.forward.xyz));
 }
-fn ray(uv: vec2f) -> vec3f {
+fn ray(uv:vec2f)->vec3f {
     let xy=(uv-0.5)*vec2f(2,-2);
-    return cam.forward.xyz + cam.right.xyz*cam.right.w*xy.x + cam.up.xyz*cam.up.w*xy.y;
+    return cam.forward.xyz+cam.right.xyz*cam.right.w*xy.x+cam.up.xyz*cam.up.w*xy.y;
 }
-fn mirror(p:vec3f) -> vec3f { return vec3f(p.x,2.*cam.env.y-p.y,p.z); }
-fn hash(p:vec2f) -> f32 {
+fn hash(p:vec2f)->f32 {
     let q=fract(vec3f(p.xyx)*vec3f(0.1031,0.103,0.0973));
     let v=q+dot(q,q.yzx+33.33);
     return fract((v.x+v.y)*v.z);
@@ -41,184 +37,289 @@ struct Solid {
     @builtin(position) clip:vec4f,
     @location(0) pos:vec3f,
     @location(1) normal:vec3f,
-    @location(2) color:vec4f,
-    @location(3) reflected:f32,
+    @location(2) @interpolate(flat) color:vec4f,
+    @location(3) emitter:vec3f,
 }
 @vertex fn solid_vs(@location(0) p:vec3f,@location(1) n:vec3f,@location(2) c:vec4f,
-                    @builtin(instance_index) i:u32) -> Solid {
-    let q=view(select(p,mirror(p),i==1u));
-    return Solid(vec4f(q.xy,q.z-NEAR,q.z),p,n,c,f32(i));
+                    @location(3) x:vec4f,@location(4) y:vec4f,@location(5) z:vec4f,
+                    @location(6) emit:vec4f)->Solid {
+    let world=vec3f(x.w,y.w,z.w)+x.xyz*p.x+y.xyz*p.y+z.xyz*p.z;
+    let normal=x.xyz*n.x/max(dot(x.xyz,x.xyz),1e-6)+y.xyz*n.y+z.xyz*n.z;
+    let q=view(world);
+    return Solid(vec4f(q.xy,q.z-NEAR,q.z),world,normal,c,emit.xyz);
 }
-@fragment fn solid_fs(v:Solid) -> @location(0) vec4f {
-    let n=v.normal;
+fn spec(n:vec3f,l:vec3f,v:vec3f,p:f32)->f32 {
+    return pow(max(0.,dot(normalize(l+v),n)),p);
+}
+@fragment fn solid_fs(v:Solid)->@location(0) vec4f {
     let p=v.pos;
-    let grid=abs(fract(p.xz-0.5)-0.5)/max(fwidth(p.xz),vec2f(0.0001));
-    let back=max(dot(n,SUN),0.);
-    let moon=max(dot(n,normalize(vec3f(0.4,0.68,0.28))),0.);
-    let warm=vec3f(1.0,0.46,0.20)*cam.env.x;
+    let n=normalize(v.normal);
     let eye=normalize(cam.eye.xyz-p);
+    let k=v.color.a;
+    // The demo drape is a one-sided backdrop. Keep the reverse orbit clear.
+    if k==2. && cam.eye.z < -5.35 {discard;}
+    let metal=k==6.;
+    let glass=k==5. || k==4.;
+    let inspection=cam.env.x>1.5;
+    let key=normalize(vec3f(-0.58,0.78,0.46));
+    let rim=normalize(vec3f(0.48,0.62,-0.56));
+    let fill=normalize(vec3f(0.36,-0.23,0.75));
+    let shine=select(select(48.,118.,metal),210.,glass);
+    let fres=pow(1.-max(0.,dot(eye,n)),4.);
+    let cool=vec3f(0.48,0.67,1.);
+    let warm=vec3f(1.,0.84,0.69);
+    let diffuse=vec3f(0.115+0.06*n.y)+warm*max(0.,dot(n,key))*0.85+
+        cool*max(0.,dot(n,rim))*1.24+cool*max(0.,dot(n,fill))*0.34;
+    let highlights=spec(n,key,eye,shine)*warm*0.52+spec(n,rim,eye,shine)*cool*1.6+
+        spec(n,fill,eye,shine)*cool*0.34;
+    let polish=select(select(0.095,0.54,metal),0.87,glass);
+    let level=select(0.22,0.76,cam.env.x>0.5);
     var albedo=v.color.rgb;
-    if (v.color.w==1.0 && n.y>0.9) {
-        albedo+=vec3f(0.095,0.115,0.14)*(1.-smoothstep(0.18,0.94,min(grid.x,grid.y)));
+    if k==4. {albedo=vec3f(0.012,0.032,0.055);}
+    var col=level*(diffuse*albedo+(highlights+cool*fres*0.14)*polish);
+    if glass || metal {
+        // Softbox reflections on the curved optics and machined rims.
+        let r=reflect(-eye,n);
+        let strip=smoothstep(0.92,0.98,r.y+0.36*r.x);
+        col+=level*polish*(vec3f(0.61,0.81,1.)*strip+vec3f(0.12,0.19,0.32)*smoothstep(0.91,1.,-r.x));
     }
-    var col=albedo*(vec3f(0.11,0.14,0.21)*(0.34+moon*1.45)+warm*back*1.25);
-    col+=pow(max(dot(reflect(-SUN,n),eye),0.),40.)*warm*0.36;
-    if (v.color.w==2.0 && abs(n.y)<0.1) {
-        let st=vec2f(p.x+p.z,p.y)*vec2f(36.,29.)/cam.env.z;
-        let id=hash(floor(st)); let pane=fract(st);
-        let window=pane.x>0.16 && pane.x<0.85 && pane.y>0.23 && pane.y<0.84;
-        if window {
-            col*=0.28+id*0.6;
-            if (id>0.92) {col+=vec3f(1.23,0.52,0.19)*(id-0.92)*9.;}
-        }
+    if k==4. {
+        let facing=max(0.,dot(eye,n));
+        col+=v.emitter*v.color.rgb*(0.62+pow(facing,3.)*select(36.,1.9,inspection));
     }
-    if v.color.w==3. {col=albedo;}
-    if cam.env.x>0.5 {
-        let d=distance(cam.eye.xyz,p)/cam.env.z;
-        let haze=vec3f(0.46,0.27,0.26)+vec3f(0.35,0.11,0.035)*pow(max(dot(-eye,SUN),0.),6.);
-        col=mix(col,haze,1.-exp(-max(d-1.6,0.)*0.098));
+    if k==3. {col=v.color.rgb;}
+    if k==2. {col*=0.31;}
+    let uv=p.xz*vec2f(0.5,1.);
+    let tile=abs(fract(uv-0.5)-0.5)/max(fwidth(uv),vec2f(0.0001));
+    if k==1. && n.y>0.95 {
+        let seam=smoothstep(0.04,0.66,min(tile.x,tile.y));
+        let rough=noise(p.xz*vec2f(15.,62.));
+        col=albedo*level*vec3f(0.41,0.48,0.69)*(0.84+0.3*rough)*(0.65+0.35*seam);
+        return vec4f(col,2.);
     }
-    if v.reflected>0.5 && p.y<cam.env.y { discard; }
     return vec4f(col,1.);
 }
 
-// The projected beam occupies a narrow oriented quad. Raster cost depends
-// on projected width instead of a full-screen pass per fixture.
 struct Light {
     @builtin(position) clip:vec4f,
     @location(0) @interpolate(flat) start:vec4f,
     @location(1) @interpolate(flat) axis:vec4f,
     @location(2) @interpolate(flat) light:vec4f,
-    @location(3) @interpolate(flat) reflected:f32,
+    @location(3) @interpolate(flat) reduced:u32,
 }
 @vertex fn beam_vs(@builtin(vertex_index) i:u32,@location(0) origin:vec4f,
-                   @location(1) axis:vec4f,@location(2) light:vec4f) -> Light {
-    let reflected=i>=6u && i<12u;
-    let src=select(origin.xyz,mirror(origin.xyz),reflected);
-    let dir=axis.xyz*vec3f(1,select(1.,-1.,reflected),1);
-    let a=view(src);
-    let b=view(src+axis.w*dir);
-    let corners=array<vec2f,6>(vec2f(0,-1),vec2f(1,-1),vec2f(0,1),vec2f(0,1),vec2f(1,-1),vec2f(1,1));
-    let corner=corners[i%6u];
+                   @location(1) axis:vec4f,@location(2) light:vec4f)->Light {
+    let mirror=(i/6u)%2u!=0u;
+    let signY=select(1.,-1.,mirror);
+    let flip=vec4f(1.,signY,1.,1.);
+    let a=view(origin.xyz*flip.xyz);
+    let b=view((origin.xyz+axis.xyz*axis.w)*flip.xyz);
+    let corner=array<vec2f,6>(vec2f(0,-1),vec2f(1,-1),vec2f(0,1),vec2f(0,1),vec2f(1,-1),vec2f(1,1))[i%6u];
     var pos=vec2f(-2.);
-    if a.z>0.3 && b.z>light.w+0.1 {
+    let extra=select(0.,0.13,mirror);
+    let maxRadius=light.w*1.11+extra;
+    if a.z>abs(origin.w)+NEAR && b.z>maxRadius+NEAR {
         let p=a.xy/a.z; let q=b.xy/b.z;
-        let along=normalize(q-p+vec2f(1e-7));
+        let delta=q-p;
+        let along=select(vec2f(1.,0.),normalize(delta),length(delta)>1e-6);
         let normal=vec2f(-along.y,along.x);
-        let radius=max(0.34,light.w);
-        let pad=radius*(1./min(cam.up.w,cam.right.w)+max(length(p),length(q)))/max(0.05,min(a.z,b.z)-radius)
-            +18./min(cam.frame.x,cam.frame.y);
-        pos=mix(p,q,corner.x)+pad*(along*(corner.x*2.-1.)+normal*corner.y);
+        let pixel=10./min(cam.frame.x,cam.frame.y);
+        let focal=1./min(cam.up.w,cam.right.w);
+        let ar=abs(origin.w)*1.1+extra;
+        let pa=ar*(focal+length(p))/max(0.01,a.z-ar)+pixel;
+        let pb=maxRadius*(focal+length(q))/max(0.01,b.z-maxRadius)+pixel;
+        pos=mix(p-along*pa,q+along*pb,corner.x)+normal*corner.y*max(pa,pb);
     } else if max(a.z,b.z)+light.w>0. {
         pos=vec2f(corner.x*2.-1.,corner.y);
     }
-    return Light(vec4f(pos,0.,1.),vec4f(src,origin.w),vec4f(dir,axis.w),light,select(f32(reflected),-1.,i>=12u));
+    if mirror && (origin.w<0. || (cam.eye.w>0.5 && light.w>2.6) || origin.y<0.) {pos=vec2f(-2.);}
+    return Light(vec4f(pos,0.,1.),origin*flip,axis*flip,light,i/6u);
 }
 
-@fragment fn beam_fs(v:Light) -> @location(0) vec4f {
-    let reduced=v.reflected<0. || (v.reflected>0. && cam.eye.w>0.);
+fn density(p:vec3f)->f32 {
+    let wind=cam.frame.z*vec2f(0.089,-0.047);
+    let st=p.xy+vec2f(0.51,-0.33)*p.z+wind;
+    let billow=noise(st*0.78);
+    let plume=noise(st*vec2f(1.9,3.6)+billow*1.42+wind*0.72);
+    let fleck=noise(st*vec2f(5.8,8.8)+plume*1.6);
+    return 0.52+0.48*billow+0.32*plume+0.16*fleck;
+}
+
+// Intersect the sightline with a finite expanding cone in metres.
+// Shift the quadratic to the point nearest the axis to retain precision
+// on long, sub-pixel laser paths. Clip to the first opaque surface.
+@fragment fn beam_fs(v:Light)->@location(0) vec4f {
+    let reduced=v.reduced>=2u;
+    let mirror=v.reduced%2u==1u;
     let uv=v.clip.xy/select(cam.frame.xy,ceil(cam.frame.xy*0.5),reduced);
     let line=ray(uv);
     let dir=normalize(line);
-    let z=textureLoad(depth,vec2i(uv*cam.frame.xy),0);
-    let surfaceDist=NEAR*length(line)/max(1.-z,1e-7);
+    let px=vec2i(uv*cam.frame.xy);
+    let surfaceDist=NEAR*length(line)/max(1.-textureLoad(depth,px,0),1e-7);
+    let hitPos=cam.eye.xyz+dir*surfaceDist;
+    if mirror && (abs(hitPos.y)>0.012 || textureLoad(hdr,px,0).a<1.5) {discard;}
+    let deckDist=cam.eye.y/max(1e-7,-dir.y);
     let rel=v.start.xyz-cam.eye.xyz;
-    let forward=v.axis.xyz;
+    let f=v.axis.xyz;
     let extent=v.axis.w;
     let laser=v.start.w<0.;
-    let projection=dot(dir,forward);
-    let srcDist=dot(rel,dir);
-    let cross2=max(1.-projection*projection,1e-6);
-    // Clip the ray to both end planes, the opaque depth and the water.
-    // Integrating a narrow cross section analytically avoids step artifacts
-    // and keeps the laser core visible when narrower than a pixel.
-    let dd=select(projection,1e-6,abs(projection)<1e-6);
-    let ends=(dot(rel,forward)+vec2f(0.,extent))/dd;
-    let plane=(cam.eye.y-cam.env.y)/max(1e-7,-dir.y);
-    if v.reflected>0. && plane>surfaceDist {discard;}
-    let front=select(0.,plane,v.reflected>0.5);
-    let deck=(cam.eye.y+0.005)/max(1e-7,-dir.y);
-    let limit=select(min(surfaceDist,deck),surfaceDist,v.reflected>0.5);
-    let lo=max(front,min(ends.x,ends.y));
-    let hi=min(limit,max(ends.x,ends.y));
-    let closest=(srcDist-projection*dot(rel,forward))/cross2;
-    let sampleDist=clamp(mix(clamp(closest,lo,max(lo,hi)),(lo+hi)*0.5,1.-smoothstep(0.,0.028,cross2)),0.,limit);
-    let hit=dir*sampleDist-rel;
-    let t=clamp(dot(hit,forward),0.,extent);
-    let pixel=max(0.00001,cam.up.w*select(2.,4.,reduced)*sampleDist/cam.frame.y);
-    let radius=max(mix(abs(v.start.w),v.light.w,t/extent),pixel*0.72);
-    let h=length(hit-forward*t)/radius;
-    let chord=radius*inverseSqrt(cross2+0.002);
-    let edge=(1.-smoothstep(0.83,1.,t/extent))*smoothstep(0.,chord,max(0.,hi-lo));
-    let path=min(2.1,inverseSqrt(cross2+0.05));
-    let falloff=1./(1.+0.11*t+0.28*radius);
-    let mist=exp(-2.1*h*h)+0.11*exp(-0.62*h*h)+0.23*(1.-smoothstep(0.48,0.84,h));
-    let core=3.6*exp(-0.94*h*h)+0.13*exp(-0.046*h*h);
-    var energy=select(0.72*mist,core,laser)*edge*path*falloff*cam.frame.w;
-    // A soft footprint at the actual depth-buffer intersection.
-    let surface=dir*surfaceDist-rel;
-    let reach=dot(surface,forward);
-    if reach>0.04 && reach<extent && surfaceDist>=front && surfaceDist<=limit {
-        let spotRadius=max(mix(abs(v.start.w),v.light.w,reach/extent),pixel);
-        let radial=length(surface-forward*reach)/spotRadius;
-        energy+=select(1.65,5.0,laser)*exp(-1.82*radial*radial)/(1.+0.023*reach*reach);
+    let r=abs(v.start.w);
+    let slope=(v.light.w-r)/extent;
+    let mu=dot(dir,f);
+    let along=dot(rel,f);
+    let ortho=dir-f*mu;
+    let ds=max(dot(ortho,ortho),1e-9);
+    let ends=(along+vec2f(0.,extent))/select(mu,1e-7,abs(mu)<1e-7);
+    let lo=max(select(NEAR,deckDist,mirror),min(ends.x,ends.y));
+    let maxDist=select(min(surfaceDist,deckDist+0.004),1e4,mirror);
+    let hi=min(maxDist,max(ends.x,ends.y));
+    if lo>=hi {discard;}
+    let center=clamp(dot(rel-f*along,ortho)/ds,lo,hi);
+    let at=center*mu-along;
+    let off=center*dir-rel-f*at;
+    let pixel=max(1e-5,cam.up.w*select(2.,4.,reduced)*center/cam.frame.y);
+    let radius=r+slope*at;
+    let aa=select(pixel*0.37,pixel*0.93,laser)+select(0.,0.125,mirror);
+    let rr=radius+aa;
+    let dr=mu*slope;
+    let a=ds-dr*dr;
+    let b=dot(ortho,off)-rr*dr;
+    let c=dot(off,off)-rr*rr;
+    let discriminant=b*b-a*c;
+    if discriminant<0. && a>0. { discard; }
+    let root=sqrt(max(0.,discriminant));
+    let den=select(a,1e-8,abs(a)<1e-8);
+    var start=lo;
+    var end=hi;
+    if a>0. {
+        start=max(lo,center+(-b-root)/den);
+        end=min(hi,center+(-b+root)/den);
+    } else if discriminant>=0. {
+        if mu>0. {start=max(lo,center+(-b-root)/den);}
+        else {end=min(hi,center+(-b+root)/den);}
     }
-    let sourceR=length(rel-dir*srcDist)/max(select(0.093,0.039,laser),cam.up.w*2.*srcDist/cam.frame.y);
-    if srcDist>front && srcDist<limit+0.19 {
-        energy+=5.6*exp(-sourceR*sourceR)+0.28*exp(-sourceR*0.61);
+    if end<=start {discard;}
+    let mid=(start+end)*0.5;
+    let t=clamp(mid*mu-along,0.,extent);
+    let rad=r+slope*t;
+    let dist=length(mid*dir-rel-f*t);
+    let h=dist/(rad+aa);
+    let path=end-start;
+    let edge=1.-smoothstep(0.68,1.,t/extent);
+    let transmit=exp(-0.018*cam.frame.w*(t+mid));
+    let phase=0.58+0.72*mu*mu+1.2*pow(max(0.,mu),6.);
+    var energy=0.;
+    if laser {
+        let lineWidth=sqrt(rad*rad+pixel*pixel*0.32);
+        let profile=exp(-1.85*dist*dist/(lineWidth*lineWidth));
+        energy=3.3*profile*(rad/lineWidth)*min(2.,path/(rad+aa))*edge;
+    } else {
+        let spread=rad/r;
+        let power=1./(0.44+0.56*spread*spread);
+        let pattern=(1.-0.43*h*h)*(1.-smoothstep(select(0.7,0.44,slope>0.09),1.,h));
+        let integral=min(path,6.*rad)/(2.*r);
+        let haze=density(cam.eye.xyz+dir*mid);
+        energy=0.74*phase*power*pattern*integral*haze*edge;
     }
-    return vec4f(v.light.rgb*energy,0.);
+    energy*=transmit*cam.frame.w;
+    // Source attenuation and footprint use the same lens, angle and depth as the shaft.
+    let reach=surfaceDist*mu-along;
+    if !mirror && reach>0.03 && reach<extent && surfaceDist<=deckDist+0.01 {
+        let size=r+slope*reach;
+        let impact=dir*surfaceDist-rel;
+        let radial=length(impact-f*reach)/max(size,pixel);
+        if radial<1.1 {
+            let surface=textureLoad(hdr,px,0);
+            let floor=surface.a>1.5;
+            let footprint=(1.-smoothstep(select(0.67,0.33,slope>0.09),1.,radial))*(1.-0.52*radial*radial);
+            let rough=0.7+0.45*noise((cam.eye.xyz+dir*surfaceDist).xz*vec2f(37.,119.));
+            let sheen=pow(max(0.,dot(reflect(f,vec3f(0,1,0)),-dir)),24.);
+            let brdf=select(0.4,rough*(max(-f.y,0.)+sheen*2.6),floor);
+            energy+=footprint*brdf*select(3.2/(1.+6.7*size*size),8.,laser)*exp(-0.025*reach);
+        }
+    }
+    if mirror {
+        let grain=noise(hitPos.xz*vec2f(17.,28.));
+        energy*=0.086*(0.68+grain*0.64)*smoothstep(0.,0.15,-dir.y);
+    }
+    return vec4f(energy*v.light.rgb,0.);
 }
 
-@vertex fn screen_vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+fn triangle(i:u32)->vec4f {
     return vec4f(vec2f(f32((i<<1u)&2u),f32(i&2u))*2.-1.,0.,1.);
 }
-fn sky(dir:vec3f)->vec3f {
-    if cam.env.x<0.5 {return vec3f(0.002,0.004,0.009)*(0.45+exp(-abs(dir.y)*7.));}
-    let h=max(dir.y,0.);
-    let sun=max(dot(dir,normalize(SUN)),0.);
-    let p=dir.xz/(h+0.07)*vec2f(1.5,2.7)+cam.frame.z*0.014;
-    let clouds=noise(p)*0.54+noise(p*2.4)*0.27+noise(p*5.6)*0.13+noise(p*13.)*0.06;
-    let coverage=smoothstep(0.38,0.77,clouds)*smoothstep(0.,0.15,h);
-    var c=mix(vec3f(0.99,0.36,0.135),vec3f(0.073,0.13,0.32),smoothstep(0.,0.52,h));
-    c+=vec3f(1.28,0.51,0.17)*pow(sun,10.);
-    c=mix(c,vec3f(0.15,0.095,0.14)+vec3f(0.51,0.19,0.085)*pow(sun,12.),coverage);
-    return c+vec3f(1,0.74,0.4)*(1.6*pow(sun,160.)+16.*smoothstep(0.9996,0.9998,sun));
+@vertex fn screen_vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {return triangle(i);}
+@vertex fn bloom_vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {return triangle(i);}
+fn lights(uv:vec2f)->vec3f {
+    var col=textureSampleLevel(direct,filter_sampler,uv,0.).rgb;
+    if cam.eye.w>0. {col+=textureSampleLevel(volume,filter_sampler,uv,0.).rgb;}
+    return col;
+}
+@fragment fn bloom_fs(@builtin(position) pixel:vec4f)->@location(0) vec4f {
+    let uv=pixel.xy/ceil(cam.frame.xy*0.25);
+    var lum=vec3f(0.);
+    for (var y=-2;y<=2;y++) {
+        for (var x=-2;x<=2;x++) {
+            let offset=vec2f(f32(x),f32(y));
+            let st=uv+offset*2.45/cam.frame.xy;
+            let src=lights(st)+textureSampleLevel(hdr,filter_sampler,st,0.).rgb;
+            lum+=max(src-0.084,vec3f(0.))*exp(-0.32*dot(offset,offset));
+        }
+    }
+    return vec4f(lum*0.111,1.);
+}
+@vertex fn blur_vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {return triangle(i);}
+@fragment fn blur_fs(@builtin(position) pixel:vec4f)->@location(0) vec4f {
+    let uv=pixel.xy/ceil(cam.frame.xy/12.);
+    var sum=vec3f(0.);
+    for(var y=-4;y<=4;y++) {
+        for(var x=-4;x<=4;x++) {
+            let off=vec2f(f32(x),f32(y));
+            sum+=textureSampleLevel(glow,filter_sampler,uv+off*7.3/cam.frame.xy,0.).rgb*exp(-0.135*dot(off,off));
+        }
+    }
+    return vec4f(sum*0.046,1.);
+}
+
+// Depth discontinuities around hardware give small-scale contact shading.
+// Use paired neighbours so that a smooth inclined surface does not shadow itself.
+fn ambient(pixel:vec2f)->f32 {
+    let z=textureLoad(depth,vec2i(pixel),0);
+    let d=NEAR/max(1.-z,1e-7);
+    var obscured=0.;
+    for(var i=0;i<8;i++){
+        let a=f32(i)*2.40;
+        let off=vec2f(cos(a),sin(a))*(2.2+f32(i)*1.85);
+        let dz=NEAR/max(1.-vec2f(textureLoad(depth,vec2i(pixel+off),0),
+            textureLoad(depth,vec2i(pixel-off),0)),vec2f(1e-7));
+        let range=d*length(off)*cam.up.w*2./cam.frame.y;
+        let delta=(d-dz)/range;
+        let occlusion=smoothstep(vec2f(0.10),vec2f(0.97),delta)*(1.-smoothstep(vec2f(3.),vec2f(12.),delta));
+        obscured+=max(0.,occlusion.x+occlusion.y-0.65*smoothstep(0.12,1.,-min(delta.x,delta.y)));
+    }
+    return 1.-min(0.73,obscured*0.077);
 }
 @fragment fn screen_fs(@builtin(position) pixel:vec4f)->@location(0) vec4f {
     let uv=pixel.xy/cam.frame.xy;
-    var at=uv;
-    let rd=ray(uv);
-    let z=textureLoad(depth,vec2i(pixel.xy),0);
-    let water=cam.env.x>0.5 && rd.y<0. && cam.eye.y+rd.y*NEAR/max(1.-z,1e-7)<cam.env.y;
-    if water {
-        let p=cam.eye.xyz+rd*(cam.env.y-cam.eye.y)/rd.y;
-        let ripple=noise(p.xz*vec2f(1.3,13.)+cam.frame.z*0.42)-0.5;
-        at+=vec2f(0.001,0.009)*ripple;
+    let base=textureLoad(hdr,vec2i(pixel.xy),0);
+    let bg=select(vec3f(0.0016,0.0035,0.008),vec3f(0.055,0.068,0.091)*(0.48+uv.y),cam.env.x>1.5);
+    var surface=base.rgb;
+    if base.a>0. && (cam.env.x>0.5 || base.a<1.5) {surface*=ambient(pixel.xy);}
+    var c=select(bg,surface,base.a>0.)+lights(uv);
+    var halo=textureSampleLevel(glow,filter_sampler,uv,0.).rgb*0.18;
+    let wide=textureSampleLevel(halo_tex,filter_sampler,uv,0.).rgb;
+    var fog=vec3f(0.);
+    for(var i=0;i<10;i++) {
+        let a=f32(i)*2.399963;
+        let delta=vec2f(cos(a),sin(a))/cam.frame.xy;
+        halo+=textureSampleLevel(glow,filter_sampler,uv+delta*(2.1+f32(i)*0.69),0.).rgb*0.012;
+        fog+=textureSampleLevel(halo_tex,filter_sampler,uv+delta*(14.+f32(i)*2.89),0.).rgb*0.1;
     }
-    let base=textureSampleLevel(hdr,filter_sampler,at,0.);
-    var c=base.rgb;
-    if base.a<0.99 {
-        let d=normalize(ray(at));
-        c+=sky(vec3f(d.x,abs(d.y),d.z))*(1.-base.a);
-    }
-    if water {
-        if cam.eye.w>0. {c+=textureSampleLevel(reflection,filter_sampler,at,0.).rgb;}
-        c=c*vec3f(0.26,0.34,0.43)+vec3f(0.002,0.004,0.009);
-    }
-    c+=textureLoad(direct,vec2i(pixel.xy),0).rgb;
-    if cam.eye.w>0. {c+=textureSampleLevel(volume,filter_sampler,uv,0.).rgb;}
-    var glow=vec3f(0.);
-    for(var i=0;i<12;i++) {
-        let a=f32(i)*2.39996;
-        let off=vec2f(cos(a),sin(a))*(1.1+f32(i*i)*0.14)/cam.frame.xy;
-        var g=textureSampleLevel(direct,filter_sampler,uv+off,0.).rgb;
-        if cam.eye.w>0. {g+=textureSampleLevel(volume,filter_sampler,uv+off,0.).rgb;}
-        glow+=max(g-0.26,vec3f(0.));
-    }
-    c+=glow*0.023;
-    c*=1.15-0.76*dot(uv-0.5,uv-0.5);
-    c=c/(1.+c);
+    c+=halo+wide*0.24+fog*0.19;
+    c*=1.11-0.84*dot(uv-0.5,uv-0.5);
+    // Filmic shoulder, slight highlight desaturation, retain deep saturated blues.
+    c=(c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14);
+    c=clamp(c,vec3f(0.),vec3f(1.));
     if cam.env.w>0.5 {c=pow(c,vec3f(1./2.2));}
     return vec4f(c,1.);
 }

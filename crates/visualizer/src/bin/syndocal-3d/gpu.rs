@@ -18,8 +18,9 @@ pub struct Gpu {
     camera: Buffer,
     lights: Buffer,
     scene: Buffer,
-    stage_count: u32,
-    total_count: u32,
+    poses: Buffer,
+    bloom: RenderPipeline,
+    blur: RenderPipeline,
     targets: Option<Targets>,
     output: TextureFormat,
 }
@@ -28,7 +29,10 @@ struct Targets {
     color: TextureView,
     direct: TextureView,
     volume: TextureView,
-    reflection: TextureView,
+    glow: TextureView,
+    bloom: BindGroup,
+    blur: BindGroup,
+    halo: TextureView,
     depth: TextureView,
     solid: BindGroup,
     beam: BindGroup,
@@ -139,11 +143,18 @@ impl Gpu {
             &shader,
             "solid",
             HDR,
-            &[VertexBufferLayout {
-                array_stride: std::mem::size_of::<Vertex>() as u64,
-                step_mode: VertexStepMode::Vertex,
-                attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4],
-            }],
+            &[
+                VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Vertex>() as u64,
+                    step_mode: VertexStepMode::Vertex,
+                    attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4],
+                },
+                VertexBufferLayout {
+                    array_stride: 64,
+                    step_mode: VertexStepMode::Instance,
+                    attributes: &vertex_attr_array![3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Float32x4],
+                },
+            ],
         );
         let beam = pipeline(
             &device,
@@ -156,6 +167,9 @@ impl Gpu {
                 attributes: &vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4],
             }],
         );
+        let bloom = pipeline(&device, &shader, "bloom", HDR, &[]);
+        let blur = pipeline(&device, &shader, "blur", HDR, &[]);
+        let poses = buffer(&device, 4096, BufferUsages::VERTEX);
         let post = pipeline(&device, &shader, "screen", output, &[]);
         let camera = buffer(
             &device,
@@ -174,19 +188,17 @@ impl Gpu {
             camera,
             lights,
             scene,
-            stage_count: 0,
-            total_count: 0,
+            poses,
+            bloom,
+            blur,
             targets: None,
             output,
         })
     }
 
     pub fn upload(&mut self, stage: &mut Stage) {
-        self.stage_count = stage.mesh.0.len() as u32;
-        stage.mesh.0.append(&mut stage.city.0);
-        self.total_count = stage.mesh.0.len() as u32;
         self.scene = self.device.create_buffer_init(&util::BufferInitDescriptor {
-            label: Some("Stage + environment"),
+            label: Some("Stage and fixture parts"),
             contents: bytemuck::cast_slice(&stage.mesh.0),
             usage: BufferUsages::VERTEX,
         });
@@ -205,9 +217,16 @@ impl Gpu {
             TextureUsages::TEXTURE_BINDING,
         )
         .create_view(&Default::default());
-        let reflection = texture(
+        let glow = texture(
             d,
-            dims.map(|n| n.div_ceil(2)),
+            dims.map(|n| n.div_ceil(4)),
+            HDR,
+            TextureUsages::TEXTURE_BINDING,
+        )
+        .create_view(&Default::default());
+        let halo = texture(
+            d,
+            dims.map(|n| n.div_ceil(12)),
             HDR,
             TextureUsages::TEXTURE_BINDING,
         )
@@ -235,12 +254,62 @@ impl Gpu {
             resource: BindingResource::TextureView(&depth),
         };
         let solid = group(&self.solid, std::slice::from_ref(&uniform));
-        let beam = group(&self.beam, &[uniform.clone(), z.clone()]);
+        let beam = group(
+            &self.beam,
+            &[
+                uniform.clone(),
+                z.clone(),
+                BindGroupEntry {
+                    binding: 2,
+                    resource: BindingResource::TextureView(&color),
+                },
+            ],
+        );
+        let bloom = group(
+            &self.bloom,
+            &[
+                uniform.clone(),
+                BindGroupEntry {
+                    binding: 2,
+                    resource: BindingResource::TextureView(&color),
+                },
+                BindGroupEntry {
+                    binding: 3,
+                    resource: BindingResource::Sampler(&sampler),
+                },
+                BindGroupEntry {
+                    binding: 4,
+                    resource: BindingResource::TextureView(&direct),
+                },
+                BindGroupEntry {
+                    binding: 5,
+                    resource: BindingResource::TextureView(&volume),
+                },
+            ],
+        );
+        let blur = group(
+            &self.blur,
+            &[
+                uniform.clone(),
+                BindGroupEntry {
+                    binding: 3,
+                    resource: BindingResource::Sampler(&sampler),
+                },
+                BindGroupEntry {
+                    binding: 6,
+                    resource: BindingResource::TextureView(&glow),
+                },
+            ],
+        );
         let post = group(
             &self.post,
             &[
                 uniform,
                 z,
+                BindGroupEntry {
+                    binding: 7,
+                    resource: BindingResource::TextureView(&halo),
+                },
                 BindGroupEntry {
                     binding: 2,
                     resource: BindingResource::TextureView(&color),
@@ -259,7 +328,7 @@ impl Gpu {
                 },
                 BindGroupEntry {
                     binding: 6,
-                    resource: BindingResource::TextureView(&reflection),
+                    resource: BindingResource::TextureView(&glow),
                 },
             ],
         );
@@ -268,7 +337,10 @@ impl Gpu {
             color,
             direct,
             volume,
-            reflection,
+            glow,
+            bloom,
+            blur,
+            halo,
             depth,
             solid,
             beam,
@@ -276,7 +348,13 @@ impl Gpu {
         }
     }
 
-    pub fn render(&mut self, out: &TextureView, mut camera: Camera, lights: &mut [Light]) {
+    pub fn render(
+        &mut self,
+        out: &TextureView,
+        mut camera: Camera,
+        lights: &mut [Light],
+        rig: &crate::rig::Rig,
+    ) {
         let dims = [camera[4][0] as u32, camera[4][1] as u32];
         // Under high fill pressure, shade only broad wash volumes at half
         // resolution. Laser cores, narrow beams and solids stay native.
@@ -305,25 +383,30 @@ impl Gpu {
         if !bytes.is_empty() {
             self.queue.write_buffer(&self.lights, 0, bytes);
         }
+        let bytes = bytemuck::cast_slice(&rig.poses);
+        if bytes.len() as u64 > self.poses.size() {
+            self.poses = buffer(
+                &self.device,
+                bytes.len().next_power_of_two() as u64,
+                BufferUsages::VERTEX,
+            );
+        }
+        if !bytes.is_empty() {
+            self.queue.write_buffer(&self.poses, 0, bytes);
+        }
         let mut encoder = self.device.create_command_encoder(&Default::default());
         for (index, (pipeline, group, view)) in [
             (&self.solid, &t.solid, &t.color),
-            (
-                &self.beam,
-                &t.beam,
-                if count > 0 { &t.reflection } else { &t.color },
-            ),
             (&self.beam, &t.beam, &t.direct),
             (&self.beam, &t.beam, &t.volume),
+            (&self.bloom, &t.bloom, &t.glow),
+            (&self.blur, &t.blur, &t.halo),
             (&self.post, &t.post, out),
         ]
         .into_iter()
         .enumerate()
         {
-            if index == 1 && camera[5][0] == 0. {
-                continue;
-            }
-            if index == 3 && count == 0 {
+            if index == 2 && count == 0 {
                 continue;
             }
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -332,11 +415,7 @@ impl Gpu {
                     view,
                     resolve_target: None,
                     ops: Operations {
-                        load: if index == 1 && count == 0 {
-                            LoadOp::Load
-                        } else {
-                            LoadOp::Clear(Color::TRANSPARENT)
-                        },
+                        load: LoadOp::Clear(Color::TRANSPARENT),
                         store: StoreOp::Store,
                     },
                 })],
@@ -357,22 +436,17 @@ impl Gpu {
             match index {
                 0 => {
                     pass.set_vertex_buffer(0, self.scene.slice(..));
-                    pass.draw(
-                        0..if camera[5][0] > 0. {
-                            self.total_count
-                        } else {
-                            self.stage_count
-                        },
-                        0..if camera[5][0] > 0. { 2 } else { 1 },
-                    );
+                    pass.set_vertex_buffer(1, self.poses.slice(..));
+                    for (v, i) in &rig.draws {
+                        pass.draw(v.clone(), i.clone());
+                    }
                 }
-                1..=3 => {
+                1 | 2 => {
                     pass.set_vertex_buffer(0, self.lights.slice(..));
-                    let end = lights.len() as u32;
-                    match index {
-                        1 => pass.draw(6..12, 0..end),
-                        2 => pass.draw(0..6, count..end),
-                        _ => pass.draw(12..18, 0..count),
+                    if index == 1 {
+                        pass.draw(0..12, count..lights.len() as u32);
+                    } else {
+                        pass.draw(12..24, 0..count);
                     }
                 }
                 _ => pass.draw(0..3, 0..1),

@@ -1,13 +1,18 @@
 //! Standalone read-only stage viewer. No Tauri, media loading or DMX output.
+mod fixed;
 mod geometry;
 mod gpu;
 mod live;
+mod moving;
+mod profile;
+mod rig;
 mod show;
 #[cfg(test)]
 mod tests;
 mod window;
-use geometry::{add, mul, vec3, Light, Stage};
+use geometry::{add, mul, Batch, Light, Stage};
 use show::Show;
+use std::collections::HashMap;
 use std::{
     net::{Ipv4Addr, SocketAddrV4},
     path::{Path, PathBuf},
@@ -34,8 +39,9 @@ struct Viewer {
     addr: SocketAddrV4,
     receiving: usize,
     lights: Vec<Light>,
-    laser: Vec<bool>,
-    city: bool,
+    models: HashMap<u64, Batch>,
+    inspect: Option<usize>,
+    work: bool,
     haze: f32,
     show_lasers: bool,
     yaw: f32,
@@ -50,7 +56,7 @@ fn scene(show: &Show) -> visualizer::VisualizerScene {
     build_visualizer_scene_from_snapshot(
         &show.patch,
         VisualizerConfig {
-            minimum_beam_intensity: 0.00001,
+            minimum_beam_intensity: 0.,
             ..Default::default()
         },
     )
@@ -59,7 +65,9 @@ impl Viewer {
     fn new(addr: SocketAddrV4) -> Self {
         let mut show = Show::demo();
         show.animate(0.);
-        let stage = Stage::new(&scene(&show), true);
+        let frame = scene(&show);
+        let mut stage = Stage::new(&frame, true);
+        rig::Rig::build(&mut stage, &show, &frame, true, &HashMap::new());
         Self {
             show,
             stage,
@@ -69,13 +77,14 @@ impl Viewer {
             addr,
             receiving: 0,
             lights: Vec::new(),
-            laser: vec![],
-            city: false,
+            models: HashMap::new(),
+            inspect: None,
+            work: false,
             haze: 1.,
             show_lasers: true,
-            yaw: 0.095,
-            elevation: 0.09,
-            zoom: 1.,
+            yaw: 0.,
+            elevation: 0.097,
+            zoom: 0.96,
             orbit: false,
             paused: false,
             time: 0.,
@@ -92,17 +101,7 @@ impl Viewer {
             return Err("Show exceeds the 64 MiB project limit".into());
         }
         let show = Show::open(&data)?;
-        self.laser = show
-            .patch
-            .fixtures
-            .iter()
-            .map(|f| {
-                [&f.profile_name, &f.label]
-                    .iter()
-                    .any(|s| s.to_lowercase().contains("laser") || s.contains("レーザー"))
-            })
-            .collect();
-        self.stage = Stage::new(&scene(&show), false);
+        self.models.clear();
         self.show = show;
         self.name = path
             .file_name()
@@ -110,7 +109,8 @@ impl Viewer {
             .to_string_lossy()
             .into_owned();
         self.set_mode(Mode::Saved)?;
-        self.city = false;
+        self.reload();
+        self.work = false;
         self.preset(0);
         if self
             .show
@@ -121,6 +121,83 @@ impl Viewer {
         {
             self.yaw += std::f32::consts::PI;
         }
+        Ok(())
+    }
+
+    fn reload(&mut self) {
+        let frame = scene(&self.show);
+        self.stage = Stage::new(&frame, false);
+        rig::Rig::build(&mut self.stage, &self.show, &frame, false, &self.models);
+    }
+    fn import(&mut self, path: &Path) -> Result<()> {
+        if self.mode == Mode::Demo {
+            return Err("Open a .sdc project first".into());
+        }
+        let mut trial = self.show.clone();
+        let models = profile::load(path, &mut trial)?;
+        let extra: usize = models.iter().map(|(_, m)| m.0.len()).sum();
+        let retained: usize = self
+            .models
+            .iter()
+            .filter(|(id, _)| !models.iter().any(|(i, _)| i == *id))
+            .map(|(_, m)| m.0.len())
+            .sum();
+        if extra + retained > 2_000_000 {
+            return Err("Combined profile meshes exceed viewer budget".into());
+        }
+        println!(
+            "Loaded {} GDTF fixtures ({} triangles)",
+            models.len(),
+            extra / 3
+        );
+        self.models.extend(models);
+        self.show = trial;
+        self.reload();
+        Ok(())
+    }
+    fn primitives(&mut self) -> Result<()> {
+        if self.mode == Mode::Demo || !self.models.is_empty() {
+            return Err("Reopen an .sdc before choosing its stored shapes".into());
+        }
+        let mut models = HashMap::<u64, Batch>::new();
+        let mut total = 0;
+        for plan in visualizer::build_fixture_model_render_plans(&scene(&self.show)) {
+            if let Some(m) = visualizer::build_fixture_model_primitive_mesh(&plan) {
+                total += m.indices.len();
+                if total > 2_000_000 {
+                    return Err("Stored shapes exceed viewer budget".into());
+                }
+                models
+                    .entry(m.fixture_id)
+                    .or_default()
+                    .0
+                    .extend(m.indices.iter().map(|&i| {
+                        let v = &m.vertices[i as usize];
+                        geometry::vertex(
+                            geometry::vec3(v.position),
+                            geometry::vec3(v.normal),
+                            [0.08, 0.09, 0.105],
+                            0.,
+                        )
+                    }));
+            }
+        }
+        if models.is_empty() {
+            return Err("No primitive shapes in this show".into());
+        }
+        self.models = models;
+        self.reload();
+        Ok(())
+    }
+    fn inspect(&mut self, n: usize) -> Result<()> {
+        if n >= self.show.patch.fixtures.len() {
+            return Err("Unknown fixture number".into());
+        }
+        self.inspect = Some(n);
+        self.orbit = false;
+        self.yaw = 0.62;
+        self.elevation = 0.27;
+        self.zoom = 1.;
         Ok(())
     }
     fn set_mode(&mut self, mode: Mode) -> Result<()> {
@@ -153,6 +230,7 @@ impl Viewer {
             (-0.74, 0.40, 0.94),
         ][n];
         self.orbit = false;
+        self.inspect = None;
     }
     fn camera(&self, [w, h]: [u32; 2]) -> gpu::Camera {
         let aspect = w as f32 / h as f32;
@@ -171,15 +249,34 @@ impl Viewer {
             dist =
                 self.stage.scale * (1.24 + 0.22 * (self.time * 0.21).sin()).max(0.68 / horizontal);
         }
-        let mut eye = add(self.stage.center, mul([sy * ce, se, cy * ce], dist));
-        eye[1] = eye[1].max(0.1);
+        let mut center = self.stage.center;
+        if let Some(i) = self.inspect {
+            let (focus, size) = self.stage.rig.focus(i);
+            center = focus;
+            dist = size * 1.26 * self.zoom * 1.0_f32.max(1. / aspect);
+        }
+        let mut eye = add(center, mul([sy * ce, se, cy * ce], dist));
+        if self.inspect.is_none() {
+            eye[1] = eye[1].max(0.1);
+        }
         [
             [eye[0], eye[1], eye[2], 0.],
             [cy, 0., -sy, horizontal],
             [-se * sy, ce, -se * cy, vertical],
             [-sy * ce, -se, -cy * ce, 0.],
             [w as f32, h as f32, self.time, self.haze],
-            [if self.city { 1. } else { 0. }, -0.46, self.stage.scale, 0.],
+            [
+                if self.inspect.is_some() {
+                    2.
+                } else if self.work {
+                    1.
+                } else {
+                    0.
+                },
+                0.,
+                self.stage.scale,
+                0.,
+            ],
         ]
     }
     fn update(&mut self, dt: f32) {
@@ -198,48 +295,14 @@ impl Viewer {
         }
         let frame = scene(&self.show);
         self.lights.clear();
-        for b in frame.beams {
-            let laser = b
-                .beam_type
-                .as_deref()
-                .is_some_and(|s| s.eq_ignore_ascii_case("laser"))
-                || self.laser.get(b.fixture_id as usize - 1) == Some(&true);
-            if laser && !self.show_lasers {
-                continue;
-            }
-            let [x, y, z] = vec3(b.origin);
-            let [a, d, c] = vec3(b.direction);
-            let [r, g, blue] = b.color.map(|v| v * v * b.intensity);
-            let end = if laser { 0.009 } else { b.radius.max(0.055) };
-            let radius = if laser { -0.005 } else { 0.075_f32.min(end) };
-            self.lights
-                .push([x, y, z, radius, a, d, c, b.length, r, g, blue, end]);
-        }
-        // Only the bundled demo has a procedural multi-ray scan. A project
-        // laser represents one authored direction and never emits device data.
-        if self.mode == Mode::Demo && self.show_lasers {
-            for side in [-1., 1.] {
-                for i in -4..=4 {
-                    let scan = i as f32 * 0.091 + 0.10 * (self.time * 0.51).sin();
-                    let angle = 0.29 + 0.12 * (self.time * 0.78 + side).sin() + 0.51 * scan;
-                    let yaw = -side * (1.90 + scan);
-                    self.lights.push([
-                        side * 6.65,
-                        0.36,
-                        -0.5,
-                        -0.005,
-                        yaw.sin() * angle.cos(),
-                        angle.sin(),
-                        yaw.cos() * angle.cos(),
-                        13.,
-                        0.025,
-                        0.92,
-                        0.55,
-                        0.011,
-                    ]);
-                }
-            }
-        }
+        self.stage.rig.update(
+            &frame,
+            self.mode == Mode::Demo,
+            self.show_lasers,
+            self.time,
+            self.inspect,
+            &mut self.lights,
+        );
     }
 }
 
@@ -252,7 +315,7 @@ struct Options {
 }
 fn options() -> Result<Options> {
     const USAGE: &str = concat!(
-        "syndocal-3d [show.sdc] [--city] [--artnet LOCAL_IPV4:PORT] ",
+        "syndocal-3d [show.sdc] [--gdtf file.gdtf] [--work] [--fixture N] [--artnet LOCAL_IPV4:PORT] ",
         "[--cue INDEX] [--capture frame.png] [--size WxH] [--bench COPIES]"
     );
     let mut v = Viewer::new(SocketAddrV4::new(
@@ -273,7 +336,37 @@ fn options() -> Result<Options> {
                     return Err("Specify a local interface".into());
                 }
             }
-            "--city" => v.city = true,
+            "--work" => v.work = true,
+            "--primitives" => v.primitives()?,
+            "--fixture" => v.inspect(
+                args.next()
+                    .ok_or("Missing fixture number")?
+                    .parse::<usize>()?
+                    .checked_sub(1)
+                    .ok_or("Numbers start at 1")?,
+            )?,
+            "--gdtf" => v.import(Path::new(&args.next().ok_or("Missing GDTF path")?))?,
+            "--yaw" => {
+                v.yaw = args
+                    .next()
+                    .ok_or("Missing yaw")?
+                    .parse::<f32>()?
+                    .to_radians()
+            }
+            "--elevation" => {
+                v.elevation = args
+                    .next()
+                    .ok_or("Missing elevation")?
+                    .parse::<f32>()?
+                    .to_radians()
+            }
+            "--haze" => {
+                v.haze = args
+                    .next()
+                    .ok_or("Missing haze")?
+                    .parse::<f32>()?
+                    .clamp(0., 3.)
+            }
             "--no-lasers" => v.show_lasers = false,
             "--time" => v.time = args.next().ok_or("Missing time")?.parse()?,
             "--cue" => v.set_mode(Mode::Cue(args.next().ok_or("Missing cue index")?.parse()?))?,
@@ -286,14 +379,19 @@ fn options() -> Result<Options> {
             }
             "--smoke" => smoke = true,
             "--version" => {
-                println!("Syndocal 3D 0.1.0");
+                println!("Syndocal 3D 0.2.0");
                 std::process::exit(0);
             }
             _ if arg.to_lowercase().ends_with(".sdc") => v.open(Path::new(&arg))?,
             _ => return Err(USAGE.into()),
         }
     }
-    if size.iter().any(|n| !(64..=8192).contains(n)) || bench > 32 || !v.time.is_finite() {
+    if size.iter().any(|n| !(64..=8192).contains(n))
+        || bench > 32
+        || ![v.time, v.yaw, v.elevation, v.haze]
+            .iter()
+            .all(|x| x.is_finite())
+    {
         return Err("Invalid size, time or copy count".into());
     }
     Ok(Options {
@@ -333,7 +431,7 @@ fn main() -> Result<()> {
                 v.lights.push(l);
             }
         }
-        gpu.render(&view, v.camera(opt.size), &mut v.lights);
+        gpu.render(&view, v.camera(opt.size), &mut v.lights, &v.stage.rig);
         gpu.device.poll(wgpu::PollType::wait())?;
         if i >= 12 {
             samples.push(start.elapsed().as_secs_f64() * 1e3);

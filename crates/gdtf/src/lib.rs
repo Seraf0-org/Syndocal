@@ -43,6 +43,115 @@ pub enum GdtfError {
     MissingFixtureType,
     #[error("GDTF {entry} exceeds the {limit}-byte limit")]
     EntryTooLarge { entry: &'static str, limit: u64 },
+    #[error("GDTF model archive exceeds the viewer's structural limits")]
+    ModelArchiveTooComplex,
+}
+
+/// A single, explicitly opened archive for read-only model previews. Metadata
+/// and all models come from the same file, even if its path is replaced.
+pub struct ModelArchive {
+    archive: ZipArchive<File>,
+    remaining: u64,
+}
+
+pub struct ModelDescription {
+    pub manufacturer: String,
+    pub name: String,
+    pub mode_names: Vec<String>,
+    pub geometries: Vec<GeometrySummary>,
+}
+
+impl ModelArchive {
+    pub fn open(path: &Path) -> Result<(Self, ModelDescription), GdtfError> {
+        let io_error = |source| GdtfError::Open {
+            path: path.to_owned(),
+            source,
+        };
+        let file = File::open(path).map_err(io_error)?;
+        let metadata = file.metadata().map_err(io_error)?;
+        if !metadata.is_file() || metadata.len() > GDTF_RESOURCE_MAX_BYTES {
+            return Err(GdtfError::EntryTooLarge {
+                entry: "archive",
+                limit: GDTF_RESOURCE_MAX_BYTES,
+            });
+        }
+        let mut archive = ZipArchive::new(file)?;
+        if archive.len() > 4096 || archive.file_names().any(|name| name.len() > 1024) {
+            return Err(GdtfError::ModelArchiveTooComplex);
+        }
+        let xml = read_description(&mut archive, GDTF_DESCRIPTION_MAX_BYTES)?;
+        let description = model_description(&xml)?;
+        Ok((
+            Self {
+                archive,
+                remaining: GDTF_RESOURCE_MAX_BYTES,
+            },
+            description,
+        ))
+    }
+
+    pub fn model_file(&mut self, name: &str) -> Result<Option<Vec<u8>>, GdtfError> {
+        let candidates = normalized_model_file_paths(name);
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        let bytes = read_model_file(
+            &mut self.archive,
+            &candidates,
+            self.remaining.min(8 * 1024 * 1024),
+        )?;
+        if let Some(data) = &bytes {
+            self.remaining -= data.len() as u64;
+        }
+        Ok(bytes)
+    }
+}
+
+fn model_description(xml: &str) -> Result<ModelDescription, GdtfError> {
+    // Omit DMX channel and wheel expansion. Bound depth *before* the recursive
+    // geometry walk and cap strings copied from a model into many geometries.
+    let document = Document::parse_with_options(
+        xml.trim_start(),
+        roxmltree::ParsingOptions {
+            nodes_limit: 256_000,
+            ..Default::default()
+        },
+    )?;
+    let fixture = document
+        .descendants()
+        .find(|n| n.has_tag_name("FixtureType"))
+        .ok_or(GdtfError::MissingFixtureType)?;
+    let nodes = fixture
+        .children()
+        .filter(|n| n.has_tag_name("Geometries"))
+        .flat_map(|n| n.descendants().skip(1))
+        .filter(Node::is_element);
+    if nodes.enumerate().any(|(i, n)| {
+        i >= 2048
+            || n.ancestors().nth(36).is_some()
+            || n.tag_name().name().len() > 128
+            || n.attributes().any(|a| a.value().len() > 1024)
+    }) || fixture
+        .descendants()
+        .filter(|n| n.has_tag_name("Model"))
+        .any(|n| n.attributes().any(|a| a.value().len() > 1024))
+    {
+        return Err(GdtfError::ModelArchiveTooComplex);
+    }
+    let models = parse_models(&fixture);
+    Ok(ModelDescription {
+        manufacturer: attr(&fixture, "Manufacturer")
+            .unwrap_or_default()
+            .trim()
+            .to_owned(),
+        name: attr(&fixture, "Name").unwrap_or_default().trim().to_owned(),
+        mode_names: fixture
+            .descendants()
+            .filter(|n| n.has_tag_name("DMXMode"))
+            .map(|n| attr(&n, "Name").unwrap_or("Default").trim().to_owned())
+            .collect(),
+        geometries: parse_geometries(&fixture, &models, &mut Vec::new()),
+    })
 }
 
 pub fn load_profile(path: impl AsRef<Path>) -> Result<FixtureProfileSummary, GdtfError> {
@@ -1901,6 +2010,19 @@ mod tests {
     }
 
     #[test]
+    fn viewer_description_limits_geometry_before_recursion() {
+        let xml = format!(
+            "<FixtureType><Geometries>{}{}</Geometries></FixtureType>",
+            "<Geometry>".repeat(64),
+            "</Geometry>".repeat(64),
+        );
+        assert!(matches!(
+            model_description(&xml),
+            Err(GdtfError::ModelArchiveTooComplex)
+        ));
+    }
+
+    #[test]
     fn loads_description_xml_from_gdtf_zip() {
         let suffix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1955,6 +2077,18 @@ mod tests {
         let invalid_relative_model = load_model_file(&path, "../lens.glb").unwrap();
         let invalid_absolute_model = load_model_file(&path, "/models/lens.glb").unwrap();
         let invalid_drive_model = load_model_file(&path, "C:/models/lens.glb").unwrap();
+        {
+            let (mut archive, description) = ModelArchive::open(&path).unwrap();
+            assert_eq!(description.geometries, profile.geometries);
+            assert_eq!(description.mode_names[0], "Standard");
+            assert_eq!(archive.model_file("lens.glb").unwrap(), model);
+            assert_eq!(archive.model_file("../lens.glb").unwrap(), None);
+            archive.remaining = 3;
+            assert!(matches!(
+                archive.model_file("lens.glb"),
+                Err(GdtfError::EntryTooLarge { limit: 3, .. })
+            ));
+        }
         let _ = std::fs::remove_file(&path);
 
         assert_eq!(profile.name, "Mini Spot");

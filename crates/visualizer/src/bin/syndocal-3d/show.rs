@@ -36,12 +36,13 @@ struct Universe {
 struct Outputs {
     outputs: Vec<VideoOutputSummary>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Cue {
     label: String,
     targets: Vec<CueFixtureTarget>,
 }
 
+#[derive(Clone)]
 pub struct Show {
     pub patch: VisualizerSnapshot,
     cues: Vec<Cue>,
@@ -185,51 +186,105 @@ impl Show {
                 color: None,
             });
         }
-        for i in 0..24 {
-            let bank = i / 8;
-            let x = (i % 8) as f32 * 1.9 - 6.65;
-            fixture.id = i + 1;
-            fixture.label = format!(
-                "{} {:02}",
-                ["Back", "Front", "Floor"][bank as usize],
-                i % 8 + 1
-            );
+
+        show.patch.fixtures.clear();
+        show.patch.dmx_previews.clear();
+        let mut place = |kind: &str, x: f32, y: f32, z: f32| {
+            let i = show.patch.fixtures.len();
+            fixture.id = (i + 1) as u64;
+            fixture.label = format!("{kind} {:02}", i + 1);
+            fixture.profile_name = kind.into();
             fixture.address = (i * 8 + 1) as u16;
-            fixture.position = Vec3 {
-                x,
-                y: if bank == 2 { 0.32 } else { 5.9 },
-                z: [-3.6, 1.1, -0.5][bank as usize],
-            };
+            fixture.position = Vec3 { x, y, z };
             show.patch.fixtures.push(fixture.clone());
+        };
+        for (kind, y, z) in [
+            ("Beam", 5.9, -3.6),
+            ("Wash", 5.9, 1.1),
+            ("Spot", 0.46, -0.54),
+        ] {
+            for i in 0..8 {
+                place(kind, (i as f32 - 3.5) * 1.9, y, z);
+            }
+        }
+        for side in [-1., 1.] {
+            place("Laser", side * 5.92, 0.66, -1.22);
+            place("Blinder", side * 3.48, 0.70, -2.09);
+            place("PAR", side * 7.02, 0.18, 0.76);
+            for x in [0.64, 1.71, 4.65] {
+                place("LED Bar", side * x, 0.62, -1.02);
+            }
         }
         show
     }
 
     pub fn animate(&mut self, seconds: f32) {
+        let t = seconds;
+        let lift = (0.5 + 0.5 * (t * 0.57).cos()).powi(2);
+        let fade = ((t * 0.38 - 1.5).sin() * 1.65 + 0.5).clamp(0., 1.);
+        let amber = fade * fade * (3. - 2. * fade);
         for (i, f) in self.patch.fixtures.iter_mut().enumerate() {
             let x = f.position.x;
-            let wave = (seconds * 0.63 + x * 0.35).sin();
-            let pulse = (seconds * 0.86 - x * 0.55).cos();
-            let (aim, rgb, dimmer, angle): ([f32; 3], [f32; 3], f32, f32) = match i / 8 {
-                0 => (
-                    [x * 0.5 + wave * 2.4, -5.9, 6.0 + pulse * 1.6],
-                    [0.10, 0.58, 1.0],
-                    0.98,
-                    10.,
-                ),
-                1 => (
-                    [-x * 0.48 - wave * 2.1, -5.9, -1.4 + pulse * 1.2],
-                    [0.66, 0.30, 1.0],
-                    0.83,
-                    7.,
-                ),
-                _ => (
-                    [x * 0.44 + wave * 1.1, 5.6, -3.0 + pulse * 0.7],
-                    [1.0, 0.55, 0.21],
-                    0.76 + 0.21 * pulse,
-                    4.,
-                ),
-            };
+            let side = x.signum();
+            let wave = (t * 0.64 + x.abs() * 0.23).sin();
+            let pulse = (t * 1.5 - x.abs() * 0.62).cos();
+            let (aim, rgb, dimmer, angle): ([f32; 3], [f32; 3], f32, f32) =
+                match f.profile_name.as_str() {
+                    "Beam" => (
+                        [
+                            x * (-0.25 + 0.28 * wave - 0.62 * amber) - side * 0.28,
+                            -5.9,
+                            5.6 + 1.49 * wave,
+                        ],
+                        [
+                            0.44 + 0.31 * lift + 0.56 * amber,
+                            0.77 + 0.09 * lift - 0.20 * amber,
+                            1. - 0.78 * amber,
+                        ],
+                        0.66 + 0.14 * pulse,
+                        1.6 + 0.72 * lift,
+                    ),
+                    "Wash" => (
+                        [-x * 0.26, -5.3, -3.8 + 0.56 * wave],
+                        [
+                            0.25 + 0.37 * (1. - lift) + 0.31 * amber,
+                            0.29 - 0.17 * amber,
+                            1. - 0.82 * amber,
+                        ],
+                        0.35 + 0.21 * wave,
+                        17.5,
+                    ),
+                    "Spot" => (
+                        [x * (0.34 - 0.28 * wave), 6.6, -2. + 0.9 * wave],
+                        [0.09 + 0.91 * amber, 0.67 + 0.18 * pulse, 1. - 0.57 * amber],
+                        0.54 + 0.26 * pulse,
+                        4.7,
+                    ),
+                    "Laser" => (
+                        [-side * 0.84, 0., 1.],
+                        [0.05, 1., 0.83],
+                        (0.055 + 0.24 * lift) * (1. - amber),
+                        0.1,
+                    ),
+                    "PAR" => (
+                        [-side * 0.5, 1.1, 0.48],
+                        [1., 0.42, 0.12],
+                        0.32 + 0.15 * pulse,
+                        14.,
+                    ),
+                    "Blinder" => (
+                        [0., 0., 1.],
+                        [1., 0.59, 0.26],
+                        0.022 + 0.045 * pulse.max(0.).powi(3),
+                        38.,
+                    ),
+                    _ => (
+                        [0., 0., 1.],
+                        [1., 0.50, 0.18],
+                        0.06 + 0.07 * pulse.max(0.),
+                        24.,
+                    ),
+                };
             f.rotation.yaw = aim[0].atan2(aim[2]).to_degrees();
             f.rotation.pitch = (-aim[1]).atan2(aim[0].hypot(aim[2])).to_degrees();
             for (a, value) in f
@@ -241,6 +296,14 @@ impl Show {
             }
             if let Some(g) = f.geometries.first_mut() {
                 g.field_angle_deg = Some(angle);
+                g.beam_angle_deg = Some(angle * 0.79);
+                g.beam_radius = Some(if i < 8 {
+                    0.085
+                } else if i < 16 {
+                    0.145
+                } else {
+                    0.085
+                });
             }
         }
     }

@@ -15,6 +15,8 @@ fn menus(window: &Window) -> Result<Menu> {
             "Project",
             &[
                 ("open", "Open .sdc…      O"),
+                ("shapes", "Use stored .sdc shapes      P"),
+                ("gdtf", "Load fixture models (.gdtf)…      G"),
                 ("demo", "Demo      D"),
                 ("quit", "Quit"),
             ][..],
@@ -35,6 +37,8 @@ fn menus(window: &Window) -> Result<Menu> {
                 ("front", "Front      2"),
                 ("top", "Top      3"),
                 ("side", "Side      4"),
+                ("inspect", "Next fixture close-up      5"),
+                ("back", "Previous fixture      6"),
                 ("orbit", "Cinematic orbit      C"),
                 ("full", "Full screen      F11"),
             ],
@@ -42,7 +46,7 @@ fn menus(window: &Window) -> Result<Menu> {
         (
             "Look",
             &[
-                ("city", "City / Black box      B"),
+                ("work", "Work lights      B"),
                 ("lasers", "Show / hide lasers      L"),
                 ("less", "Less haze      −"),
                 ("more", "More haze      +"),
@@ -93,7 +97,11 @@ fn key(k: KeyCode) -> &'static str {
         KeyC => "orbit",
         F11 => "full",
         Escape => "esc",
-        KeyB => "city",
+        KeyB => "work",
+        KeyG => "gdtf",
+        KeyP => "shapes",
+        Digit5 => "inspect",
+        Digit6 => "back",
         KeyL => "lasers",
         Minus => "less",
         Equal => "more",
@@ -110,6 +118,20 @@ fn action(
     file: Option<PathBuf>,
 ) -> Result<()> {
     match id {
+        "shapes" => {
+            v.primitives()?;
+            gpu.upload(&mut v.stage);
+        }
+        "gdtf" => {
+            if let Some(path) = file.or_else(|| {
+                rfd::FileDialog::new()
+                    .add_filter("GDTF", &["gdtf"])
+                    .pick_file()
+            }) {
+                v.import(&path)?;
+                gpu.upload(&mut v.stage);
+            }
+        }
         "open" => {
             if let Some(path) = file.or_else(|| {
                 rfd::FileDialog::new()
@@ -151,7 +173,26 @@ fn action(
         "top" => v.preset(2),
         "side" => v.preset(3),
         "orbit" => v.orbit = !v.orbit,
-        "city" => v.city = !v.city,
+        "work" => v.work = !v.work,
+        "inspect" | "back" => {
+            let samples = [0, 8, 24, 25, 26, 27];
+            let demo = v.mode == Mode::Demo;
+            let n = if demo {
+                samples.len()
+            } else {
+                v.show.patch.fixtures.len().max(1)
+            };
+            let step = if id == "back" { n - 1 } else { 1 };
+            let current = v.inspect.and_then(|i| {
+                if demo {
+                    samples.iter().position(|s| *s == i)
+                } else {
+                    Some(i)
+                }
+            });
+            let next = current.map_or(0, |i| (i + step) % n);
+            v.inspect(if demo { samples[next] } else { next })?;
+        }
         "lasers" => v.show_lasers = !v.show_lasers,
         "less" => v.haze = (v.haze - 0.1).max(0.),
         "more" => v.haze = (v.haze + 0.1).min(3.),
@@ -212,8 +253,16 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
                 }
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => dirty = true,
                 WindowEvent::DroppedFile(path) => {
+                    command = if path
+                        .extension()
+                        .is_some_and(|x| x.eq_ignore_ascii_case("gdtf"))
+                    {
+                        "gdtf"
+                    } else {
+                        "open"
+                    }
+                    .into();
                     file = Some(path);
-                    command = "open".into();
                 }
                 WindowEvent::KeyboardInput { event, .. }
                     if event.state == ElementState::Pressed && !event.repeat =>
@@ -253,7 +302,7 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
             Event::MainEventsCleared => {
                 let continuous = smoke
                     || v.mode == Mode::Live
-                    || (!v.paused && (v.mode == Mode::Demo || v.orbit || v.city));
+                    || (!v.paused && (v.mode == Mode::Demo || v.orbit));
                 let next = last + Duration::from_micros(16_667);
                 if dirty || (continuous && Instant::now() >= next) {
                     window.request_redraw();
@@ -297,6 +346,7 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
                     &frame.texture.create_view(&Default::default()),
                     v.camera(dims),
                     &mut v.lights,
+                    &v.stage.rig,
                 );
                 frame.present();
                 frames += 1;
@@ -308,15 +358,24 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
                     return;
                 }
                 if dirty || stats.elapsed().as_secs_f32() >= 1. {
-                    let status = match v.mode {
-                        Mode::Live => {
-                            format!("Art-Net {} · {} universes active", v.addr, v.receiving)
+                    let status = if let Some(i) = v.inspect {
+                        format!(
+                            "{} · {} / {} · 5/6 browse · 1 stage",
+                            v.show.patch.fixtures[i].label,
+                            i + 1,
+                            v.show.patch.fixtures.len()
+                        )
+                    } else {
+                        match v.mode {
+                            Mode::Live => {
+                                format!("Art-Net {} · {} universes active", v.addr, v.receiving)
+                            }
+                            Mode::Cue(i) => {
+                                format!("Cue {} · {}", i + 1, v.show.cue_label(i).unwrap_or(""))
+                            }
+                            Mode::Saved => "Saved levels".into(),
+                            Mode::Demo => "Drop .sdc or press O".into(),
                         }
-                        Mode::Cue(i) => {
-                            format!("Cue {} · {}", i + 1, v.show.cue_label(i).unwrap_or(""))
-                        }
-                        Mode::Saved => "Saved levels".into(),
-                        Mode::Demo => "Drop .sdc or press O".into(),
                     };
                     let fps = if stats.elapsed().as_secs_f32() >= 1. {
                         format!(
@@ -333,9 +392,7 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
                     }
                 }
                 dirty = false;
-                if smoke
-                    || v.mode == Mode::Live
-                    || (!v.paused && (v.mode == Mode::Demo || v.orbit || v.city))
+                if smoke || v.mode == Mode::Live || (!v.paused && (v.mode == Mode::Demo || v.orbit))
                 {
                     *flow = ControlFlow::WaitUntil(last + Duration::from_micros(16_667));
                 }

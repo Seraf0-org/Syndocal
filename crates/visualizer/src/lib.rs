@@ -385,7 +385,11 @@ pub fn build_visualizer_scene_from_snapshot(
             let origin_geometry = beam_origin_geometry(fixture.id, &fixture_geometries);
             let local_direction = origin_geometry
                 .map(|geometry| geometry.local_direction)
-                .unwrap_or(Vec3 { x: 0.0, y: 0.0, z: 1.0 });
+                .unwrap_or(Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 1.0,
+                });
             let (pan_deg, tilt_deg) = fixture_head_angles(summary, &dmx_frames);
             let head_direction = rotate_vec3(local_direction, tilt_deg, pan_deg, 0.0);
             BeamNode {
@@ -3109,7 +3113,11 @@ mod tests {
             let mut fixture = fixture(
                 1,
                 "Mounted moving head",
-                Vec3 { x: 10.0, y: 20.0, z: 30.0 },
+                Vec3 {
+                    x: 10.0,
+                    y: 20.0,
+                    z: 30.0,
+                },
                 vec![("Dimmer", 65_535), ("Pan", 43_691), ("Tilt", 32_768)],
             );
             fixture.rotation.pitch = 90.0;
@@ -3138,9 +3146,17 @@ mod tests {
             assert!((scene.fixtures[0].yaw_deg - 90.0).abs() < 0.01);
             assert_eq!(scene.fixtures[0].pitch_deg, 90.0);
             let expected_origin = if with_geometry {
-                Vec3 { x: 12.0, y: 16.0, z: 33.0 }
+                Vec3 {
+                    x: 12.0,
+                    y: 16.0,
+                    z: 33.0,
+                }
             } else {
-                Vec3 { x: 10.0, y: 20.0, z: 30.0 }
+                Vec3 {
+                    x: 10.0,
+                    y: 20.0,
+                    z: 30.0,
+                }
             };
             assert!((beam.origin.x - expected_origin.x).abs() < 0.001);
             assert!((beam.origin.y - expected_origin.y).abs() < 0.001);

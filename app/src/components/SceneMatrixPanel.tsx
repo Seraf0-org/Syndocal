@@ -21,6 +21,7 @@ import type {
 } from "../types";
 import type { TimelineCueDragPoint } from "../timelineCueDrag";
 import { authoredCueLiveModifier } from "../cueLiveModifier";
+import { createHeldFlashScenes } from "../heldFlashScenes";
 import { CueLiveModifierStrip } from "./CueLiveModifierStrip";
 import { controlMappingTargetData } from "../controlMappingLearn";
 import { bankAuthorityIssueMessage, type FullBankAuthoritySnapshot } from "../bankAuthority";
@@ -134,6 +135,12 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
   let sceneMatrixMounted = true;
   onCleanup(() => {
     sceneMatrixMounted = false;
+  });
+
+  const heldFlash = createHeldFlashScenes({
+    available: () => props.bankAuthority.issue === null,
+    onTrigger: (cueId) => props.onTriggerCue(cueId),
+    onRelease: (cueId) => props.onReleaseCue(cueId),
   });
 
   // Engine snapshots deserialize every Cue into a fresh object. Keep the
@@ -1373,7 +1380,7 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
                           const flashRelease = (event: PointerEvent) => {
                             if (!flashMode()) return;
                             event.stopPropagation();
-                            void props.onReleaseCue(cue.id);
+                            heldFlash.release(cue.id);
                           };
                           return (
                             <article
@@ -1437,7 +1444,7 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
                                   event.stopPropagation();
                                   event.preventDefault();
                                   event.currentTarget.setPointerCapture(event.pointerId);
-                                  void props.onTriggerCue(cue.id);
+                                  heldFlash.begin(cue.id);
                                 }}
                                 onPointerUp={flashRelease}
                                 onPointerCancel={flashRelease}
@@ -1445,14 +1452,14 @@ export function SceneMatrixPanel(props: SceneMatrixPanelProps) {
                                   if (!flashMode() || event.repeat) return;
                                   if (event.key === " " || event.key === "Enter") {
                                     event.preventDefault();
-                                    void props.onTriggerCue(cue.id);
+                                    heldFlash.begin(cue.id);
                                   }
                                 }}
                                 onKeyUp={(event) => {
                                   if (!flashMode()) return;
                                   if (event.key === " " || event.key === "Enter") {
                                     event.preventDefault();
-                                    void props.onReleaseCue(cue.id);
+                                    heldFlash.release(cue.id);
                                   }
                                 }}
                                 onClick={(event) => {

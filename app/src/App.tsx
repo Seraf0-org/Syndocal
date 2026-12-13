@@ -12043,7 +12043,9 @@ function createAppView() {
       setMessage("Nothing to undo.");
       return;
     }
-    if (!isTauriRuntime() && viewportFixture !== "edit-live") {
+    // The scene-matrix fixture keeps its own history even when the harness has
+    // injected an invoke bridge, exactly as Redo does below.
+    if (viewportFixture === "scene-matrix" || (!isTauriRuntime() && viewportFixture !== "edit-live")) {
       const entry = viewportSceneMatrixBankMoveUndo();
       if (!entry) return;
       setSnapshot((current) => ({

@@ -779,7 +779,26 @@ The four gates noted above as failing on the parent commit were diagnosed:
   which those 7 need. The matrix gate's name-clipping measurement
   moved from the (now inline) name to that row; `--scene-matrix-only`,
   `--cue-recall-only` and `check:scene-rename-browser` pass.
-- Failing on the parent with identical failed checks, unchanged here:
-  `--scene-live-modifier-only` (touch strip / flash pad),
-  `--scene-matrix-strip-drag-only` (cross-bank Undo did not settle) and
+- Held Flash scenes: holding a Flash scene while the Bank authority was lost
+  left the scene latched on, in both Control's Scene panel and the Edit
+  matrix, because the guarded release handler no longer ran. Both surfaces
+  now use one helper that releases every held scene when the surface becomes
+  unavailable or unmounts.
+- Control's Scene panel rebuilt every pad on each engine poll, so a press
+  that spanned a poll could lose its click or its release. The Bank rows are
+  now a keyed store and the pads keep their DOM nodes.
+- `--scene-live-modifier-only` (failing on the parent) passes: the checker
+  still looked for the pre-rework pads. It now opens the lighting domain,
+  addresses pads by `data-touch-scene`, and additionally asserts that a poll
+  does not remount a Flash pad.
+- `--scene-matrix-strip-drag-only` (failing on the parent) passes. The
+  browser fixture's Undo took the native path while Redo took the fixture
+  path, so a moved scene could not be undone there; both now use the fixture
+  path. The mock bundle gained the timeline transport fields the app reads,
+  and the four background status polls are recorded apart from the gesture's
+  strict command list. One acceptance assertion changed: after move + Undo
+  the page must now leave without a beforeunload prompt (it expected one).
+  The old value was only reached because Undo had failed, leaving the move
+  unsaved; with the move undone there is nothing to lose.
+- Still failing on the parent with identical failed checks:
   `--scene-settings-only` (six settings-desk checks).

@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, For, Show, onCleanup } from "solid-js";
+import { createComputed, createEffect, createMemo, createSignal, For, Show, onCleanup } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 import type { CueSummary, EngineSnapshot } from "../types";
 import { cueIdentityCss } from "../identityColor";
 import { authoredCueLiveModifier } from "../cueLiveModifier";
@@ -8,10 +9,17 @@ import {
   formatScenePlaybackTime,
   sceneHasDynamicPlayback,
 } from "../scenePlaybackProgress";
+import { createHeldFlashScenes } from "../heldFlashScenes";
 import { touchSceneActive, touchSceneBanks } from "../touchScenePanel";
 import "./TouchCuePanel.css";
 
 type MaybePromise = void | Promise<void>;
+
+interface TouchSceneBankRow {
+  id: number;
+  label: string;
+  cues: CueSummary[];
+}
 
 interface TouchCuePanelProps {
   bankAuthority: FullBankAuthoritySnapshot;
@@ -26,21 +34,18 @@ interface TouchCuePanelProps {
  * are momentary, matching the Edit > Lighting Scene matrix.
  */
 export function TouchCuePanel(props: TouchCuePanelProps) {
-  const heldFlashCues = new Set<number>();
-  const releaseFlash = (cueId: number) => {
-    if (!heldFlashCues.delete(cueId)) return;
-    // Safety-lowering half of an activation already issued; never gated.
-    void props.onReleaseCue(cueId);
-  };
-  const beginFlash = (cueId: number) => {
-    if (heldFlashCues.has(cueId)) return;
-    heldFlashCues.add(cueId);
-    void props.onTriggerCue(cueId);
-  };
-  onCleanup(() => {
-    for (const cueId of [...heldFlashCues]) releaseFlash(cueId);
+  const { begin: beginFlash, release: releaseFlash } = createHeldFlashScenes({
+    available: () => props.bankAuthority.issue === null,
+    onTrigger: (cueId) => props.onTriggerCue(cueId),
+    onRelease: (cueId) => props.onReleaseCue(cueId),
   });
-  const banks = () => touchSceneBanks(props.bankAuthority);
+  // Every engine snapshot deserializes fresh Bank and Cue objects. Keep the
+  // rows keyed by id, or each poll remounts the pads and a press that spans
+  // one loses its click or its Flash release.
+  const [banks, setBanks] = createStore<TouchSceneBankRow[]>([]);
+  const bankRows = () => touchSceneBanks(props.bankAuthority)
+    .map(({ bank, cues }) => ({ id: bank.id, label: bank.label, cues }));
+  createComputed(() => setBanks(reconcile(bankRows(), { key: "id" })));
   const effectsById = createMemo(
     () => new Map((props.snapshot.effects ?? []).map((effect) => [effect.id, effect] as const)),
   );
@@ -57,7 +62,7 @@ export function TouchCuePanel(props: TouchCuePanelProps) {
     const now = typeof performance !== "undefined" ? performance.now() : 0;
     const activeSet = new Set<number>();
     const dynamicIds: number[] = [];
-    for (const entry of banks()) {
+    for (const entry of banks) {
       for (const cue of entry.cues) {
         if (!touchSceneActive(cue, props.snapshot)) continue;
         activeSet.add(cue.id);
@@ -113,11 +118,11 @@ export function TouchCuePanel(props: TouchCuePanelProps) {
           </p>
         }
       >
-        <Show when={banks().length > 0} fallback={<p class="empty">No scenes. Store one in Edit &gt; Lighting.</p>}>
-          <For each={banks()}>
+        <Show when={banks.length > 0} fallback={<p class="empty">No scenes. Store one in Edit &gt; Lighting.</p>}>
+          <For each={banks}>
             {(entry) => (
-              <section class="touchSceneBank" aria-label={entry.bank.label} data-touch-scene-bank={entry.bank.id}>
-                <h3 data-no-localize>{entry.bank.label}</h3>
+              <section class="touchSceneBank" aria-label={entry.label} data-touch-scene-bank={entry.id}>
+                <h3 data-no-localize>{entry.label}</h3>
                 <div class="touchSceneButtons">
                   <For each={entry.cues}>
                     {(cue: CueSummary) => {

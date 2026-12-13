@@ -1192,12 +1192,16 @@ async function navigateToReadyApp(
   }
   const navigationResult = first.kind === "navigation" ? first.result : await navigation;
   if (!navigationResult.ok) throw navigationResult.error;
-  return await waitForReadyWorkspaceDocument(client, {
+  const state = await waitForReadyWorkspaceDocument(client, {
     expectedUrl: new URL(url).href,
     previousTimeOrigin,
     actionDescription: "navigation",
     workspaceOptionsMustBeRendered,
   });
+  return {
+    ...state,
+    beforeUnloadDialogType: first.kind === "dialog" && first.result.ok ? first.result.value.type : null,
+  };
 }
 
 async function navigateOperatorVjPage(client, url) {
@@ -23974,7 +23978,36 @@ async function installSceneMatrixBankMoveCapture(client) {
         cueListId: Number(cue.cue_list_id),
         groupId: cue.group_id ?? null,
       }));
+    const timelineRuntime = () => ({
+      transport_epoch: 1,
+      transport_generation: 1,
+      loop_runtime: { generation: 0, status: "disabled", a_ms: null, b_ms: null, wrap_count: 0 },
+      follow_runtime: {
+        epoch: 1,
+        generation: 0,
+        status: "idle",
+        admission_reason: null,
+        outcome: null,
+        source_timeline_id: null,
+        target_timeline_id: null,
+        elapsed_ms: 0,
+        duration_ms: 0,
+        progress_millis: 0,
+        fault: null,
+        transition_hold_active: false,
+        waiting_for_pedal_start: false,
+      },
+    });
+    // Status polls run on their own timers and are not part of the gesture.
+    // They are recorded apart and stay unanswered, as they were before.
+    const backgroundReads = new Set([
+      "get_output_ownership_status",
+      "query_output_lease_authority_v1",
+      "remote_control_status",
+      "get_dj_link_machine_status",
+    ]);
     window.__syndocalSceneMatrixBankMoveCapture = {
+      backgroundCommands: [],
       installedWithoutExistingInternals,
       commands: [],
       startupCommands: [],
@@ -23998,6 +24031,10 @@ async function installSceneMatrixBankMoveCapture(client) {
     window.__TAURI_INTERNALS__ = {
       invoke: async (command, args = {}) => {
         const capture = window.__syndocalSceneMatrixBankMoveCapture;
+        if (backgroundReads.has(command)) {
+          capture.backgroundCommands.push(command);
+          throw new Error(`Scene Matrix strict capture does not answer background read ${command}.`);
+        }
         capture.commands.push(command);
         if (capture.phase === "await-owner-registration") {
           if (command !== "register_project_transaction_owner") {
@@ -24151,6 +24188,9 @@ async function installSceneMatrixBankMoveCapture(client) {
               path_generation: 0,
               history_generation: terminalHistoryGeneration,
               current_project_path: null,
+              timeline_transport_epoch: 1,
+              timeline_transport_generation: 1,
+              timeline_runtime: timelineRuntime(),
               snapshot: clone(capture.terminalSnapshot),
               profiles: [],
               fixture_groups: [],
@@ -24342,7 +24382,15 @@ async function exerciseSceneMatrixCrossBankMoveAndUndo(client) {
     );
   } catch (error) {
     const observed = await measureSceneMatrixInteractionState(client, 302);
-    throw new Error(`${String(error)} Observed state: ${JSON.stringify(observed)}`);
+    const history = await evaluatePageFunction(client, () => ({
+      phase: window.__syndocalSceneMatrixBankMoveCapture?.phase ?? null,
+      commands: window.__syndocalSceneMatrixBankMoveCapture?.commands ?? [],
+      dialogs: [...document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]')]
+        .map((dialog) => (dialog.textContent ?? "").trim().slice(0, 200)),
+      status: (document.querySelector("[data-app-status], .statusMessage, .appStatus, footer")?.textContent ?? "")
+        .trim().slice(0, 300),
+    }));
+    throw new Error(`${String(error)} Observed state: ${JSON.stringify({ ...observed, history })}`);
   }
   const afterUndo = await measureSceneMatrixInteractionState(client, 302);
   const capture = await finishSceneMatrixBankMoveCapture(client);
@@ -24351,10 +24399,8 @@ async function exerciseSceneMatrixCrossBankMoveAndUndo(client) {
   // deadline even though a fresh document navigation settles immediately.
   const freshFixtureUrl = new URL(fixtureUrl("scene-matrix"));
   freshFixtureUrl.searchParams.set("syndocalSceneMatrixFreshRun", "after-cross-bank-undo");
-  const reloadDocument = await navigateToReadyAppThroughExpectedBeforeUnload(
-    client,
-    freshFixtureUrl.toString(),
-  );
+  // The move was undone, so nothing is unsaved and leaving must not ask.
+  const reloadDocument = await navigateToReadyApp(client, freshFixtureUrl.toString());
   await clickWorkspaceOption(client, "control");
   await selectControlSurface(client, "edit");
   await sleep(120);
@@ -27458,7 +27504,7 @@ async function runSceneMatrixStripDragViewport(client, viewport) {
       && crossBank.move?.after.cardTextAccent === crossBank.move?.after.bankTextAccent
       && crossBank.move?.after.labelTextAccent === crossBank.move?.after.bankTextAccent],
     ["freshSceneMatrixFixtureReinitializesOrderingAndAccent", () =>
-      crossBank.reloadDocument?.beforeUnloadDialogType === "beforeunload"
+      crossBank.reloadDocument?.beforeUnloadDialogType === null
       && JSON.stringify(crossBank.afterReload?.frontColumnCueIds) === JSON.stringify(["301", "302"])
       && JSON.stringify(crossBank.afterReload?.backColumnCueIds) === JSON.stringify(["303", "320"])
       && crossBank.afterReload?.cueGroupId === "2"
@@ -36422,7 +36468,9 @@ async function readSceneLiveModifierState(client, cueId) {
         (element) => element.getAttribute("data-scene-matrix-cue-id"),
       ),
       matrixFlashCells: document.querySelectorAll("[data-scene-flash-cue]").length,
-      touchFlashPads: document.querySelectorAll(".touchPlacedButton[data-touch-flash-cue]").length,
+      // Control > Lighting fires Scenes from its Scene panel; the Default Desk
+      // places only group submasters.
+      touchFlashPads: document.querySelectorAll(".touchSceneButton.flash[data-touch-scene]").length,
       // The Touch surface proves activation through the same runtime truth
       // the operator sees: the active scene's live strip.
       touchActivePadIds: [
@@ -36777,11 +36825,16 @@ async function runSceneLiveModifierViewport(client, viewport) {
   if (!flashUp.containmentZero) failed.push("matrix-containment");
 
   await clickWorkspaceOption(client, "touch");
-  await sleep(96);
+  await clickVisibleSelector(client, '[data-control-domain="lighting"]');
+  await waitForClientCondition(
+    client,
+    "document.querySelector('[data-touch-scene-panel] [data-touch-scene=\"303\"]')",
+    "Control Scene panel",
+  );
   // The matrix flash release cleared the active cue; bring the latched-strip
   // scene back through the Touch pad so both surfaces prove the same path.
   await evaluatePageFunction(client, () => {
-    const pad = document.querySelector('[data-touch-cue-pad="303"]');
+    const pad = document.querySelector('[data-touch-scene="303"]');
     pad?.scrollIntoView({ block: "nearest" });
     pad?.click();
   });
@@ -36789,18 +36842,27 @@ async function runSceneLiveModifierViewport(client, viewport) {
   const touch = await readSceneLiveModifierState(client, 303);
   if (touch.stripCueId !== "303") failed.push(`touch-strip=${touch.stripCueId}`);
   if (touch.touchFlashPads < 1) failed.push("no-touch-flash-pad");
-  await dispatchFlashPointer(client, '[data-touch-flash-cue="320"]', true);
+  await dispatchFlashPointer(client, '[data-touch-scene="320"]', true);
   await sleep(48);
   const touchDown = await readSceneLiveModifierState(client, 303);
+  // A poll hands in fresh Cue objects; the held pad must survive it, or the
+  // pointer-up that ends the Flash has no pad to land on.
+  const touchPadStable = await evaluatePageFunction(client, async () => {
+    const pad = document.querySelector('[data-touch-scene="320"]');
+    window.__syndocalCloneCueSnapshot?.();
+    await new Promise((resolve) => setTimeout(resolve, 64));
+    return Boolean(pad?.isConnected);
+  });
+  if (!touchPadStable) failed.push("touch-flash-pad-remounted-by-poll");
   if (!touchDown.touchActivePadIds.includes("320")) failed.push("touch-flash-not-active-on-down");
-  await dispatchFlashPointer(client, '[data-touch-flash-cue="320"]', false);
+  await dispatchFlashPointer(client, '[data-touch-scene="320"]', false);
   await sleep(48);
   const touchUp = await readSceneLiveModifierState(client, 303);
   if (touchUp.touchActivePadIds.includes("320")) failed.push("touch-flash-still-active-on-up");
   if (!touchUp.containmentZero) failed.push("touch-containment");
 
   const faultFlashStarted = await evaluatePageFunction(client, () => {
-    const pad = document.querySelector('[data-touch-flash-cue="320"]');
+    const pad = document.querySelector('[data-touch-scene="320"]');
     if (!pad) return false;
     pad.dispatchEvent(new KeyboardEvent("keydown", {
       key: " ",

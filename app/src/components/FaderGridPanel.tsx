@@ -37,6 +37,15 @@ const attributeFaderGlyphPaths: Record<AttributeFaderGlyph, string> = {
   generic: "m8 2 5 6-5 6-5-6 5-6Zm0 4.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Z",
 };
 
+/** Marks a channel whose stored value an FX replaces while it runs. */
+export function FxDrivenBadge() {
+  return (
+    <b class="fxDrivenBadge" title="An FX is running this channel. The value here comes back when the FX is off.">
+      <span data-no-localize>FX</span>
+    </b>
+  );
+}
+
 interface FaderGridPanelProps {
   controls: AttributeControl[];
   selectedFixtureId?: number | null;
@@ -50,6 +59,8 @@ interface FaderGridPanelProps {
   isControlWritten: (control: AttributeControl) => boolean;
   /** The fixtures behind this fader hold different values. */
   isControlMixed?: (control: AttributeControl) => boolean;
+  /** A running FX sets this channel, so the fader holds the value under it. */
+  isControlFxDriven?: (control: AttributeControl) => boolean;
   fullWidth?: boolean;
   onPointerCaptureChange?: (captured: boolean) => void;
   onSetControlValue?: (control: AttributeControl, value: number) => void;
@@ -208,6 +219,7 @@ export function FaderGridPanel(props: FaderGridPanelProps) {
           const value = () => clampDmxValue(props.valueForControl(control()));
           const written = () => props.isControlWritten(control());
           const mixed = () => written() && props.isControlMixed?.(control()) === true;
+          const fxDriven = () => props.isControlFxDriven?.(control()) === true;
           const swatch = () => swatchColor(control(), value());
           const glyph = () => attributeGlyph(control(), value());
           const mappingTarget = () => {
@@ -233,7 +245,7 @@ export function FaderGridPanel(props: FaderGridPanelProps) {
           };
           return (
             <div
-              classList={{ fader: true, attributeFaderColumn: true, written: written(), off: !written() }}
+              classList={{ fader: true, attributeFaderColumn: true, written: written(), off: !written(), fxDriven: fxDriven() }}
               data-fader-control-id={entry.id}
               {...controlMappingTargetData(mappingTarget())}
             >
@@ -259,6 +271,7 @@ export function FaderGridPanel(props: FaderGridPanelProps) {
                 <Show when={swatch()} fallback={attributeGlyphSvg(glyph())}>
                   {(color) => <i style={{ "background-color": color() }} />}
                 </Show>
+                <Show when={fxDriven()}><FxDrivenBadge /></Show>
               </span>
               <output class="attributeFaderValue">
                 {mixed() ? "Mixed" : written() ? dmxReadout(value()) : "OFF"}

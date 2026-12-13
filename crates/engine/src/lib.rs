@@ -12,6 +12,8 @@ use std::{
 };
 
 mod control_plane;
+mod effect_preview;
+pub use effect_preview::EffectPreview;
 mod managed_network_dmx_retirement;
 mod network_dmx_routes;
 mod output_ownership_retirement;
@@ -63700,7 +63702,29 @@ fn runtime_color_targets(
     (targets, target_indices)
 }
 
+/// The channels a fixture-wide colour sets. A fixture with several colour
+/// cells shows it on all of them, not only on the first.
 fn compile_runtime_color_binding(controls: &[AttributeControl]) -> Option<RuntimeColorBinding> {
+    let binding = compile_runtime_single_color_binding(controls)?;
+    let cells = compile_runtime_color_segment_bindings(controls);
+    if cells.len() < 2 {
+        return Some(binding);
+    }
+    let mut outputs = binding.outputs;
+    for (attribute, output) in cells.into_iter().flat_map(|cell| cell.outputs) {
+        if matches!(
+            outputs.get(&attribute),
+            None | Some(RuntimeColorOutput::Zero)
+        ) {
+            outputs.insert(attribute, output);
+        }
+    }
+    Some(RuntimeColorBinding::new(outputs))
+}
+
+fn compile_runtime_single_color_binding(
+    controls: &[AttributeControl],
+) -> Option<RuntimeColorBinding> {
     if let Some(binding) = compile_runtime_calibrated_color_binding(controls) {
         return Some(binding);
     }

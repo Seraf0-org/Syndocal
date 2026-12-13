@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { Index, Show } from "solid-js";
 import type { FixtureLiveColorSegment } from "../fixtureLiveColor";
 import type { MappingFixturePhysicalCell2d } from "../mappingRuntime";
 import {
@@ -111,6 +111,8 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
   const hitTargetPadding = () => props.hitTargetPadding ?? 1.5;
   const cellIsPicked = (cell: number | null) =>
     cell !== null && (props.pickedCells?.includes(cell) ?? false);
+  const cellNumber = (cell: MappingFixturePhysicalCell2d) =>
+    cell.logicalSegmentIndex === null ? null : cell.logicalSegmentIndex + 1;
   const physicalCellColor = (cell: MappingFixturePhysicalCell2d) => {
     if (cell.logicalSegmentIndex === null) return props.color;
     return props.segments?.[cell.logicalSegmentIndex]?.color ?? props.color;
@@ -168,7 +170,8 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
                   ry={fixtureCornerRadius()}
                   fill="none"
                 />
-                {liveSegments().map((segment, index) => (
+                {/* Index keeps the cells in place: live colours arrive many times a second. */}
+                <Index each={liveSegments()}>{(segment, index) => (
                   <rect
                     data-stage-fixture-segment={index + 1}
                     data-stage-fixture-cell={index + 1}
@@ -180,9 +183,9 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
                     y={segmentY(index)}
                     width={segmentWidth()}
                     height={segmentHeight()}
-                    fill={segment.color}
+                    fill={segment().color}
                   />
-                ))}
+                )}</Index>
               </g>
             )}
           </Show>
@@ -190,29 +193,27 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
       >
         {(cells) => (
           <g data-stage-physical-cell-space="fixture-local">
-            {cells().map((cell) => (
+            <Index each={cells()}>{(cell) => (
               <rect
                 data-stage-fixture-shape
-                data-stage-physical-beam-index={cell.beamIndex}
-                data-stage-logical-segment-index={cell.logicalSegmentIndex ?? "none"}
+                data-stage-physical-beam-index={cell().beamIndex}
+                data-stage-logical-segment-index={cell().logicalSegmentIndex ?? "none"}
                 data-stage-fixture-cell={
-                  cells().length > 1 && cell.logicalSegmentIndex !== null ? cell.logicalSegmentIndex + 1 : undefined
+                  cells().length > 1 ? cellNumber(cell()) ?? undefined : undefined
                 }
-                data-stage-fixture-cell-picked={
-                  cell.logicalSegmentIndex !== null && cellIsPicked(cell.logicalSegmentIndex + 1) ? "true" : undefined
-                }
+                data-stage-fixture-cell-picked={cellIsPicked(cellNumber(cell())) ? "true" : undefined}
                 class={`${shapeClass()} stageFixturePhysicalCell${
-                  cell.logicalSegmentIndex !== null && cellIsPicked(cell.logicalSegmentIndex + 1) ? " cellPick" : ""
+                  cellIsPicked(cellNumber(cell())) ? " cellPick" : ""
                 }`}
-                x={cell.x - cell.width / 2}
-                y={cell.z - cell.height / 2}
-                width={cell.width}
-                height={cell.height}
-                rx={cells().length > 1 ? 0 : Math.min(0.8, cell.height * 0.2)}
-                ry={cells().length > 1 ? 0 : Math.min(0.8, cell.height * 0.2)}
-                fill={physicalCellColor(cell)}
+                x={cell().x - cell().width / 2}
+                y={cell().z - cell().height / 2}
+                width={cell().width}
+                height={cell().height}
+                rx={cells().length > 1 ? 0 : Math.min(0.8, cell().height * 0.2)}
+                ry={cells().length > 1 ? 0 : Math.min(0.8, cell().height * 0.2)}
+                fill={physicalCellColor(cell())}
               />
-            ))}
+            )}</Index>
           </g>
         )}
       </Show>

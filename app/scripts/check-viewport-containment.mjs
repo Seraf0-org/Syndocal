@@ -37755,7 +37755,7 @@ async function runLiveEditFixtureTypesViewport(client, viewport) {
       fixtureType:
         (icon.closest('[data-fixture-type-column]')?.querySelector('.fixtureTypeColumnHeader strong')?.textContent || '')
           .trim()
-          .split(' / ')[0] ||
+          .replace(/ [0-9–]+$/, '') ||
         (/\\d+$/.test(icon.getAttribute('aria-label') || '') ? 'MEGA BAR RGBA' : 'GENERIC'),
       attribute: icon.getAttribute('aria-label') || '',
       title: icon.getAttribute('title') || '',
@@ -38219,6 +38219,33 @@ async function runLiveEditFixtureTypesViewport(client, viewport) {
     typeLabel: "",
     attribute: "Dimmer",
   });
+  // One fixture on another value gets its own column, and an "All" column leads.
+  // Moving that column joins them again, but only once the operator has stopped.
+  await evaluatePageFunction(client, (ids) => {
+    window.__syndocalSetControlFixtureSelection?.(ids, 1, "");
+  }, allFixtureIds);
+  await clickVisibleByText(client, ".attributeCategoryRail button", "Dimmer");
+  await sleep(1_300);
+  const dimmerColumns = () => client.evaluate(`(() =>
+    [...document.querySelectorAll('[data-fixture-type-column]')].map((column) => ({
+      all: column.getAttribute('data-fixture-column-all') === 'true',
+      count: Number(column.getAttribute('data-fixture-type-count') || 0),
+      value: (column.querySelector('.fixtureTypePrimaryValue')?.textContent || '').trim(),
+    })))()`);
+  const writeAllDimmers = () => client.evaluate(`(() => {
+    const input = document.querySelector('[data-fixture-type-column] input[aria-label="Dimmer"]');
+    if (!(input instanceof HTMLInputElement)) return false;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '65535');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
+  const splitColumns = await dimmerColumns();
+  const wroteAllDimmers = await writeAllDimmers();
+  await sleep(300);
+  const columnsDuringEdit = await dimmerColumns();
+  await sleep(1_300);
+  const columnsAfterEdit = await dimmerColumns();
+  const valueColumns = { splitColumns, wroteAllDimmers, columnsDuringEdit, columnsAfterEdit };
   const position = multipleCategoryStates.Position;
   const color = multipleCategoryStates.Color;
   // Since the unified left rail (2ee235d2), every category, Fader included,
@@ -38234,13 +38261,14 @@ async function runLiveEditFixtureTypesViewport(client, viewport) {
     (category) => multipleCategoryStates[category]
   );
   const expectedSupportedTypeColumnCounts = {
-    Dimmer: 3,
+    // GENERIC and ROBIN POINTE share these channels and their values.
+    Dimmer: 2,
     Color: 2,
     Position: 2,
-    Gobo: 2,
+    Gobo: 1,
     Beam: 3,
-    Focus: 2,
-    Other: 2,
+    Focus: 1,
+    Other: 1,
     Fader: 3,
   };
   const customFaderStates = [
@@ -38289,9 +38317,19 @@ async function runLiveEditFixtureTypesViewport(client, viewport) {
     );
 
   const conditions = [
-    ["multipleTypeColumnsVisible", () => multiple.columnCount === 3],
+    ["fixturesWithTheSameValuesShareAColumn", () => multiple.columnCount === 2],
     ["multipleTypeFixtureCountIs41", () => multiple.fixtureCounts.reduce((sum, count) => sum + count, 0) === 41],
-    ["multipleTypeKeysAreDistinct", () => new Set(multiple.typeKeys).size === 3],
+    ["columnKeysAreDistinct", () => new Set(multiple.typeKeys).size === 2],
+    ["anotherValueSplitsFixturesAndLeadsWithAnAllColumn", () =>
+      splitColumns.length === 4
+      && splitColumns[0].all && splitColumns[0].count === 21 && splitColumns[0].value === "Mixed"
+      && splitColumns.slice(1).every((column) => !column.all)
+    ],
+    ["columnsJoinOnlyAfterTheEditEnds", () =>
+      wroteAllDimmers
+      && columnsDuringEdit.length === 4 && columnsDuringEdit[0].value === "255"
+      && columnsAfterEdit.length === 2 && columnsAfterEdit.every((column) => !column.all)
+    ],
     ["everyTypeColumnHasHeader", () => multiple.headerCount === multiple.columnCount && multiple.headerLabels.every(Boolean)],
     ["everyTypeColumnHasPrimaryControl", () => multiple.primaryControlCount === multiple.columnCount && multiple.primaryControlsContained],
     ["dimmerCategoryUsesPrimaryFaders", () => multiple.primaryControlKinds.every((kind) => kind === "dimmer")],
@@ -38449,7 +38487,7 @@ async function runLiveEditFixtureTypesViewport(client, viewport) {
       dmxFunctionReadout.panelCount === 1 &&
       dmxFunctionReadout.labels.every((label) => label === "GDTF Functions")
     ],
-    ["dimmerFadersRenderTallerThanWide", () => multiple.deskRangeCount === 3 && multiple.deskVerticalRangeCount === 3 && multiple.deskHorizontalRangeCount === 0],
+    ["dimmerFadersRenderTallerThanWide", () => multiple.deskRangeCount === 2 && multiple.deskVerticalRangeCount === 2 && multiple.deskHorizontalRangeCount === 0],
     ["faderBankRendersTallerThanWide", () => faderBank.deskRangeCount === 54 && faderBank.deskVerticalRangeCount === 54 && faderBank.deskHorizontalRangeCount === 0],
     ["positionCategoryUsesCompactPanTiltPads", () => position.fixtureTypePositionPadCount === 2 && position.fixtureTypePositionPadsSquare],
     ["positionCategoryShowsAFaderPerChannel", () => position.positionBankFaderCount === 6 && position.deskHorizontalRangeCount === 0],
@@ -38546,7 +38584,7 @@ async function runAttributeCategoriesViewport(client, viewport) {
   await waitForApp(client);
   await clickWorkspaceOption(client, "control");
   await clickControlModeOption(client, "edit");
-  await clickVisibleByText(client, ".attributeCategoryRail button", "Dimmer");
+  await clickVisibleByText(client, ".attributeCategoryRail button", "Fader");
   await sleep(120);
 
   const narrowed = await client.evaluate(`(() => {
@@ -38558,6 +38596,9 @@ async function runAttributeCategoriesViewport(client, viewport) {
     return true;
   })()`);
   await sleep(120);
+
+  await clickVisibleByText(client, ".attributeCategoryRail button", "Dimmer");
+  await sleep(80);
 
   const measurePanel = () => client.evaluate(`(async () => {
     await new Promise((resolveFrame) => requestAnimationFrame(() => requestAnimationFrame(resolveFrame)));
@@ -39534,6 +39575,22 @@ async function runBlindViewport(client, viewport) {
   await clickVisibleSelector(client, '[data-control-blind-toggle]');
   const blindEnabled = true;
   await sleep(80);
+  const greenEdit = await clickGreenSwatch();
+  const staged = await readState();
+
+  await clickVisibleSelector(client, '[data-control-blind-discard]');
+  const discardOpened = true;
+  await sleep(40);
+  await clickVisibleSelector(client, '[data-control-blind-discard-confirm]');
+  const discardConfirmed = true;
+  await sleep(100);
+  const discarded = await readState();
+
+  await clickVisibleSelector(client, '[data-control-blind-toggle]');
+  const blindReenabled = true;
+  await sleep(60);
+  // The FX comes after the plain edit and its discard: while it runs, the
+  // stage shows the colour of the FX, not the stored one.
   const blindFxBefore = await readState();
   const blindFxAddGesture = await evaluatePageFunction(client, () => {
     const button = document.querySelector('[data-scene-fx-quick-block="COLOR FX"]');
@@ -39553,20 +39610,6 @@ async function runBlindViewport(client, viewport) {
   const blindFxPreviewFirst = await readState();
   await sleep(220);
   const blindFxPreviewSecond = await readState();
-  const greenEdit = await clickGreenSwatch();
-  const staged = await readState();
-
-  await clickVisibleSelector(client, '[data-control-blind-discard]');
-  const discardOpened = true;
-  await sleep(40);
-  await clickVisibleSelector(client, '[data-control-blind-discard-confirm]');
-  const discardConfirmed = true;
-  await sleep(100);
-  const discarded = await readState();
-
-  await clickVisibleSelector(client, '[data-control-blind-toggle]');
-  const blindReenabled = true;
-  await sleep(60);
   const greenEditForNonActiveCommit = await clickGreenSwatch();
   const stagedForNonActiveCommit = await readState();
   await clickVisibleSelector(client, '[data-control-blind-toggle]');
@@ -39621,7 +39664,8 @@ async function runBlindViewport(client, viewport) {
       nonActiveSelected.activeMatrixCueIds === initial.activeMatrixCueIds],
     ["blindCanEnableAndEditGreen", () =>
       blindEnabled && greenEdit && staged.blind && staged.togglePressed === "true" && staged.stagedCount >= 3 &&
-      staged.stageColor === "rgb(0, 255, 0)" && staged.liveColorSource === "preview"],
+      // EDIT shows the open scene, whose dimmer is stored at half.
+      staged.stageColor === "rgb(0, 128, 0)"],
     ["blindModeUsesFullThemeErrorSurfaceOnEditAndBlind", () =>
       staged.editModeBackground === staged.themeModeColors.error &&
       staged.toggleBackground === staged.editModeBackground &&
@@ -39651,13 +39695,14 @@ async function runBlindViewport(client, viewport) {
       !nonActiveCommitted.watermarkVisible && !committed.watermarkVisible],
     ["explicitCommitAndDiscardPathsAreVisible", () => staged.commitVisible && staged.discardVisible],
     ["discardRestoresStageAndLeavesLiveDmxUntouched", () =>
-      discardOpened && discardConfirmed && !discarded.blind && discarded.stageColor === initial.stageColor &&
+      discardOpened && discardConfirmed && !discarded.blind && discarded.stagedCount === 0 &&
+      // EDIT shows the open scene, so a discard returns to that scene's look.
+      discarded.stageColor === nonActiveSelected.stageColor && discarded.stageColor !== staged.stageColor &&
       discarded.liveDmxSignature === initial.liveDmxSignature &&
       discarded.nonActiveCueTargetSignature === initial.nonActiveCueTargetSignature],
     ["blindNonActiveCommitKeepsLiveOutputByteIdentical", () =>
       blindReenabled && greenEditForNonActiveCommit && nonActiveToggleOff &&
       stagedForNonActiveCommit.blind && !nonActiveCommitted.blind &&
-      nonActiveCommitted.stageColor === initial.stageColor &&
       nonActiveCommitted.liveDmxSignature === initial.liveDmxSignature &&
       nonActiveCommitted.cueTargetSignature === initial.cueTargetSignature &&
       nonActiveCommitted.nonActiveCueGreen === 65_535 && nonActiveCommitted.nonActiveCueRed === 0],

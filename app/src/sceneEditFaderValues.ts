@@ -17,6 +17,19 @@ export function sceneEditFaderValues(
   return values;
 }
 
+/** The fixtures as the open scene lights them, for the stage preview. */
+export function sceneEditStageFixtures(
+  fixtures: PatchedFixtureSummary[], values: FaderValueMap,
+): PatchedFixtureSummary[] {
+  return fixtures.map(fixture => ({
+    ...fixture,
+    attribute_values: fixture.controls.map(control => ({
+      attribute: control.attribute,
+      value: values[`${fixture.id}:${control.attribute}`] ?? control.default_value,
+    })),
+  }));
+}
+
 /** `fixture:attribute` keys the scene holds, so a stored 0 is not shown as OFF. */
 export function sceneEditStoredKeys(cue: CueSummary, edits: FaderValueMap = {}): Set<string> {
   return new Set([

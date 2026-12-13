@@ -2267,7 +2267,9 @@ const japaneseText: Record<string, string> = {
   "Decrease value": "値を下げる",
   "Default value, off": "既定値、OFF",
   "Fine adjustment": "微調整",
-  "Fixture type columns": "灯体タイプ別カラム",
+  "An FX is running this channel. The value here comes back when the FX is off.": "FXがこのチャンネルを動かしています。FXを切るとこの値に戻ります。",
+  "Colour from the running FX": "動作中のFXの色",
+  "Fixture columns": "灯体の列",
   "Fixture target": "灯体対象",
   "Group target": "グループ対象",
   "Increase value": "値を上げる",
@@ -2279,7 +2281,7 @@ const japaneseText: Record<string, string> = {
   "No written values": "書込値なし",
   "Open color picker": "Colorピッカーを開く",
   "Picked fixtures": "選択灯体",
-  "Select only this fixture type": "この灯体タイプだけを選択",
+  "Select only these fixtures": "この灯体だけを選択",
   "Set dimmer off": "DimmerをOFFにする",
   "Written value": "書込値",
   "Written values": "書込値あり",
@@ -6655,8 +6657,14 @@ function localizeNode(node: Node, locale: UiLocale) {
 export function installUiLocalization(root: HTMLElement, getLocale: () => UiLocale) {
   let queued = false;
   const pending = new Set<Node>();
+  // Writing the same value again still restyles every element, and this runs on
+  // each change of the page.
+  const setDocumentLanguage = (locale: UiLocale) => {
+    const language = locale === "ja" ? "ja" : "en";
+    if (document.documentElement.lang !== language) document.documentElement.lang = language;
+  };
   const refresh = () => {
-    document.documentElement.lang = getLocale() === "ja" ? "ja" : "en";
+    setDocumentLanguage(getLocale());
     localizeNode(root, getLocale());
   };
   const queuePending = () => {
@@ -6665,7 +6673,7 @@ export function installUiLocalization(root: HTMLElement, getLocale: () => UiLoca
     queueMicrotask(() => {
       queued = false;
       const locale = getLocale();
-      document.documentElement.lang = locale === "ja" ? "ja" : "en";
+      setDocumentLanguage(locale);
       for (const node of pending) localizeNode(node, locale);
       pending.clear();
     });

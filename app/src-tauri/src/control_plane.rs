@@ -72,9 +72,9 @@ const KEYBOARD_SHORTCUT_SOURCE_MANIFEST: &str =
 const KEYBOARD_SHORTCUT_SOURCE_MANIFEST_SCHEMA_VERSION: u16 = 1;
 const KEYBOARD_APP_SHORTCUT_SOURCE_COUNT: usize = 30;
 const KEYBOARD_PROJECT_FILE_SHORTCUT_SOURCE_COUNT: usize = 3;
-const FROZEN_TAURI_ROUTE_ADMISSION_COUNT: usize = 594;
+const FROZEN_TAURI_ROUTE_ADMISSION_COUNT: usize = 595;
 const FROZEN_TAURI_ROUTE_ADMISSION_SHA256: &str =
-    "53d2e3b4bb2a3c2db27d950624b4fdf84a2b4c035e738dec67016af7bc5668ad";
+    "b3ba45a8220f0a80308ce455109547ce4be871e62f538f3944cd54348da09c44";
 /// The command source is parsed and validated exactly once.  Local discovery
 /// calls only clone this immutable, validated value; they never parse source
 /// text or make an external request on the invocation path.
@@ -429,6 +429,7 @@ fn is_tauri_read_only_route(command: &str) -> bool {
             | "query_timeline_transport_authority_v1"
             | "remote_access_urls"
             | "remote_control_status"
+            | "sample_scene_fx_preview"
             | "search_gdtf_share"
             | "select_gdtf_file"
             | "select_media_relink_folder"
@@ -2618,7 +2619,7 @@ mod tests {
             counts[&TauriRouteAdmissionClass::BackendAuthoritativeProjectMutation],
             31
         );
-        assert_eq!(counts[&TauriRouteAdmissionClass::ReadOnly], 119);
+        assert_eq!(counts[&TauriRouteAdmissionClass::ReadOnly], 120);
         assert_eq!(
             tauri_route_admission_class("discover_syphon_sources"),
             Some(TauriRouteAdmissionClass::ReadOnly)
@@ -2725,8 +2726,9 @@ mod tests {
         // Preview effect audition and the read-only built-in effect description
         // add two more of each. Native output cadence health adds one read-only
         // Tauri source and one frontend invocation source; the read-only Media
-        // Health folder listing (`select_media_relink_folder`) adds one more of each.
-        const FRONTEND_INVOKE_COUNT: usize = 514;
+        // Health folder listing (`select_media_relink_folder`) adds one more of each,
+        // and so does the read-only scene FX preview sample.
+        const FRONTEND_INVOKE_COUNT: usize = 515;
         assert_eq!(MIDI_OSC_DMX_OPERATION_COUNT, 241);
         assert_eq!(
             registry.operations.len(),
@@ -2736,7 +2738,7 @@ mod tests {
                 + MIDI_OSC_DMX_OPERATION_COUNT
                 + FRONTEND_INVOKE_COUNT
         );
-        assert_eq!(registry.operations.len(), 1751);
+        assert_eq!(registry.operations.len(), 1753);
         verify_registry_exact_set(&names, &registry).unwrap();
         let r0 = registry
             .operations
@@ -3134,15 +3136,15 @@ mod tests {
         const ENGINE_COUNT: usize = 286;
         const REMOTE_COUNT: usize = 116;
         const MIDI_OSC_DMX_COUNT: usize = 241;
-        const FRONTEND_COUNT: usize = 514;
+        const FRONTEND_COUNT: usize = 515;
         const LEGACY_SOURCE_TOTAL: usize =
             TAURI_COUNT + ENGINE_COUNT + REMOTE_COUNT + MIDI_OSC_DMX_COUNT + FRONTEND_COUNT;
         const KEYBOARD_APP_COUNT: usize = 30;
         const KEYBOARD_PROJECT_FILE_COUNT: usize = 3;
         const SOURCE_TOTAL: usize =
             LEGACY_SOURCE_TOTAL + KEYBOARD_APP_COUNT + KEYBOARD_PROJECT_FILE_COUNT;
-        assert_eq!(LEGACY_SOURCE_TOTAL, 1751);
-        assert_eq!(SOURCE_TOTAL, 1784);
+        assert_eq!(LEGACY_SOURCE_TOTAL, 1753);
+        assert_eq!(SOURCE_TOTAL, 1786);
         assert_eq!(canonical.source_inventory.len(), SOURCE_TOTAL);
         assert_eq!(canonical.canonical_operations.len(), 79);
 
@@ -3588,7 +3590,8 @@ mod tests {
         // Saving fixture selections is one more local Stage authoring route.
         // The external Timeline selection adds one OSC event and one engine
         // command, local like the other OSC inputs.
-        assert_eq!(unclassified.len(), 1187);
+        // The scene FX preview sample is one more local, read-only native route.
+        assert_eq!(unclassified.len(), 1188);
         assert_eq!(support_phases.len(), 0);
         assert_eq!(
             direct.len()
@@ -4306,11 +4309,11 @@ mod tests {
     fn legacy_v1_registry_json_and_count_remain_inventory_honest() {
         let legacy = registry().unwrap();
         // Includes both native and frontend sources for generator create/update.
-        assert_eq!(legacy.operations.len(), 1751);
+        assert_eq!(legacy.operations.len(), 1753);
         let encoded = serde_json::to_value(&legacy).unwrap();
         assert_eq!(encoded["schema"]["version"], CONTROL_PLANE_SCHEMA_VERSION);
         let operations = encoded["operations"].as_array().unwrap();
-        assert_eq!(operations.len(), 1751);
+        assert_eq!(operations.len(), 1753);
         assert!(operations.iter().all(|operation| {
             operation["source_family"] != "keyboard_app"
                 && operation["source_family"] != "keyboard_project_file"

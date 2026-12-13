@@ -30,7 +30,7 @@
   --font-label:var(--font-chrome);   /* legacy alias: chrome role only */
   --font-num:"Cascadia Mono",Consolas,monospace;
   --fs-text:13px;       /* floor for any text except --fs-badge */
-  --fs-badge:11px;      /* only the STATIC / FX / FLASH / EXCL badges on scene cards */
+  --fs-badge:11px;      /* only the STATIC / FX / FLASH / EXCL badges on scene cards and the FX mark on channels */
   --fs-control:14px;    /* interactive labels, list items */
   --fs-chrome:14px;     /* condensed chrome floor */
   --fs-title:16px;      /* pane titles */

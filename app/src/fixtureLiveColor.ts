@@ -83,7 +83,7 @@ const trailingSegmentIndex = (value: string) => {
   return match ? Number(match[1]) : null;
 };
 
-const controlColorRole = (control: AttributeControl): ColorRole | null => {
+export const controlColorRole = (control: AttributeControl): ColorRole | null => {
   const candidates = [control.attribute, control.channel_name];
   for (const candidate of candidates) {
     const normalized = normalizeControlName(candidate).replace(/\d+$/, "");
@@ -101,7 +101,7 @@ const controlColorRole = (control: AttributeControl): ColorRole | null => {
   return null;
 };
 
-const controlIsDimmer = (control: AttributeControl) => {
+export const controlIsDimmer = (control: AttributeControl) => {
   return [control.attribute, control.channel_name].some((candidate) => {
     const normalized = normalizeControlName(candidate).replace(/\d+$/, "");
     return normalized === "dimmer"

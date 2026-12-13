@@ -968,3 +968,62 @@ The four gates noted above as failing on the parent commit were diagnosed:
 - `--setup-stage-band-sequence-only` failed before this change too: it wanted
   the patch map's usage text visible, while the patch surface check requires it
   inside the closed universe disclosure. It now expects the same as that check.
+
+## Columns follow values, and the stage shows the open scene (owner 2026-12-14)
+
+- The attribute desk made one column per fixture type, so two types on the same
+  values repeated each other, and one type on two values read `Mixed`. Fixtures
+  with the same channels and the same values now share a column, whatever their
+  type. Where values differ, each value has its own column, behind an "All"
+  column that still moves them together.
+- A column names its fixtures ("EP-01–07, PLUS-01–05") and lists their types
+  below. Types with different channels or channel functions stay apart.
+- Columns regroup one second after the last edit, so a fader passing another
+  column's value does not pick up its fixtures.
+- While a scene is open in EDIT the stage shows that scene and its unsaved
+  edits instead of the output. All its enabled FX run there, and keep running
+  while other channels are edited.
+- A channel an FX sets while it runs carries an "FX" mark and a dimmed value:
+  the number is what is stored under the FX and returns when it is off. A
+  colour column also shows the colour the FX gives each fixture now. A colour
+  FX owns the other emitters too (UV and Amber off, White from the mix), as in
+  the engine; the stage preview now does the same.
+- A scene holding only an FX is played over another scene and is dark alone, so
+  its preview takes a dimmer or colour that neither it holds nor the FX sets
+  as full.
+- The preview is the engine's own FX code (`EffectPreview`, read through
+  `sample_scene_fx_preview`) over a private copy of the patch. A colour FX with
+  a pattern therefore runs across fixtures and bar cells as it will in the show;
+  before, the stage drew its own approximation with all fixtures alike. The
+  approximation stays for the browser build, which has no engine.
+- Found by that: an FX colour without a pattern set only the first cell of a
+  multi-cell fixture, in the output too (scene 2.9 left 7 of 8 cells of each bar
+  white). A fixture-wide colour now covers every cell. This changes DMX output.
+- The preview ran at 8 updates a second on VL2027. Localization wrote
+  `<html lang>` again on every page change, which restyled all 3357 elements;
+  it now writes only a new value, and the stage keeps its cells and labels in
+  place. Scene 2.9 runs at about 49 updates a second in the native app.
+- A column can hold the whole rig, so its write is shown in one update; fixture
+  by fixture, 41 fixtures delayed the save past 360 ms.
+- Discarding Blind edits now also takes them off the faders and the stage.
+- Changed acceptance: `--blind-only` makes and discards its plain edit before it
+  adds an FX, and reads the open scene's colour (half dimmer), because EDIT
+  shows that scene and keeps its FX running. The output stays byte-identical as
+  before. The type audit allows 11px for the STATIC / FX badges only.
+- The colour swatch is 44px high (it filled the column), in a 68px column.
+- FX previews now colour fixtures with GDTF channel names (`ColorAdd_R`) and
+  reach the members of an FX's target groups. Spatial patterns, LFO spread and
+  BPM sync remain approximate.
+- The FX palette strip is a 16px band of colour inside its 32px press target.
+- Native with VL2027: scene 7 Color went from four columns to three; scene 48
+  shows EP-01–04 apart from EP-05–07 and PLUS; a colour picked for EP and PLUS
+  appeared on the stage within 0.3 s; the rainbow of scene 15 runs on opening
+  and goes on, at half level, after its dimmer is set to 128.
+- Acceptance changes: `--live-edit-types-only` expects two Dimmer columns and
+  one for Gobo, Focus and Other, because two of its three types share those
+  channels and values. It also requires the split, the "All" column, and that
+  columns join only after the edit ends. `--attribute-categories-only` narrows
+  to one fixture from Fader, where that fixture still has its own column.
+- Covered by the new `check:fixture-value-columns` and by
+  `check:scene-edit-faders`; the web harness cannot write scene values, so the
+  live edit on the stage was checked natively.

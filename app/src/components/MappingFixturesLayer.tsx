@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, Index, onCleanup, onMount, Show } from "solid-js";
 import type { FixtureLiveColorSegment } from "../fixtureLiveColor";
 import type {
   MappingFixtureSegmentOrder,
@@ -249,14 +249,14 @@ export function MappingFixturesLayer(props: MappingFixturesLayerProps) {
           );
         }}
       </Index>
-      <For each={labelLayout().labels}>
+      <Index each={labelLayout().labels}>
         {(layout) => (
           <StageFixtureLabel
-            layout={layout}
+            layout={layout()}
             worldPerCssPixel={props.worldPerCssPixel}
           />
         )}
-      </For>
+      </Index>
       <Show when={!props.readOnly && props.placePreview}>
         {(preview) => (
           <g

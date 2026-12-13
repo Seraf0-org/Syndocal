@@ -310,6 +310,7 @@ export const FRONTEND_TAURI_INVOKE_COMMANDS = [
   "revalidate_asio_program_cue_output",
   "rotate_dj_link_token",
   "run_phase1_smoke",
+  "sample_scene_fx_preview",
   "save_custom_fixture_profile",
   "save_engine_telemetry_report",
   "save_fixture_preset",

@@ -10,9 +10,13 @@ assert.deepEqual(exports.sceneEditFaderValues(fixtures,scene),{'1:Dimmer':5000,'
 assert.deepEqual(exports.sceneEditFaderValues(fixtures,scene,{'1:Dimmer':42000}),{'1:Dimmer':42000,'1:Red':10000});
 assert.deepEqual(exports.sceneEditFaderValues(fixtures,{targets:[]}),{'1:Dimmer':0,'1:Red':123});
 assert.equal(scene.targets[0].values[0].value,5000);
+assert.deepEqual(exports.sceneEditStageFixtures(fixtures,exports.sceneEditFaderValues(fixtures,scene,{'1:Red':42000}))[0].attribute_values,
+  [{attribute:'Dimmer',value:5000},{attribute:'Red',value:42000}],'the stage shows the open scene with its unsaved edits, not the output');
+assert.equal(fixtures[0].attribute_values[0].value,60000,'the live fixture is left alone');
 assert.deepEqual([...exports.sceneEditStoredKeys({targets:[{fixture_id:1,values:[{attribute:'Dimmer',value:0}]}]},{'2:Red':0})],['1:Dimmer','2:Red'],'a stored 0 counts as held by the scene');
 assert.deepEqual([...exports.sceneEditStoredKeys({targets:[]})],[]);
 const app=fs.readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
 assert.match(app,/editValues: captureViewportCueTargets/);
 assert.doesNotMatch(app,/extensionsFirstRun/);
+assert.match(app,/faderSceneCue\(\) \? sceneEditStageFixtures\(snapshot\(\)\.fixtures, faderValues\(\)\) : liveFixtures\(\)/);
 console.log('PASS: saved scene values, local edits, unsaved defaults and installer-only choice');

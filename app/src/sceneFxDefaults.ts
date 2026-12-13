@@ -7,6 +7,8 @@ import {
   transformMovePreview,
   movePointToPreview,
 } from "./effectVisualization";
+import { groupMatches } from "./cueEffectRecall";
+import { controlColorRole, controlIsDimmer } from "./fixtureLiveColor";
 import { chaserDefaultLevel, chaserDefaultSeed, chaserStepsFromTargets } from "./chaserDraft";
 import { defaultMovePathPoints } from "./moveEffect";
 import { hasSinglePanTiltPair, movementAxis } from "./movementAxis";
@@ -301,6 +303,34 @@ const setFixtureAttributes = (
 const cycleProgress = (elapsedMs: number, periodMs: number, phase = 0) =>
   ((elapsedMs / Math.max(10, periodMs) + phase) % 1 + 1) % 1;
 
+interface EffectTargets {
+  fixture_ids: number[];
+  target_group_ids: string[];
+  beam_targets?: { fixture_id: number }[];
+  spatial_pattern?: { beam_targets?: { fixture_id: number }[] } | null;
+}
+
+/** What every FX request may say about the channels it drives. */
+interface EffectTargetRequest extends EffectTargets {
+  steps?: EffectTargets[];
+  attribute?: string;
+  features?: { attribute: string }[];
+  cells?: { fixture_id: number; feature_attribute?: string | null }[];
+}
+
+/** The fixtures a request names one by one, then the members of its groups. */
+const requestFixtureIds = (
+  request: EffectTargets,
+  fixtures: PatchedFixtureSummary[],
+) => [...new Set([
+  ...request.fixture_ids,
+  ...(request.spatial_pattern?.beam_targets ?? []).map((target) => target.fixture_id),
+  ...fixtures
+    .filter((fixture) => fixture.group_ids.some((id) =>
+      request.target_group_ids.some((requested) => groupMatches(id, requested))))
+    .map((fixture) => fixture.id),
+])];
+
 export const previewSceneFxFixtures = (
   fixtures: PatchedFixtureSummary[],
   params: EffectParamsSnapshot,
@@ -312,7 +342,7 @@ export const previewSceneFxFixtures = (
     // neither beam identity nor its authored order, so it must not render an
     // approximate overlay.
     if (request.daslight_custom_curve) return fixtures;
-    const targetIds = new Set(request.fixture_ids);
+    const targetIds = new Set(requestFixtureIds(request, fixtures));
     const progress = cycleProgress(elapsedMs, request.period_ms);
     const source = request.daslight_curve;
     const amount = source
@@ -331,12 +361,13 @@ export const previewSceneFxFixtures = (
   }
   if ("Color" in params) {
     const request = params.Color;
-    const indexById = new Map(request.fixture_ids.map((fixtureId, index) => [fixtureId, index]));
+    const targetIds = requestFixtureIds(request, fixtures);
+    const indexById = new Map(targetIds.map((fixtureId, index) => [fixtureId, index]));
     return fixtures.map((fixture) => {
       const index = indexById.get(fixture.id);
       if (index === undefined) return fixture;
-      const spread = request.fixture_ids.length > 1
-        ? (index / (request.fixture_ids.length - 1)) * request.fixture_spread
+      const spread = targetIds.length > 1
+        ? (index / (targetIds.length - 1)) * request.fixture_spread
         : 0;
       const color = sampleColorStops(
         request.stops,
@@ -346,10 +377,11 @@ export const previewSceneFxFixtures = (
       if (!color) return fixture;
       const values: Record<string, number> = {};
       for (const control of fixture.controls) {
-        const attribute = normalizedAttribute(control.attribute);
-        if (attribute.includes("red")) values[control.attribute] = color.red;
-        else if (attribute.includes("green")) values[control.attribute] = color.green;
-        else if (attribute.includes("blue")) values[control.attribute] = color.blue;
+        const role = controlColorRole(control);
+        if (role === "red" || role === "green" || role === "blue") values[control.attribute] = color[role];
+        // The engine owns the other emitters too: off, or (White) taken out of
+        // the RGB mix, which looks the same here.
+        else if (role) values[control.attribute] = 0;
       }
       return setFixtureAttributes(fixture, values);
     });
@@ -358,8 +390,8 @@ export const previewSceneFxFixtures = (
     const request = params.Chaser;
     const stepIndex = Math.floor(elapsedMs / Math.max(10, request.step_duration_ms))
       % Math.max(1, request.steps.length);
-    const activeFixtureIds = new Set(request.steps[stepIndex]?.fixture_ids ?? []);
-    const targetFixtureIds = new Set(request.steps.flatMap((step) => step.fixture_ids));
+    const activeFixtureIds = new Set(request.steps[stepIndex] ? requestFixtureIds(request.steps[stepIndex], fixtures) : []);
+    const targetFixtureIds = new Set(request.steps.flatMap((step) => requestFixtureIds(step, fixtures)));
     return fixtures.map((fixture) => {
       if (!targetFixtureIds.has(fixture.id)) return fixture;
       const values = Object.fromEntries(request.features.map((feature) => [
@@ -381,8 +413,9 @@ export const previewSceneFxFixtures = (
     // identity. Keep explicit-beam source bodies dormant here, as the engine
     // does when their exact bindings are unavailable.
     if (request.beam_targets?.length) return fixtures;
-    const rankByFixtureId = new Map(request.fixture_ids.map((fixtureId, index) => [fixtureId, index]));
-    const selectionCount = Math.max(1, request.fixture_ids.length);
+    const targetIds = requestFixtureIds(request, fixtures);
+    const rankByFixtureId = new Map(targetIds.map((fixtureId, index) => [fixtureId, index]));
+    const selectionCount = Math.max(1, targetIds.length);
     const anchorX = request.coordinate_mode === "Relative" ? 50 : request.center_x * 100;
     return fixtures.map((fixture) => {
       const selectionRank = rankByFixtureId.get(fixture.id);
@@ -414,3 +447,65 @@ export const previewSceneFxFixtures = (
   }
   return fixtures;
 };
+
+/** Whether the stage preview can draw this FX; the others leave it as stored. */
+export const sceneFxHasPreview = (params: EffectParamsSnapshot) =>
+  "Color" in params
+  || "Chaser" in params
+  || ("Lfo" in params && !params.Lfo.daslight_custom_curve)
+  || ("Move" in params && !params.Move.beam_targets?.length);
+
+/** `fixture:attribute` keys the FX set while they run. */
+export const sceneFxWrittenKeys = (
+  fixtures: PatchedFixtureSummary[],
+  effects: readonly EffectParamsSnapshot[],
+) => {
+  const keys = new Set<string>();
+  for (const params of effects) {
+    const request = Object.values(params)[0] as EffectTargetRequest;
+    const ids = new Set((request.steps ?? [request]).flatMap((step) => [
+      ...requestFixtureIds(step, fixtures),
+      ...(step.beam_targets ?? []).map((target) => target.fixture_id),
+      ...(request.cells ?? []).map((cell) => cell.fixture_id),
+    ]));
+    const named = [
+      request.attribute,
+      ...(request.features ?? []).map((feature) => feature.attribute),
+      ...(request.cells ?? []).map((cell) => cell.feature_attribute),
+    ].flatMap((attribute) => attribute ? [normalizedAttribute(attribute)] : []);
+    const writes = (control: PatchedFixtureSummary["controls"][number]) =>
+      "Move" in params ? movementAxis(control.attribute) !== null
+        : named.length > 0 ? named.includes(normalizedAttribute(control.attribute))
+          : controlColorRole(control) !== null;
+    for (const fixture of fixtures) {
+      if (!ids.has(fixture.id)) continue;
+      for (const control of fixture.controls) {
+        if (writes(control)) keys.add(`${fixture.id}:${control.attribute}`);
+      }
+    }
+  }
+  return keys;
+};
+
+/**
+ * A scene holding only an FX is played over another scene. Alone its fixtures
+ * are dark, so the preview lights those the FX drives: a dimmer, or a colour,
+ * that neither the scene holds nor the FX sets counts as full.
+ */
+export const lightFxOnlyFixtures = (
+  fixtures: PatchedFixtureSummary[],
+  storedKeys: ReadonlySet<string>,
+  fxKeys: ReadonlySet<string>,
+) => fixtures.map((fixture) => {
+  const held = (keys: ReadonlySet<string>, control: { attribute: string }) => keys.has(`${fixture.id}:${control.attribute}`);
+  if (!fixture.controls.some((control) => held(fxKeys, control))) return fixture;
+  const primaries = fixture.controls.filter((control) =>
+    ["red", "green", "blue"].includes(controlColorRole(control) ?? ""));
+  const full = [
+    ...fixture.controls.filter((control) => controlIsDimmer(control) && !held(storedKeys, control)),
+    ...(primaries.some((control) => held(storedKeys, control) || held(fxKeys, control)) ? [] : primaries),
+  ];
+  return full.length === 0
+    ? fixture
+    : setFixtureAttributes(fixture, Object.fromEntries(full.map((control) => [control.attribute, 65_535])));
+});

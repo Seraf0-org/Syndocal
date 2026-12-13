@@ -2,7 +2,7 @@ import { seamlessLoopCrossfadeMs } from "./seamlessLoop";
 import { executeVideoOutputAuthoringControl, executeOutputLeaseLifecycle as executeVideoOutputLeaseSetup, type ExternalVideoOutputSpec, type VideoOutputConfigurationSpec, type OutputVideoAuthoringIntent } from "./outputControlController";
 import { validateVideoOutputAuthoringSpec, videoOutputAuthoringErrorMessage } from "./videoOutputAuthoring";
 import { buildNdiInputHealthRows } from "./ndiInputHealth";
-import { sceneEditFaderValues, sceneEditStoredKeys } from "./sceneEditFaderValues";
+import { sceneEditFaderValues, sceneEditStageFixtures, sceneEditStoredKeys } from "./sceneEditFaderValues";
 import { createSceneEditWriteBarrier } from "./createSceneEditWriteBarrier";
 import { createMidiFaderInput, midiFaderConnection } from "./midiFaderInput";
 import { createProjectControlMappingsFlusher } from "./createProjectControlMappingsFlusher";
@@ -279,6 +279,9 @@ import {
 import {
   defaultSceneFxParams,
   previewSceneFxFixtures,
+  lightFxOnlyFixtures,
+  sceneFxHasPreview,
+  sceneFxWrittenKeys,
   quickSceneFxFamilies,
   sceneMoveFxAvailable,
   type QuickSceneFxFamily,
@@ -651,7 +654,13 @@ import { projectAuthorityBundleTimelineRuntimeFromUnknown } from "./timelineRunt
 import { createMappingViewportModel, mappingViewportDimensions } from "./createMappingViewportModel";
 import { createDvcImportController } from "./dvcImportController";
 import { createMappingRenderModel } from "./createMappingRenderModel";
-import { liveDmxPollIntervalMs } from "./fixtureLiveColor";
+import { controlColorRole, fixtureLiveColor, liveDmxPollIntervalMs } from "./fixtureLiveColor";
+import {
+  applySceneFxSample,
+  createSceneFxEnginePreview,
+  type SceneFxPreviewSource,
+  type SceneFxPreviewValue,
+} from "./sceneFxEnginePreview";
 import { createMappingInteractionController } from "./createMappingInteractionController";
 import { createMappingFixtureTransformGroupCommit } from "./mappingFixtureTransformGroup";
 import { createMappingLayoutController } from "./createMappingLayoutController";
@@ -910,7 +919,9 @@ import { fixtureTransformMatchesExpectation } from "./fixtureTransformConfirmati
 import {
   commonFixtureTypeControls,
   fixtureControlForAttribute,
+  fixtureTypeColorControls,
   groupPickedFixturesByType,
+  type FixtureTypeSelectionGroup,
 } from "./fixtureTypeLiveEdit";
 import {
   collapsePickUnits,
@@ -3461,8 +3472,62 @@ function createAppView() {
     startedAt: number;
   } | null>(null);
   const [sceneFxPreviewTick, setSceneFxPreviewTick] = createSignal(0);
+  // The FX of the scene open for editing, with the one being edited as it stands.
+  const sceneEditEffects = createMemo<EffectParamsSnapshot[]>(() => {
+    const cue = faderSceneCue();
+    if (!cue) return [];
+    const preview = sceneFxStagePreview();
+    const edited = preview?.cueId === cue.id ? preview : null;
+    const stored = cue.effect_targets.filter((target) => target.enabled && target.params);
+    const effects = stored.map((target) =>
+      target.effect_id === edited?.effectId ? edited.params : target.params as EffectParamsSnapshot);
+    return edited && !stored.some((target) => target.effect_id === edited.effectId)
+      ? [...effects, edited.params]
+      : effects;
+  });
+  const sceneEditFxKeys = createMemo(() => sceneFxWrittenKeys(snapshot().fixtures, sceneEditEffects()));
+  const controlIsFxDriven = (fixtureId: number, attribute: string) =>
+    sceneEditFxKeys().has(`${fixtureId}:${attribute}`);
+  const sceneFxRuns = createMemo(() => sceneFxStagePreview() !== null || sceneEditEffects().length > 0);
+  // While a scene is open for editing the stage shows that scene, not the output.
+  const stageBaseFixtures = createMemo(() =>
+    faderSceneCue() ? sceneEditStageFixtures(snapshot().fixtures, faderValues()) : liveFixtures()
+  );
+  const sceneFxBaseFixtures = createMemo(() =>
+    lightFxOnlyFixtures(stageBaseFixtures(), faderSceneStoredKeys() ?? new Set(), sceneEditFxKeys()));
+  const sceneFxPreviewSource = createMemo<SceneFxPreviewSource | null>(() => {
+    const bpm = snapshot().clock.bpm;
+    if (faderSceneCue()) {
+      return sceneEditEffects().length === 0
+        ? null
+        : { effects: sceneEditEffects(), fixtures: sceneFxBaseFixtures(), bpm, startedAt: 0 };
+    }
+    const preview = sceneFxStagePreview();
+    return preview
+      ? { effects: [preview.params], fixtures: stageBaseFixtures(), bpm, startedAt: preview.startedAt }
+      : null;
+  });
+  const enginePreview = createSceneFxEnginePreview({
+    source: () => isTauriRuntime() ? sceneFxPreviewSource() : null,
+    request: (request) => tauriInvoke<SceneFxPreviewValue[]>("sample_scene_fx_preview", { request }),
+  });
+  // Without the engine the stage draws the FX it knows, all fixtures of a
+  // spatial colour FX alike.
+  const sceneFxApproximated = createMemo(() => !isTauriRuntime() || enginePreview.failed());
+  const previewedFxKeys = createMemo(() => sceneFxApproximated()
+    ? sceneFxWrittenKeys(snapshot().fixtures, sceneEditEffects().filter(sceneFxHasPreview))
+    : sceneEditFxKeys());
+  const stagePreviewFixtures = createMemo(() => {
+    const source = sceneFxPreviewSource();
+    if (!source) return stageBaseFixtures();
+    if (!sceneFxApproximated()) return applySceneFxSample(source.fixtures, enginePreview.sample() ?? []);
+    const elapsed = Math.max(0, sceneFxPreviewTick() - source.startedAt);
+    return source.effects.reduce<PatchedFixtureSummary[]>(
+      (fixtures, params) => previewSceneFxFixtures(fixtures, params, elapsed), source.fixtures);
+  });
   createEffect(() => {
-    if (!sceneFxStagePreview()) return;
+    // The engine paces the preview by its answers; this is for the fallback.
+    if (!sceneFxRuns() || !sceneFxApproximated()) return;
     setSceneFxPreviewTick(performance.now());
     let frameId = 0;
     const step = () => {
@@ -3472,15 +3537,13 @@ function createAppView() {
     frameId = window.requestAnimationFrame(step);
     onCleanup(() => window.cancelAnimationFrame(frameId));
   });
-  const stagePreviewFixtures = createMemo(() => {
-    const preview = sceneFxStagePreview();
-    if (!preview) return liveFixtures();
-    return previewSceneFxFixtures(
-      liveFixtures(),
-      preview.params,
-      Math.max(0, sceneFxPreviewTick() - preview.startedAt),
-    );
-  });
+  /** The colours a running FX gives the fixture's cells now, or null when none does. */
+  const fixtureFxColors = (fixture: PatchedFixtureSummary) => {
+    if (!fixture.controls.some((control) =>
+      controlColorRole(control) && previewedFxKeys().has(`${fixture.id}:${control.attribute}`))) return null;
+    const lit = stagePreviewFixtures().find((candidate) => candidate.id === fixture.id);
+    return lit ? fixtureLiveColor(lit, new Map()).segments.map((segment) => segment.color) : null;
+  };
   let latestEngineSnapshot = initialEngineSnapshot;
   const [snapshotRevision, setSnapshotRevision] = createSignal<number | null>(null);
   let loadSceneEffectDraft = (_cueId: number, _effectId: number) => {};
@@ -3578,7 +3641,12 @@ function createAppView() {
     setSelectedSceneEffectId(effectId);
     setSceneSettingsSurface(controlMode() === "edit" ? "fx" : "contents");
     setLiveStatusExpanded(false);
-    setSceneFxStagePreview(null);
+    const openedFx = controlMode() === "edit"
+      ? cue.effect_targets.find((target) => target.effect_id === effectId && target.enabled)
+      : undefined;
+    setSceneFxStagePreview(openedFx?.params
+      ? { cueId, effectId: openedFx.effect_id, params: openedFx.params, startedAt: performance.now() }
+      : null);
     if (effectId !== null) loadSceneEffectDraft(cueId, effectId);
     if (picksFixtures) {
       // An FX that targets a stage pick has just loaded its own fixtures.
@@ -8495,7 +8563,7 @@ function createAppView() {
   });
   const dmxPreviewOptions = createMemo(() => liveDmxPreviews());
   const mappingDmxPreviewOptions = createMemo(() =>
-    sceneFxStagePreview()
+    sceneFxStagePreview() || faderSceneCue()
       ? []
       : snapshot().programmer.blind
       ? snapshot().programmer.dmx_previews
@@ -11244,12 +11312,9 @@ function createAppView() {
     setSelectedMappingFixtureIds([...currentIds, fixture.id]);
   };
 
-  const selectPickedFixtureType = (typeKey: string) => {
-    const group = pickedFixtureTypeGroups().find((candidate) => candidate.key === typeKey);
-    const firstFixture = group?.fixtures[0];
-    if (!group || !firstFixture) {
-      return;
-    }
+  const selectPickedFixtureColumn = (group: FixtureTypeSelectionGroup) => {
+    const firstFixture = mappingFixtureById().get(group.fixtures[0].id);
+    if (!firstFixture) return;
     setSelectedFixtureGroupFilter("");
     activateFixture(firstFixture);
     setSelectedMappingFixtureIds(group.fixtures.map((fixture) => fixture.id));
@@ -14239,17 +14304,13 @@ function createAppView() {
     await Promise.all(attributes.map((target) => setAttribute(fixtureId, target, value)));
   };
 
-  const pickedFixtureTypeGroup = (typeKey: string) =>
-    pickedFixtureTypeGroups().find((group) => group.key === typeKey);
-
-  const setFixtureTypeControlValue = (
-    typeKey: string,
+  const setFixtureColumnControlValue = (
+    group: FixtureTypeSelectionGroup,
     attribute: string,
     value: number,
   ) => sceneEditWriteBarrier.track(async () => {
     const nextValue = clampDmxValue(value);
-    const group = pickedFixtureTypeGroup(typeKey);
-    if (!group) return;
+    const writeKey = `column:${group.fixtures.map((fixture) => fixture.id).join(",")}:${attribute}`;
     const targets = group.fixtures.flatMap(fixture => {
       const control = fixtureControlForAttribute(fixture, attribute);
       return control
@@ -14259,10 +14320,13 @@ function createAppView() {
     if (!targets.length) return;
     if (!allowControlFaderWrite()) return;
     const editCueId = controlEditCueIdForWrite();
-    setSceneFxStagePreview(null);
-    for (const target of targets) setControlFaderOptimistic(
-      `${target.fixture_id}:${target.attribute}`, nextValue,
-    );
+    // One column can hold the whole rig: show its fixtures in one update.
+    batch(() => {
+      setSceneFxStagePreview(null);
+      for (const target of targets) setControlFaderOptimistic(
+        `${target.fixture_id}:${target.attribute}`, nextValue,
+      );
+    });
     const updateEditLook = () => {
       for (const target of targets) queueControlEditLookUpdate(editCueId, {
         kind: "selectedFixture", fixtureId: target.fixture_id,
@@ -14281,10 +14345,10 @@ function createAppView() {
     }
     try {
       if (snapshot().programmer.enabled) {
-        await faderValueController.enqueue(`type:${typeKey}:${attribute}`, nextValue,
+        await faderValueController.enqueue(writeKey, nextValue,
           () => invoke("set_programmer_fixture_attribute_batch", { targets, value: nextValue }));
       } else {
-        await continuousFixtureFader.enqueue(`type:${typeKey}:${attribute}`, { targets, value: nextValue });
+        await continuousFixtureFader.enqueue(writeKey, { targets, value: nextValue });
       }
       updateEditLook();
     } catch (error) {
@@ -14296,58 +14360,36 @@ function createAppView() {
     }
   });
 
-  const resetFixtureTypeControlValue = (
-    typeKey: string,
+  const resetFixtureColumnControlValue = (
+    group: FixtureTypeSelectionGroup,
     attribute: string,
-  ) => {
-    const group = pickedFixtureTypeGroup(typeKey);
-    if (!group) {
-      return;
-    }
+  ) => batch(() => {
     for (const fixture of group.fixtures) {
       const control = fixtureControlForAttribute(fixture, attribute);
       if (control) {
         void setPickedAttribute(fixture.id, control.attribute, control.default_value);
       }
     }
-  };
+  });
 
-  const setFixtureTypeColor = (typeKey: string, hexColor: string) => {
-    const group = pickedFixtureTypeGroup(typeKey);
+  const setFixtureColumnColor = (group: FixtureTypeSelectionGroup, hexColor: string) => {
     const color = normalizeHexColor(hexColor);
-    if (!group || !color) {
-      return;
-    }
-    const values = {
-      red: Number.parseInt(color.slice(1, 3), 16) * 257,
-      green: Number.parseInt(color.slice(3, 5), 16) * 257,
-      blue: Number.parseInt(color.slice(5, 7), 16) * 257,
-    };
-    for (const fixture of group.fixtures) {
-      const red = findControlAttribute(fixture, colorCandidates.red);
-      const green = findControlAttribute(fixture, colorCandidates.green);
-      const blue = findControlAttribute(fixture, colorCandidates.blue);
-      if (!red || !green || !blue) {
-        continue;
-      }
-      void setPickedAttribute(fixture.id, red, values.red);
-      void setPickedAttribute(fixture.id, green, values.green);
-      void setPickedAttribute(fixture.id, blue, values.blue);
-    }
+    const controls = fixtureTypeColorControls(group);
+    if (!color || !controls) return;
+    batch(() => [controls.red, controls.green, controls.blue].forEach((control, index) => {
+      const byte = Number.parseInt(color.slice(1 + index * 2, 3 + index * 2), 16);
+      void setFixtureColumnControlValue(group, control.attribute, byte * 257);
+    }));
   };
 
-  const setFixtureTypePosition = (
-    typeKey: string,
+  const setFixtureColumnPosition = (
+    group: FixtureTypeSelectionGroup,
     panAttribute: string,
     tiltAttribute: string,
     panValue: number,
     tiltValue: number,
     usesFixtureLimits: boolean,
-  ) => {
-    const group = pickedFixtureTypeGroup(typeKey);
-    if (!group) {
-      return;
-    }
+  ) => batch(() => {
     for (const fixture of group.fixtures) {
       const pan = fixtureControlForAttribute(fixture, panAttribute);
       const tilt = fixtureControlForAttribute(fixture, tiltAttribute);
@@ -14360,7 +14402,7 @@ function createAppView() {
       void setPickedAttribute(fixture.id, pan.attribute, source.pan);
       void setPickedAttribute(fixture.id, tilt.attribute, source.tilt);
     }
-  };
+  });
 
   const paletteKindIncludesAttribute = (kind: PaletteKind, attribute: string) => {
     if (kind === "All") return true;
@@ -14618,12 +14660,15 @@ function createAppView() {
         programmer: { enabled: false, blind: false, values: [], dmx_previews: [] },
       }));
       setFaderValues({});
+      setSceneEditValues({});
       setMessage("Discarded Blind edits. Live DMX output was not changed.");
       return;
     }
     try {
       await invoke("clear_programmer");
       setFaderValues({});
+      // The desk and the stage show the scene as stored again.
+      setSceneEditValues({});
       setMessage("Cleared staged Programmer values.");
       await refreshSnapshot();
     } catch (error) {
@@ -28820,11 +28865,14 @@ function createAppView() {
     setGroupAttribute,
     setGroupLiveAttribute,
     pickedFixtureTypeGroups,
-    selectPickedFixtureType,
-    setFixtureTypeControlValue,
-    resetFixtureTypeControlValue,
-    setFixtureTypeColor,
-    setFixtureTypePosition,
+    pickedLiveAttributes,
+    controlIsFxDriven,
+    fixtureFxColors,
+    selectPickedFixtureColumn,
+    setFixtureColumnControlValue,
+    resetFixtureColumnControlValue,
+    setFixtureColumnColor,
+    setFixtureColumnPosition,
     timelineNavigatorOpen,
     setTimelineNavigatorOpen,
     openRootTimelineFromNavigator,

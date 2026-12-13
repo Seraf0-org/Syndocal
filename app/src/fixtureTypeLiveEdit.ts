@@ -18,6 +18,10 @@ export interface FixtureTypeSelectionGroup {
   fixtures: PatchedFixtureSummary[];
   /** Cell whose controls stand for every picked cell of a multi-cell type. */
   referenceCell?: number;
+  /** Fixture names, set on the columns of fixtureValueColumns. */
+  fixtureNames?: string;
+  /** The column that moves fixtures whose values differ together. */
+  all?: boolean;
 }
 
 export interface FixtureTypeColorControls {
@@ -100,6 +104,85 @@ export const fixtureTypeControlsForCategory = (
   return category === "fader"
     ? controls
     : controls.filter((control) => controlCategoryForAttribute(control.attribute) === category);
+};
+
+/** "EP-01–07, BAR-02": runs of consecutive numbers behind one prefix. */
+export const compactFixtureNames = (labels: readonly string[]) => {
+  const runs: { prefix: string; first: string; last: string }[] = [];
+  for (const label of labels) {
+    const [, prefix, digits] = label.match(/^(.*?)(\d+)$/) ?? [label, label, ""];
+    const run = runs[runs.length - 1];
+    if (digits && run?.last && run.prefix === prefix && Number(digits) === Number(run.last) + 1) run.last = digits;
+    else runs.push({ prefix, first: digits, last: digits });
+  }
+  return runs
+    .map((run) => `${run.prefix}${run.first}${run.last === run.first ? "" : `–${run.last}`}`)
+    .join(", ");
+};
+
+/** Types share a column only when every channel means the same on both. */
+const columnShape = (controls: readonly AttributeControl[]) =>
+  controls.map((control) => {
+    const functions = control.functions ?? [];
+    return [
+      normalizedAttribute(control.attribute),
+      ...(functions.length > 1 ? functions.map((fn) => `${fn.name}@${fn.dmx_from}-${fn.dmx_to}`) : []),
+    ].join("/");
+  }).join("|");
+
+/**
+ * The columns of one category: fixtures with the same channels and the same
+ * values share one, whatever their type. Where values differ, a leading
+ * column still moves every fixture with those channels together.
+ */
+export const fixtureValueColumns = (
+  typeGroups: readonly FixtureTypeSelectionGroup[],
+  category: ControlCategory,
+  readout: (fixture: PatchedFixtureSummary, control: AttributeControl) => string,
+): FixtureTypeSelectionGroup[] => {
+  const shapes = new Map<string, { controls: AttributeControl[]; groups: FixtureTypeSelectionGroup[] }>();
+  for (const group of typeGroups) {
+    const controls = fixtureTypeControlsForCategory(group, category);
+    if (controls.length === 0) continue;
+    const key = columnShape(controls);
+    const shape = shapes.get(key);
+    if (shape) shape.groups.push(group);
+    else shapes.set(key, { controls, groups: [group] });
+  }
+  return [...shapes.values()].flatMap(({ controls, groups }) => {
+    const typeOf = new Map(groups.flatMap((group) => group.fixtures.map((fixture) => [fixture.id, group] as const)));
+    const column = (key: string, fixtures: PatchedFixtureSummary[], all = false): FixtureTypeSelectionGroup => {
+      const types = [...new Set(fixtures.map((fixture) => typeOf.get(fixture.id) ?? groups[0]))];
+      return {
+        ...types[0],
+        key,
+        label: types.length === 1
+          ? types[0].label
+          : [...new Set(types.map((type) => type.fixtures[0].profile_name))].join(" + "),
+        fixtures,
+        fixtureNames: compactFixtureNames(fixtures.map((fixture) => fixture.label)),
+        all,
+      };
+    };
+    const byValue = new Map<string, PatchedFixtureSummary[]>();
+    for (const fixture of groups.flatMap((group) => group.fixtures)) {
+      const value = controls
+        .map((control) => readout(fixture, fixtureControlForAttribute(fixture, control.attribute) ?? control))
+        .join("|");
+      const same = byValue.get(value);
+      if (same) same.push(fixture);
+      else byValue.set(value, [fixture]);
+    }
+    // The keys do not hold values, so a column survives its own edits.
+    const base = groups[0].key;
+    const everyFixture = groups.flatMap((group) => group.fixtures);
+    return byValue.size === 1
+      ? [column(base, everyFixture)]
+      : [
+          column(base, everyFixture, true),
+          ...[...byValue.values()].map((fixtures) => column(`${base}#${fixtures[0].id}`, fixtures)),
+        ];
+  });
 };
 
 const controlForCandidateNames = (

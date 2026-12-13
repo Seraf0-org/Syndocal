@@ -327,6 +327,7 @@ mod output_lease_receipt_retention;
 mod extensions;
 mod extensions_config;
 mod scene_edit_capture;
+mod scene_fx_preview;
 mod midi_fader_input;
 mod midi_renderer_routed;
 mod renderer_control_forwarding;
@@ -28538,6 +28539,17 @@ fn preview_custom_fixture_profile(
 ) -> Result<FixtureProfileSummary, String> {
     validate_custom_fixture_profile_request(&request)?;
     Ok(custom_fixture_profile_from_request(request))
+}
+
+/// Answers the stage preview only; the engine and its outputs are not touched.
+#[tauri::command]
+fn sample_scene_fx_preview(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    previews: State<'_, scene_fx_preview::SceneFxPreviews>,
+    request: scene_fx_preview::SceneFxPreviewRequest,
+) -> Result<Vec<protocol::ProgrammerValueSummary>, String> {
+    previews.sample(window.label(), &state.engine, request)
 }
 
 #[tauri::command]
@@ -136873,6 +136885,7 @@ fn main() {
         })
         .manage(ShowClockIpcState::with_engine(engine.clone()))
         .manage(PaneWindowLifecycleRegistry::default())
+        .manage(scene_fx_preview::SceneFxPreviews::default())
         .manage(control_plane_query_state)
         .manage(main_window_close_shutdown::MainWindowCloseShutdown::default())
         .on_window_event(|window, event| {
@@ -136963,6 +136976,7 @@ fn main() {
             repair_fixture_profile,
             create_custom_fixture_profile,
             preview_custom_fixture_profile,
+            sample_scene_fx_preview,
             save_custom_fixture_profile,
             load_custom_fixture_profile,
             use_fixture_profile,

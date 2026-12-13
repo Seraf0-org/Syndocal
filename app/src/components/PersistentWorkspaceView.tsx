@@ -409,11 +409,14 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
     setGroupAttribute,
     setGroupLiveAttribute,
     pickedFixtureTypeGroups,
-    selectPickedFixtureType,
-    setFixtureTypeControlValue,
-    resetFixtureTypeControlValue,
-    setFixtureTypeColor,
-    setFixtureTypePosition,
+    pickedLiveAttributes,
+    controlIsFxDriven,
+    fixtureFxColors,
+    selectPickedFixtureColumn,
+    setFixtureColumnControlValue,
+    resetFixtureColumnControlValue,
+    setFixtureColumnColor,
+    setFixtureColumnPosition,
     timelineNavigatorOpen,
     setTimelineNavigatorOpen,
     openRootTimelineFromNavigator,
@@ -1194,6 +1197,10 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
               return fixture ? faderValue(fixture.id, control.attribute, control.default_value) : control.default_value;
             }}
             isControlWritten={controlIsWritten}
+            isControlFxDriven={(control) => {
+              const fixture = selectedControlReferenceFixture();
+              return fixture ? controlIsFxDriven(fixture.id, control.attribute) : false;
+            }}
             onSetFixtureAttribute={(fixtureId, attribute, value) => void setPickedAttribute(fixtureId, attribute, value)}
             onSetGroupAttribute={setGroupLiveAttribute}
           />
@@ -1207,11 +1214,14 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
                 faderValue(fixture.id, control.attribute, control.default_value)
               }
               isControlWritten={fixtureControlIsWritten}
-              onSelectType={selectPickedFixtureType}
-              onSetControl={setFixtureTypeControlValue}
-              onResetControl={resetFixtureTypeControlValue}
-              onSetColor={setFixtureTypeColor}
-              onSetPosition={setFixtureTypePosition}
+              attributesForControl={pickedLiveAttributes}
+              isControlFxDriven={(fixture, control) => controlIsFxDriven(fixture.id, control.attribute)}
+              fxColors={fixtureFxColors}
+              onSelectFixtures={selectPickedFixtureColumn}
+              onSetControl={setFixtureColumnControlValue}
+              onResetControl={resetFixtureColumnControlValue}
+              onSetColor={setFixtureColumnColor}
+              onSetPosition={setFixtureColumnPosition}
             />
           </Show>
           </FaderAttributeEditorPanel>

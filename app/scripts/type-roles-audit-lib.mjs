@@ -2,7 +2,8 @@
 // `typeRoleAudit` runs INSIDE the page (pass it to page.evaluate): it walks every
 // visible text node and reports violations of the readability rules defined by the
 // type-role tokens in theme.css:
-//   - no visible text under 13px (effective size, so scaled SVG text counts too);
+//   - no visible text under 13px (effective size, so scaled SVG text counts too),
+//     except the STATIC / FX badges at 11px;
 //   - interactive labels and list items are at least 14px (condensed chrome at least 13px);
 //   - the condensed chrome face is used only where the stylesheet declared --type-role: chrome;
 //   - pane titles are calm (transparent fill, primary text colour, 3px accent bar), never an inverse block.
@@ -63,7 +64,9 @@ export function typeRoleAudit() {
     const chrome = role === "chrome";
     const key = describe(el) + "|" + text.slice(0, 40);
     const entry = { text: text.slice(0, 48), where: describe(el), size: Math.round(size * 100) / 100, family: first, weight: cs.fontWeight };
-    if (size + 0.01 < MIN_TEXT) under.push(entry);
+    // The owner asked for smaller kind badges (2026-12-13): --fs-badge, 11px, and only these.
+    const floor = el.closest(".sceneMatrixKindBadge, .fxDrivenBadge") ? 11 : MIN_TEXT;
+    if (size + 0.01 < floor) under.push(entry);
     else if (!seen.has(key)) {
       // SVG labels (timeline blocks, stage) follow the 13px floor; they are drawn, not laid out as controls.
       const interactive = el instanceof SVGElement ? null : el.closest(interactiveSelector);

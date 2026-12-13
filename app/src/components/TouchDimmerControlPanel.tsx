@@ -4,7 +4,7 @@ interface TouchDimmerControlPanelProps {
   sliderMax: number;
   canControl: boolean;
   flashActive: boolean;
-  formatDmxPercent: (value: number) => string;
+  formatValue: (value: number) => number;
   onSetValue: (value: number) => void | Promise<void>;
   onQuickLevel: (level: "out" | "half" | "full") => void;
   onFlashStart: () => void;
@@ -25,7 +25,7 @@ export function TouchDimmerControlPanel(props: TouchDimmerControlPanelProps) {
           value={props.value}
           onInput={(event) => void props.onSetValue(Number(event.currentTarget.value))}
         />
-        <strong>{props.formatDmxPercent(props.value)}</strong>
+        <strong>{props.formatValue(props.value)}</strong>
       </label>
       <div class="touchDimmerQuickRow">
         <button onClick={() => props.onQuickLevel("out")} disabled={!props.canControl}>

@@ -8,6 +8,7 @@ import {
 } from "../channelFunctionHelpers";
 import { handleHorizontalWheel } from "../horizontalWheel";
 import type { AttributeControl } from "../types";
+import { clampDmxValue, dmxReadout } from "../dmxReadout";
 import { controlMappingTargetData } from "../controlMappingLearn";
 import { VerticalFaderInput } from "./VerticalFaderInput";
 
@@ -47,6 +48,8 @@ interface FaderGridPanelProps {
   hasPatchedFixtures?: boolean;
   valueForControl: (control: AttributeControl) => number;
   isControlWritten: (control: AttributeControl) => boolean;
+  /** The fixtures behind this fader hold different values. */
+  isControlMixed?: (control: AttributeControl) => boolean;
   fullWidth?: boolean;
   onPointerCaptureChange?: (captured: boolean) => void;
   onSetControlValue?: (control: AttributeControl, value: number) => void;
@@ -107,9 +110,6 @@ export function FaderGridPanel(props: FaderGridPanelProps) {
     capturedControlIds.clear();
   });
   const hasSelectedFixture = () => props.selectedFixtureId !== null && props.selectedFixtureId !== undefined;
-  const clampDmxValue = (value: number) =>
-    Math.min(65_535, Math.max(0, Math.round(Number.isFinite(value) ? value : 0)));
-
   const setControlValue = (control: AttributeControl, value: number) => {
     const nextValue = clampDmxValue(value);
     if (props.onSetControlValue) {
@@ -157,15 +157,16 @@ export function FaderGridPanel(props: FaderGridPanelProps) {
     )
       .replace(/[^\p{L}\p{N}]+/gu, " ")
       .replace(/\b(\p{L}+)\d+\b/gu, "$1");
-    if (/\b(red)\b/.test(normalized)) return "#e4564f";
-    if (/\b(green)\b/.test(normalized)) return "#57b85b";
-    if (/\b(blue)\b/.test(normalized)) return "#5686d8";
-    if (/\b(amber|orange)\b/.test(normalized)) return "#d79243";
-    if (/\b(cyan)\b/.test(normalized)) return "#4abdc3";
-    if (/\b(magenta)\b/.test(normalized)) return "#c75da8";
-    if (/\b(yellow|lime)\b/.test(normalized)) return "#d5ca55";
+    // GDTF names the emitters and flags by letter: ColorAdd_R, ColorSub_C.
+    if (/\b(red|color ?add r)\b/.test(normalized)) return "#e4564f";
+    if (/\b(green|color ?add g)\b/.test(normalized)) return "#57b85b";
+    if (/\b(blue|color ?add b)\b/.test(normalized)) return "#5686d8";
+    if (/\b(amber|orange|color ?add (a|ry))\b/.test(normalized)) return "#d79243";
+    if (/\b(cyan|color ?(add|sub) c)\b/.test(normalized)) return "#4abdc3";
+    if (/\b(magenta|color ?(add|sub) m)\b/.test(normalized)) return "#c75da8";
+    if (/\b(yellow|lime|color ?(add|sub) y|color ?add gy)\b/.test(normalized)) return "#d5ca55";
     if (/\b(uv|violet)\b/.test(normalized)) return "#8d6bc4";
-    if (/\b(white|open|clear)\b/.test(normalized)) return "#d9dde0";
+    if (/\b(white|open|clear|color ?add (w|ww|cw))\b/.test(normalized)) return "#d9dde0";
     if (/\b(colou?r|rgb|hue|saturation)\b/.test(normalized)) return "#a9b2bc";
     return null;
   };
@@ -192,9 +193,6 @@ export function FaderGridPanel(props: FaderGridPanelProps) {
       <path d={attributeFaderGlyphPaths[glyph]} />
     </svg>
   );
-  const displayValue = (control: AttributeControl, value: number) =>
-    control.resolution === "SixteenBit" ? `${clampDmxValue(value)}` : `${Math.round(clampDmxValue(value) / 257)}`;
-
   return (
     <div
       classList={{ faderGrid: true, faderChannelBank: props.fullWidth }}
@@ -209,6 +207,7 @@ export function FaderGridPanel(props: FaderGridPanelProps) {
           const control = () => entry.control;
           const value = () => clampDmxValue(props.valueForControl(control()));
           const written = () => props.isControlWritten(control());
+          const mixed = () => written() && props.isControlMixed?.(control()) === true;
           const swatch = () => swatchColor(control(), value());
           const glyph = () => attributeGlyph(control(), value());
           const mappingTarget = () => {
@@ -245,7 +244,10 @@ export function FaderGridPanel(props: FaderGridPanelProps) {
                   title={written() ? "Written value" : "Default value, off"}
                   aria-label={written() ? "Written value" : "Default value, off"}
                 />
-                <small class="attributeFaderChannel">CH {control().offsets.join("/") || "-"}</small>
+                <small class="attributeFaderChannel" title={`CH ${control().offsets.join("/") || "-"}`}>
+                  <span classList={{ srOnly: control().offsets.length > 1 }}>CH </span>
+                  {control().offsets.join("/") || "-"}
+                </small>
               </div>
               <span
                 class="attributeFaderIcon"
@@ -259,7 +261,7 @@ export function FaderGridPanel(props: FaderGridPanelProps) {
                 </Show>
               </span>
               <output class="attributeFaderValue">
-                {written() ? displayValue(control(), value()) : "OFF"}
+                {mixed() ? "Mixed" : written() ? dmxReadout(value()) : "OFF"}
               </output>
               <VerticalFaderInput
                 chromeClass="attributeVerticalFaderChrome"
@@ -268,7 +270,7 @@ export function FaderGridPanel(props: FaderGridPanelProps) {
                 max="65535"
                 value={value()}
                 aria-label={control().attribute}
-                aria-valuetext={written() ? `${displayValue(control(), value())} DMX` : "OFF"}
+                aria-valuetext={mixed() ? "Mixed values" : written() ? `${dmxReadout(value())} DMX` : "OFF"}
                 onPointerCaptureChange={(captured) => setControlPointerCapture(entry.id, captured)}
                 onInput={(event) => setControlValue(control(), Number(event.currentTarget.value))}
               />

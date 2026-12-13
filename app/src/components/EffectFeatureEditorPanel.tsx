@@ -1,5 +1,6 @@
 import { For } from "solid-js";
 import type { ChaserFeature } from "../types";
+import { DmxValueInput } from "./DmxValueInput";
 
 export interface EffectFeatureEditorPanelProps {
   effectLabel: string;
@@ -74,24 +75,20 @@ export function EffectFeatureEditorPanel(props: EffectFeatureEditorPanelProps) {
               </label>
               <label>
                 <span>Min</span>
-                <input
+                <DmxValueInput
                   class="tabularNums"
-                  type="number"
-                  min="0"
-                  max="65535"
+                  commitOnChange
                   value={feature.low}
-                  onChange={(event) => updateFeature(index(), { low: Number(event.currentTarget.value) })}
+                  onValue={(low) => updateFeature(index(), { low })}
                 />
               </label>
               <label>
                 <span>Max</span>
-                <input
+                <DmxValueInput
                   class="tabularNums"
-                  type="number"
-                  min="0"
-                  max="65535"
+                  commitOnChange
                   value={feature.high}
-                  onChange={(event) => updateFeature(index(), { high: Number(event.currentTarget.value) })}
+                  onValue={(high) => updateFeature(index(), { high })}
                 />
               </label>
               <button type="button" aria-label={`Move ${props.effectLabel} feature ${index() + 1} up`} title="Move feature up" disabled={index() === 0} onClick={() => moveFeature(index(), -1)}>↑</button>

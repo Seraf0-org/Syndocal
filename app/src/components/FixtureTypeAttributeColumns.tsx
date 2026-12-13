@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Match, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { effectivePanTiltValues } from "../fixtureLimits";
 import { handleHorizontalWheel } from "../horizontalWheel";
@@ -12,6 +12,7 @@ import {
 } from "../fixtureTypeLiveEdit";
 import type { AttributeControl, PatchedFixtureSummary } from "../types";
 import type { ControlCategory } from "../uiModes";
+import { clampDmxValue, dmxReadout } from "../dmxReadout";
 import { FaderGridPanel } from "./FaderGridPanel";
 import { TouchPanTiltPad } from "./TouchPanTiltPad";
 import { panTiltPadPointerFraction } from "../panTiltPadGeometry";
@@ -36,13 +37,8 @@ interface FixtureTypeAttributeColumnsProps {
   ) => void;
 }
 
-const clampDmxValue = (value: number) =>
-  Math.min(65_535, Math.max(0, Math.round(Number.isFinite(value) ? value : 0)));
-
 const valueToHexByte = (value: number) =>
-  Math.round(clampDmxValue(value) / 257).toString(16).padStart(2, "0");
-
-const percentLabel = (value: number) => `${Math.round((clampDmxValue(value) / 65_535) * 100)}%`;
+  (clampDmxValue(value) >> 8).toString(16).padStart(2, "0");
 
 const fullLimitOverlay = {
   left: "0%",
@@ -130,12 +126,6 @@ export function FixtureTypeAttributeColumns(props: FixtureTypeAttributeColumnsPr
           const positionControls = createMemo(() =>
             props.activeCategory === "position" ? fixtureTypePositionControls(group) : null
           );
-          const positionExtraControls = createMemo(() => {
-            const controls = positionControls();
-            return controls
-              ? categoryControls().filter((control) => control !== controls.pan && control !== controls.tilt)
-              : [];
-          });
           const valueFor = (control: AttributeControl) => {
             const fixture = referenceFixture();
             return fixture ? clampDmxValue(props.valueForControl(fixture, control)) : control.default_value;
@@ -177,6 +167,8 @@ export function FixtureTypeAttributeColumns(props: FixtureTypeAttributeColumnsPr
               const fixtureControl = fixtureControlForAttribute(fixture, control.attribute);
               return fixtureControl ? props.isControlWritten(fixture, fixtureControl) : false;
             });
+          const readoutFor = (control: AttributeControl) =>
+            !isControlWritten(control) ? "OFF" : isMixed(control) ? "Mixed" : dmxReadout(valueFor(control));
           const setControlValue = (control: AttributeControl, value: number, keyPrefix: string) => {
             scheduleWrite(`${keyPrefix}:${group.key}:${control.attribute}`, () =>
               props.onSetControl(group.key, control.attribute, value)
@@ -200,11 +192,11 @@ export function FixtureTypeAttributeColumns(props: FixtureTypeAttributeColumnsPr
               );
             }
           };
-          const faderBankWidth = () => Math.max(168, categoryControls().length * 56 + 6);
-          const positionColumnWidth = () =>
-            positionControls()
-              ? Math.max(168, 144 + positionExtraControls().length * 56)
-              : faderBankWidth();
+          // Faders, the gaps between them, and the column's padding and border.
+          const faderBankWidth = (lead = 0) =>
+            Math.max(168, lead + categoryControls().length * 57 - 3 + 10);
+          const colorColumnWidth = () => faderBankWidth(colorControls() ? 84 + 4 : 0);
+          const positionColumnWidth = () => faderBankWidth(positionControls() ? 132 + 4 : 0);
 
           return (
             <article
@@ -217,6 +209,8 @@ export function FixtureTypeAttributeColumns(props: FixtureTypeAttributeColumnsPr
                 props.activeCategory === "fader" ||
                 !["dimmer", "color", "position"].includes(props.activeCategory)
                   ? { "--fixture-type-column-width": `${faderBankWidth()}px` }
+                  : props.activeCategory === "color"
+                    ? { "--fixture-type-column-width": `${colorColumnWidth()}px` }
                   : props.activeCategory === "position" && categoryControls().length > 0
                     ? { "--fixture-type-column-width": `${positionColumnWidth()}px` }
                     : undefined
@@ -247,9 +241,12 @@ export function FixtureTypeAttributeColumns(props: FixtureTypeAttributeColumnsPr
                         class="fixtureTypeDimmerControl"
                         data-fixture-type-primary-control="dimmer"
                       >
-                        <span class="fixtureTypeDimmerIcon" aria-hidden="true" data-no-localize>☀</span>
+                        <div class="fixtureTypeDimmerChannel">
+                          <span class="fixtureTypeDimmerIcon" aria-hidden="true" data-no-localize>☀</span>
+                          <small class="attributeFaderChannel">CH {control().offsets.join("/") || "-"}</small>
+                        </div>
                         <output class="fixtureTypePrimaryValue">
-                          {isMixed(control()) ? "Mixed" : percentLabel(valueFor(control()))}
+                          {readoutFor(control())}
                         </output>
                         <VerticalFaderInput
                           chromeClass="fixtureTypeVerticalFaderChrome"
@@ -258,7 +255,7 @@ export function FixtureTypeAttributeColumns(props: FixtureTypeAttributeColumnsPr
                           max="65535"
                           value={valueFor(control())}
                           aria-label={control().attribute}
-                          aria-valuetext={isMixed(control()) ? "Mixed values" : percentLabel(valueFor(control()))}
+                          aria-valuetext={isMixed(control()) ? "Mixed values" : `${dmxReadout(valueFor(control()))} DMX`}
                           onPointerCaptureChange={(captured) =>
                             setGroupPointerCapture(group.key, captured)
                           }
@@ -288,72 +285,67 @@ export function FixtureTypeAttributeColumns(props: FixtureTypeAttributeColumnsPr
                       class="fixtureTypeColorControl"
                       data-fixture-type-primary-control="color"
                     >
-                      <input
-                        class="fixtureTypeColorPicker"
-                        type="color"
-                        value={colorValue()}
-                        aria-label="Open color picker"
-                        title="Open color picker"
-                        onInput={(event) => {
-                          const color = event.currentTarget.value;
-                          scheduleWrite(`color:${group.key}`, () =>
-                            props.onSetColor(group.key, color)
-                          );
-                        }}
-                      />
-                      <output>{colorValue().toUpperCase()}</output>
-                      <span>Color picker</span>
+                      <div class="fixtureTypeColorPrimary">
+                        <input
+                          class="fixtureTypeColorPicker"
+                          type="color"
+                          value={colorValue()}
+                          aria-label="Open color picker"
+                          title="Open color picker"
+                          onInput={(event) => {
+                            const color = event.currentTarget.value;
+                            scheduleWrite(`color:${group.key}`, () =>
+                              props.onSetColor(group.key, color)
+                            );
+                          }}
+                        />
+                        <output>{colorValue().toUpperCase()}</output>
+                      </div>
+                      <div class="fixtureTypeColorFaderBank" data-fixture-type-color-fader-bank>
+                        <FaderGridPanel
+                          controls={categoryControls()}
+                          selectedFixtureId={referenceFixture()?.id ?? null}
+                          valueForControl={valueFor}
+                          isControlWritten={isControlWritten}
+                          isControlMixed={isMixed}
+                          onPointerCaptureChange={(captured) =>
+                            setGroupPointerCapture(group.key, captured)
+                          }
+                          onSetControlValue={(control, value) =>
+                            setControlValue(control, value, "color")
+                          }
+                        />
+                      </div>
                     </div>
                   </Match>
                   <Match when={positionControls()}>
-                    {(controls) => (
                       <div
-                        classList={{
-                          fixtureTypePositionControl: true,
-                          hasExtraFaders: positionExtraControls().length > 0,
-                        }}
+                        class="fixtureTypePositionControl"
                         data-fixture-type-primary-control="position"
                         data-fixture-type-position-pad
                       >
-                        <div class="fixtureTypePositionPrimary">
-                          <TouchPanTiltPad
-                            panValue={positionValue().pan}
-                            tiltValue={positionValue().tilt}
-                            limitOverlayStyle={fullLimitOverlay}
-                            onPointerValue={setPointerPosition}
+                        <TouchPanTiltPad
+                          panValue={positionValue().pan}
+                          tiltValue={positionValue().tilt}
+                          limitOverlayStyle={fullLimitOverlay}
+                          onPointerValue={setPointerPosition}
+                        />
+                        <div class="fixtureTypePositionFaderBank" data-fixture-type-position-fader-bank>
+                          <FaderGridPanel
+                            controls={categoryControls()}
+                            selectedFixtureId={referenceFixture()?.id ?? null}
+                            valueForControl={valueFor}
+                            isControlWritten={isControlWritten}
+                            isControlMixed={isMixed}
+                            onPointerCaptureChange={(captured) =>
+                              setGroupPointerCapture(group.key, captured)
+                            }
+                            onSetControlValue={(control, value) =>
+                              setControlValue(control, value, "position")
+                            }
                           />
-                          <div class="fixtureTypePositionReadout">
-                            <output title={controls().pan.attribute}>
-                              <span data-no-localize>{controls().pan.attribute}</span>{" "}
-                              {percentLabel(positionValue().pan)}
-                            </output>
-                            <output title={controls().tilt.attribute}>
-                              <span data-no-localize>{controls().tilt.attribute}</span>{" "}
-                              {percentLabel(positionValue().tilt)}
-                            </output>
-                          </div>
                         </div>
-                        <Show when={positionExtraControls().length > 0}>
-                          <div
-                            class="fixtureTypePositionExtraBank"
-                            data-fixture-type-position-extra-bank
-                          >
-                            <FaderGridPanel
-                              controls={positionExtraControls()}
-                              selectedFixtureId={referenceFixture()?.id ?? null}
-                              valueForControl={valueFor}
-                              isControlWritten={isControlWritten}
-                              onPointerCaptureChange={(captured) =>
-                                setGroupPointerCapture(group.key, captured)
-                              }
-                              onSetControlValue={(control, value) =>
-                                setControlValue(control, value, "position-extra")
-                              }
-                            />
-                          </div>
-                        </Show>
                       </div>
-                    )}
                   </Match>
                   <Match when={props.activeCategory === "fader" && categoryControls().length > 0}>
                     <div
@@ -365,6 +357,7 @@ export function FixtureTypeAttributeColumns(props: FixtureTypeAttributeColumnsPr
                         selectedFixtureId={referenceFixture()?.id ?? null}
                         valueForControl={valueFor}
                         isControlWritten={isControlWritten}
+                        isControlMixed={isMixed}
                         onPointerCaptureChange={(captured) =>
                           setGroupPointerCapture(group.key, captured)
                         }
@@ -384,6 +377,7 @@ export function FixtureTypeAttributeColumns(props: FixtureTypeAttributeColumnsPr
                         selectedFixtureId={referenceFixture()?.id ?? null}
                         valueForControl={valueFor}
                         isControlWritten={isControlWritten}
+                        isControlMixed={isMixed}
                         onPointerCaptureChange={(captured) =>
                           setGroupPointerCapture(group.key, captured)
                         }

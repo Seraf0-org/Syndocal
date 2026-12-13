@@ -13,6 +13,7 @@ import {
 } from "../chaserDraft";
 import type { ChaserDirection, ChaserFeature, ChaserStep } from "../types";
 import { FxClockSelect, FxFold } from "./FxEditorControls";
+import { DmxValueInput } from "./DmxValueInput";
 
 const chaserStepsPerPage = 8;
 const clockSyncBeatPresets = [
@@ -452,11 +453,11 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
                 </label>
                 <label>
                   <span>Min</span>
-                  <input class="tabularNums" type="number" min="0" max="65535" value={feature.low} onChange={(event) => updateFeature(index(), { low: Number(event.currentTarget.value) })} />
+                  <DmxValueInput class="tabularNums" commitOnChange value={feature.low} onValue={(low) => updateFeature(index(), { low })} />
                 </label>
                 <label>
                   <span>Max</span>
-                  <input class="tabularNums" type="number" min="0" max="65535" value={feature.high} onChange={(event) => updateFeature(index(), { high: Number(event.currentTarget.value) })} />
+                  <DmxValueInput class="tabularNums" commitOnChange value={feature.high} onValue={(high) => updateFeature(index(), { high })} />
                 </label>
                 <button type="button" aria-label={`Move Chaser feature ${index() + 1} up`} title="Move feature up" disabled={index() === 0} onClick={() => moveFeature(index(), -1)}>↑</button>
                 <button type="button" aria-label={`Move Chaser feature ${index() + 1} down`} title="Move feature down" disabled={index() === props.features.length - 1} onClick={() => moveFeature(index(), 1)}>↓</button>
@@ -493,7 +494,7 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
                   </div>
                   <label>
                     <span>Level</span>
-                    <input class="tabularNums" type="number" min="0" max="65535" value={step.level} title="Level" aria-label={`Level for Chaser step ${index() + 1}`} onChange={(event) => updateStep(index(), { level: Number(event.currentTarget.value) })} />
+                    <DmxValueInput class="tabularNums" commitOnChange value={step.level} title="Level" aria-label={`Level for Chaser step ${index() + 1}`} onValue={(level) => updateStep(index(), { level })} />
                   </label>
                   <button type="button" aria-label={`Replace Chaser step ${index() + 1} with current target`} title="Replace with current target" disabled={props.currentTargetSteps.length === 0} onClick={() => replaceStepWithCurrent(index())}>↺</button>
                   <button type="button" aria-label={`Move Chaser step ${index() + 1} up`} title="Move step up" disabled={index() === 0} onClick={() => moveStep(index(), -1)}>↑</button>

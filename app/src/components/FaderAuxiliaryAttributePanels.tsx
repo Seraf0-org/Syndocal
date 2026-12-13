@@ -28,7 +28,6 @@ interface FaderAuxiliaryAttributePanelsProps {
   wheelSlotMediaPath: (media: string | null | undefined) => string | null;
   opticsTitle: string;
   opticsEntries: OpticsControlEntry[];
-  formatShortDmxPercent: (value: number) => string;
   clampDmxValue: (value: number) => number;
   opticsPreviewClass: (role: string) => string;
   opticsPreviewStyle: (entry: OpticsControlEntry) => JSX.CSSProperties;
@@ -87,7 +86,6 @@ export function FaderAuxiliaryAttributePanels(props: FaderAuxiliaryAttributePane
           count={props.opticsEntries.length}
           targetLabel={props.targetLabel}
           entries={props.opticsEntries}
-          formatShortDmxPercent={props.formatShortDmxPercent}
           clampDmxValue={props.clampDmxValue}
           previewClass={props.opticsPreviewClass}
           previewStyle={props.opticsPreviewStyle}

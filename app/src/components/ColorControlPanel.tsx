@@ -1,4 +1,5 @@
 import { For, Show } from "solid-js";
+import { dmxReadout } from "../dmxReadout";
 import { HsvColorAdjustments, HsvColorPicker, type HsvColor } from "./HsvColorPicker";
 
 export type { HsvColor } from "./HsvColorPicker";
@@ -38,7 +39,6 @@ interface ColorControlPanelProps {
   palette: string[];
   favorites: string[];
   targetLabel: string;
-  formatPercent: (value: number) => string;
   previewForSaturation: (saturation: number) => string;
   onPointerColor: (event: PointerEvent) => void;
   onSetColor: (hexColor: string) => void;
@@ -57,10 +57,10 @@ const normalizeColorHex = (value: string) => {
 };
 
 export function ColorControlPanel(props: ColorControlPanelProps) {
-  const rgbLevelLabel = () =>
-    `${props.formatPercent(props.controls.redValue)} / ${props.formatPercent(props.controls.greenValue)} / ${props.formatPercent(
-      props.controls.blueValue,
-    )}`;
+  const redReadout = () => dmxReadout(props.controls.redValue);
+  const greenReadout = () => dmxReadout(props.controls.greenValue);
+  const blueReadout = () => dmxReadout(props.controls.blueValue);
+  const rgbLevelLabel = () => `${redReadout()} / ${greenReadout()} / ${blueReadout()}`;
   const colorMatchesCurrent = (color: string) =>
     normalizeColorHex(color) !== "" && normalizeColorHex(color) === normalizeColorHex(props.controls.value);
 
@@ -124,7 +124,7 @@ export function ColorControlPanel(props: ColorControlPanelProps) {
                 aria-label="Red channel"
                 onInput={(event) => props.onSetChannel("red", Number(event.currentTarget.value))}
               />
-              <small>{props.formatPercent(props.controls.redValue)}</small>
+              <small>{redReadout()}</small>
             </label>
             <label class="rgbChannelSlider green">
               <span>G</span>
@@ -136,7 +136,7 @@ export function ColorControlPanel(props: ColorControlPanelProps) {
                 aria-label="Green channel"
                 onInput={(event) => props.onSetChannel("green", Number(event.currentTarget.value))}
               />
-              <small>{props.formatPercent(props.controls.greenValue)}</small>
+              <small>{greenReadout()}</small>
             </label>
             <label class="rgbChannelSlider blue">
               <span>B</span>
@@ -148,7 +148,7 @@ export function ColorControlPanel(props: ColorControlPanelProps) {
                 aria-label="Blue channel"
                 onInput={(event) => props.onSetChannel("blue", Number(event.currentTarget.value))}
               />
-              <small>{props.formatPercent(props.controls.blueValue)}</small>
+              <small>{blueReadout()}</small>
             </label>
           </div>
           <Show when={props.controls.extras.length > 0}>
@@ -165,7 +165,7 @@ export function ColorControlPanel(props: ColorControlPanelProps) {
                       aria-label={`${extra.label} channel`}
                       onInput={(event) => props.onSetExtraChannel(extra, Number(event.currentTarget.value))}
                     />
-                    <small>{props.formatPercent(extra.value)}</small>
+                    <small>{dmxReadout(extra.value)}</small>
                   </label>
                 )}
               </For>

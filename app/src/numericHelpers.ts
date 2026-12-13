@@ -9,10 +9,7 @@ export const valueToHexByte = (value: number) => (value >> 8).toString(16).padSt
 export const finiteOr = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback);
 export const clampRange = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 export const clampDmxValue = (value: number) => Math.round(clampRange(Number.isFinite(value) ? value : 0, 0, 65_535));
-export const formatDmxPercent = (value: number) => `${Math.round((clampDmxValue(value) / 65_535) * 1000) / 10}%`;
 export const dmxValueToPercent = (value: number) => Math.round((clampDmxValue(value) / 65_535) * 1000) / 10;
-export const percentToDmxValue = (value: number) => clampDmxValue((clampRange(value, 0, 100) / 100) * 65_535);
-export const formatShortDmxPercent = (value: number) => `${Math.round(dmxValueToPercent(value))}%`;
 
 export const geometryIdentityMatrix = [
   1, 0, 0, 0,

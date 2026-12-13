@@ -16,9 +16,9 @@ interface CategoryQuickAction {
 }
 
 const categoryQuickActions: CategoryQuickAction[] = [
-  { mode: "zero", label: "Zero", valueLabel: "0%" },
-  { mode: "mid", label: "Mid", valueLabel: "50%" },
-  { mode: "full", label: "Full", valueLabel: "100%" },
+  { mode: "zero", label: "Zero", valueLabel: "0" },
+  { mode: "mid", label: "Mid", valueLabel: "128" },
+  { mode: "full", label: "Full", valueLabel: "255" },
   { mode: "default", label: "Default", valueLabel: "Profile", primary: true },
 ];
 

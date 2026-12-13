@@ -5,8 +5,10 @@ import {
   formatFixturePhysicalDegrees,
   type FixtureMovementAxis,
 } from "../fixtureLimits";
+import { dmxReadout } from "../dmxReadout";
 import { handleMovementLimitKey } from "../fixtureLimitKeyboard";
 import type { FixtureLimits, PatchedFixtureSummary } from "../types";
+import { DmxValueInput } from "./DmxValueInput";
 import { DimmerLimitMeter } from "./FixtureLimitVisuals";
 
 type MaybePromise = void | Promise<unknown>;
@@ -21,7 +23,6 @@ export interface FixtureLimitsPanelProps {
   limitWindowStyle: JSX.CSSProperties;
   movementLimitDragging: boolean;
   movementLimitNudgeAmount: number;
-  formatDmxPercent: (value: number) => string;
   onUpdateNumericLimit: (field: NumericFixtureLimitField, value: number) => void;
   onUpdateToggleLimit: (field: ToggleFixtureLimitField, value: boolean) => void;
   onResetLimits: () => void;
@@ -53,8 +54,8 @@ export function FixtureLimitsPanel(props: FixtureLimitsPanelProps) {
           <div class="limitEditorHeader fixtureLimitsSectionHeader">
             <strong>Dimmer Limits</strong>
             <span>
-              {props.formatDmxPercent(props.normalizedLimits.dimmer_min)} -{" "}
-              {props.formatDmxPercent(props.normalizedLimits.dimmer_max)}
+              {dmxReadout(props.normalizedLimits.dimmer_min)} -{" "}
+              {dmxReadout(props.normalizedLimits.dimmer_max)}
             </span>
           </div>
           <div class="dimmerLimitEditor fixtureDimmerLimitContent">
@@ -66,33 +67,21 @@ export function FixtureLimitsPanel(props: FixtureLimitsPanelProps) {
               <label class="fixtureLimitField" data-fixture-limit-field="dimmer_min">
                 <span class="fixtureLimitFieldLabel">
                   <span>Min</span>
-                  <small data-fixture-limit-percent="dimmer_min">
-                    {props.formatDmxPercent(props.limitsDraft.dimmer_min)}
-                  </small>
                 </span>
-                <input
-                  type="number"
-                  min="0"
-                  max="65535"
+                <DmxValueInput
                   inputMode="numeric"
                   value={props.limitsDraft.dimmer_min}
-                  onInput={(event) => props.onUpdateNumericLimit("dimmer_min", Number(event.currentTarget.value))}
+                  onValue={(value) => props.onUpdateNumericLimit("dimmer_min", value)}
                 />
               </label>
               <label class="fixtureLimitField" data-fixture-limit-field="dimmer_max">
                 <span class="fixtureLimitFieldLabel">
                   <span>Max</span>
-                  <small data-fixture-limit-percent="dimmer_max">
-                    {props.formatDmxPercent(props.limitsDraft.dimmer_max)}
-                  </small>
                 </span>
-                <input
-                  type="number"
-                  min="0"
-                  max="65535"
+                <DmxValueInput
                   inputMode="numeric"
                   value={props.limitsDraft.dimmer_max}
-                  onInput={(event) => props.onUpdateNumericLimit("dimmer_max", Number(event.currentTarget.value))}
+                  onValue={(value) => props.onUpdateNumericLimit("dimmer_max", value)}
                 />
               </label>
             </div>
@@ -134,13 +123,10 @@ export function FixtureLimitsPanel(props: FixtureLimitsPanelProps) {
                       {movementLimitDegrees("pan", props.limitsDraft.pan_min)}
                     </small>
                   </span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="65535"
+                  <DmxValueInput
                     inputMode="numeric"
                     value={props.limitsDraft.pan_min}
-                    onInput={(event) => props.onUpdateNumericLimit("pan_min", Number(event.currentTarget.value))}
+                    onValue={(value) => props.onUpdateNumericLimit("pan_min", value)}
                   />
                 </label>
                 <label class="fixtureLimitField" data-fixture-limit-field="pan_max">
@@ -150,13 +136,10 @@ export function FixtureLimitsPanel(props: FixtureLimitsPanelProps) {
                       {movementLimitDegrees("pan", props.limitsDraft.pan_max)}
                     </small>
                   </span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="65535"
+                  <DmxValueInput
                     inputMode="numeric"
                     value={props.limitsDraft.pan_max}
-                    onInput={(event) => props.onUpdateNumericLimit("pan_max", Number(event.currentTarget.value))}
+                    onValue={(value) => props.onUpdateNumericLimit("pan_max", value)}
                   />
                 </label>
               </div>
@@ -168,13 +151,10 @@ export function FixtureLimitsPanel(props: FixtureLimitsPanelProps) {
                       {movementLimitDegrees("tilt", props.limitsDraft.tilt_min)}
                     </small>
                   </span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="65535"
+                  <DmxValueInput
                     inputMode="numeric"
                     value={props.limitsDraft.tilt_min}
-                    onInput={(event) => props.onUpdateNumericLimit("tilt_min", Number(event.currentTarget.value))}
+                    onValue={(value) => props.onUpdateNumericLimit("tilt_min", value)}
                   />
                 </label>
                 <label class="fixtureLimitField" data-fixture-limit-field="tilt_max">
@@ -184,13 +164,10 @@ export function FixtureLimitsPanel(props: FixtureLimitsPanelProps) {
                       {movementLimitDegrees("tilt", props.limitsDraft.tilt_max)}
                     </small>
                   </span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="65535"
+                  <DmxValueInput
                     inputMode="numeric"
                     value={props.limitsDraft.tilt_max}
-                    onInput={(event) => props.onUpdateNumericLimit("tilt_max", Number(event.currentTarget.value))}
+                    onValue={(value) => props.onUpdateNumericLimit("tilt_max", value)}
                   />
                 </label>
               </div>

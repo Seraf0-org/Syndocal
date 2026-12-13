@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import type { EffectBlendMode } from "../types";
+import { DmxValueInput } from "./DmxValueInput";
 
 interface EffectActionControlsPanelProps {
   showLightRange: boolean;
@@ -34,11 +35,11 @@ export function EffectActionControlsPanel(props: EffectActionControlsPanelProps)
         <div class="split">
           <label>
             Low
-            <input type="number" min="0" max="65535" value={props.low} onInput={(event) => props.onLow(Number(event.currentTarget.value))} />
+            <DmxValueInput value={props.low} onValue={props.onLow} />
           </label>
           <label>
             High
-            <input type="number" min="0" max="65535" value={props.high} onInput={(event) => props.onHigh(Number(event.currentTarget.value))} />
+            <DmxValueInput value={props.high} onValue={props.onHigh} />
           </label>
         </div>
       </Show>

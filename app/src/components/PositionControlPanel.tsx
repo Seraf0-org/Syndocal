@@ -1,6 +1,8 @@
 import { For, createSignal } from "solid-js";
 import type { JSX } from "solid-js";
+import { clampDmxValue, dmxReadout } from "../dmxReadout";
 import type { FixtureLimits } from "../types";
+import { DmxValueInput } from "./DmxValueInput";
 
 export interface PositionControlSet {
   pan: string;
@@ -37,16 +39,13 @@ interface PositionControlPanelProps {
   normalizedLimits: FixtureLimits;
   favorites: PositionFavorite[];
   favoriteLabel: string;
-  formatDmxPercent: (value: number) => string;
-  formatShortDmxPercent: (value: number) => string;
-  dmxValueToPercent: (value: number) => number;
   onNudge: (deltaPan: number, deltaTilt: number) => void;
   onCenter: () => void;
   onMirrorAxis: (axis: "pan" | "tilt" | "both") => void;
   onSetTarget: (panRatio: number, tiltRatio: number) => void;
   onPointerPad: (event: PointerEvent) => void;
   onPadKeyDown: (event: KeyboardEvent) => void;
-  onSetPercent: (axis: "pan" | "tilt", percent: number) => void;
+  onSetAxis: (axis: "pan" | "tilt", value: number) => void;
   onSetNudgeAmount: (value: number) => void;
   onSetFavoriteLabel: (value: string) => void;
   onAddFavorite: () => void;
@@ -55,29 +54,24 @@ interface PositionControlPanelProps {
   onApplyFavorite: (pan: number, tilt: number) => void;
 }
 
-const clampDmxLimit = (value: number) => Math.min(65_535, Math.max(0, Math.round(Number.isFinite(value) ? value : 0)));
 const favoriteMatchTolerance = 512;
 
 export function PositionControlPanel(props: PositionControlPanelProps) {
   const [positionDetailMode, setPositionDetailMode] = createSignal<"nudge" | "presets">("nudge");
-  const panPercent = () => Math.round((props.controls.panValue / 65_535) * 1000) / 10;
-  const tiltPercent = () => Math.round((props.controls.tiltValue / 65_535) * 1000) / 10;
   const limitSpanLabel = () =>
-    `${props.formatShortDmxPercent(props.normalizedLimits.pan_min)}-${props.formatShortDmxPercent(
-      props.normalizedLimits.pan_max,
-    )} / ${props.formatShortDmxPercent(props.normalizedLimits.tilt_min)}-${props.formatShortDmxPercent(
-      props.normalizedLimits.tilt_max,
-    )}`;
+    `${dmxReadout(props.normalizedLimits.pan_min)}-${dmxReadout(props.normalizedLimits.pan_max)} / ${dmxReadout(
+      props.normalizedLimits.tilt_min,
+    )}-${dmxReadout(props.normalizedLimits.tilt_max)}`;
   const favoriteMatchesCurrent = (favorite: PositionFavorite) =>
-    Math.abs(clampDmxLimit(favorite.pan) - clampDmxLimit(props.controls.panValue)) <= favoriteMatchTolerance &&
-    Math.abs(clampDmxLimit(favorite.tilt) - clampDmxLimit(props.controls.tiltValue)) <= favoriteMatchTolerance;
+    Math.abs(clampDmxValue(favorite.pan) - clampDmxValue(props.controls.panValue)) <= favoriteMatchTolerance &&
+    Math.abs(clampDmxValue(favorite.tilt) - clampDmxValue(props.controls.tiltValue)) <= favoriteMatchTolerance;
   return (
     <div class="visualControlPanel positionControlPanel">
       <div class="visualControlHeader">
         <div>
           <strong>Position</strong>
           <span>
-            Pan {panPercent()}% / Tilt {tiltPercent()}%
+            Pan {dmxReadout(props.controls.panValue)} / Tilt {dmxReadout(props.controls.tiltValue)}
           </span>
         </div>
         <span>{props.controls.pan} / {props.controls.tilt}</span>
@@ -85,15 +79,15 @@ export function PositionControlPanel(props: PositionControlPanelProps) {
       <div class="visualReadoutStrip positionReadoutStrip">
         <span>
           <small>Pan</small>
-          <strong>{panPercent()}%</strong>
+          <strong>{dmxReadout(props.controls.panValue)}</strong>
         </span>
         <span>
           <small>Tilt</small>
-          <strong>{tiltPercent()}%</strong>
+          <strong>{dmxReadout(props.controls.tiltValue)}</strong>
         </span>
         <span>
           <small>Nudge</small>
-          <strong>{props.formatShortDmxPercent(props.nudgeAmount)}</strong>
+          <strong>{dmxReadout(props.nudgeAmount)}</strong>
         </span>
         <span title={limitSpanLabel()}>
           <small>Limits</small>
@@ -148,25 +142,17 @@ export function PositionControlPanel(props: PositionControlPanelProps) {
             <div hidden={positionDetailMode() !== "nudge"} class="positionDetailSurface">
             <div class="visualNumberGrid positionDirectGrid">
               <label>
-                Pan %
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  value={props.dmxValueToPercent(props.controls.panValue)}
-                  onInput={(event) => props.onSetPercent("pan", Number(event.currentTarget.value))}
+                Pan
+                <DmxValueInput
+                  value={props.controls.panValue}
+                  onValue={(value) => props.onSetAxis("pan", value)}
                 />
               </label>
               <label>
-                Tilt %
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  value={props.dmxValueToPercent(props.controls.tiltValue)}
-                  onInput={(event) => props.onSetPercent("tilt", Number(event.currentTarget.value))}
+                Tilt
+                <DmxValueInput
+                  value={props.controls.tiltValue}
+                  onValue={(value) => props.onSetAxis("tilt", value)}
                 />
               </label>
               <label>
@@ -205,7 +191,7 @@ export function PositionControlPanel(props: PositionControlPanelProps) {
                 <For each={props.targetPoints}>
                   {(point) => (
                     <button
-                      title={`Pan ${Math.round(point.pan * 100)}% / Tilt ${Math.round(point.tilt * 100)}%`}
+                      title={`Pan ${dmxReadout(point.pan * 65_535)} / Tilt ${dmxReadout(point.tilt * 65_535)}`}
                       onClick={() => props.onSetTarget(point.pan, point.tilt)}
                     >
                       <span class="positionTargetMini">
@@ -249,7 +235,7 @@ export function PositionControlPanel(props: PositionControlPanelProps) {
                   {(favorite) => (
                     <button
                       class={favoriteMatchesCurrent(favorite) ? "positionFavorite active" : "positionFavorite"}
-                      title={`${favorite.label}: Pan ${props.formatShortDmxPercent(favorite.pan)} / Tilt ${props.formatShortDmxPercent(favorite.tilt)}${favoriteMatchesCurrent(favorite) ? " / current" : ""}. Shift-click removes.`}
+                      title={`${favorite.label}: Pan ${dmxReadout(favorite.pan)} / Tilt ${dmxReadout(favorite.tilt)}${favoriteMatchesCurrent(favorite) ? " / current" : ""}. Shift-click removes.`}
                       onClick={(event) => {
                         if (event.shiftKey) {
                           props.onRemoveFavorite(favorite.id);
@@ -268,7 +254,7 @@ export function PositionControlPanel(props: PositionControlPanelProps) {
                       </span>
                       <strong>{favorite.label}</strong>
                       <small>
-                        {props.formatShortDmxPercent(favorite.pan)} / {props.formatShortDmxPercent(favorite.tilt)}
+                        {dmxReadout(favorite.pan)} / {dmxReadout(favorite.tilt)}
                         {favoriteMatchesCurrent(favorite) ? " / Current" : ""}
                       </small>
                     </button>

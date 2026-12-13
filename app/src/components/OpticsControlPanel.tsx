@@ -1,6 +1,8 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "solid-js";
+import { dmxReadout } from "../dmxReadout";
 import type { AttributeControl, ChannelFunctionSummary } from "../types";
+import { DmxValueInput } from "./DmxValueInput";
 
 export interface OpticsControlEntry {
   control: AttributeControl;
@@ -21,7 +23,6 @@ interface OpticsControlPanelProps {
   count: number;
   targetLabel: string;
   entries: OpticsControlEntry[];
-  formatShortDmxPercent: (value: number) => string;
   clampDmxValue: (value: number) => number;
   previewClass: (role: string) => string;
   previewStyle: (entry: OpticsControlEntry) => JSX.CSSProperties;
@@ -39,12 +40,6 @@ interface OpticsControlPanelProps {
 }
 
 export function OpticsControlPanel(props: OpticsControlPanelProps) {
-  const valueToPercent = (value: number) => Math.round((props.clampDmxValue(value) / 65_535) * 1000) / 10;
-  const percentToValue = (value: number) => {
-    const clamped = Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0));
-    return props.clampDmxValue((clamped / 100) * 65_535);
-  };
-
   return (
     <div class="visualControlPanel opticsPanel">
       <div class="visualControlHeader">
@@ -60,7 +55,7 @@ export function OpticsControlPanel(props: OpticsControlPanelProps) {
             <div class="opticsControlCard">
               <div class="opticsControlTitle">
                 <strong>{entry.role}</strong>
-                <span>{props.formatShortDmxPercent(entry.value)}</span>
+                <span>{dmxReadout(entry.value)}</span>
               </div>
               <div
                 class={`opticsBeamPreview ${props.previewClass(entry.role)}`}
@@ -70,6 +65,7 @@ export function OpticsControlPanel(props: OpticsControlPanelProps) {
                 aria-valuemin="0"
                 aria-valuemax="65535"
                 aria-valuenow={props.clampDmxValue(entry.value)}
+                aria-valuetext={`${dmxReadout(entry.value)} DMX`}
                 tabIndex={0}
                 onPointerDown={(event) => {
                   event.currentTarget.setPointerCapture(event.pointerId);
@@ -93,24 +89,10 @@ export function OpticsControlPanel(props: OpticsControlPanelProps) {
               </div>
               <div class="visualNumberGrid opticsDirectGrid">
                 <label>
-                  %
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.1"
-                    value={valueToPercent(entry.value)}
-                    onInput={(event) => props.onSetValue(entry.control, percentToValue(Number(event.currentTarget.value)))}
-                  />
-                </label>
-                <label>
                   DMX
-                  <input
-                    type="number"
-                    min="0"
-                    max="65535"
-                    value={props.clampDmxValue(entry.value)}
-                    onInput={(event) => props.onSetValue(entry.control, props.clampDmxValue(Number(event.currentTarget.value)))}
+                  <DmxValueInput
+                    value={entry.value}
+                    onValue={(value) => props.onSetValue(entry.control, value)}
                   />
                 </label>
               </div>

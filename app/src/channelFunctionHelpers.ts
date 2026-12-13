@@ -1,7 +1,8 @@
 // Pure GDTF channel-function helpers extracted from App.tsx.
 // Depend only on the AttributeControl type and numeric helpers; no SolidJS/state deps.
 import type { GoboSlotPattern } from "./components/WheelSlotPanel";
-import { clampDmxValue, formatShortDmxPercent, normalizeHexColor } from "./numericHelpers";
+import { dmxFunctionRange } from "./dmxReadout";
+import { clampDmxValue, normalizeHexColor } from "./numericHelpers";
 import type { AttributeControl } from "./types";
 
 type ChannelFunction = NonNullable<AttributeControl["functions"]>[number];
@@ -56,8 +57,7 @@ export const rankedFunctionValue = (
 export const channelFunctionLabel = (fn: ChannelFunction) =>
   (fn.name || fn.attribute || "Function").trim();
 
-export const channelFunctionRangeLabel = (fn: ChannelFunction) =>
-  `${formatShortDmxPercent(fn.dmx_from)}-${formatShortDmxPercent(fn.dmx_to)}`;
+export const channelFunctionRangeLabel = (fn: ChannelFunction) => dmxFunctionRange(fn);
 
 const daslightColorMacroAttributePattern = /^generic:\s*colormacro(?:\s+\d+)?$/i;
 

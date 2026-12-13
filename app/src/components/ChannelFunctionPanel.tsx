@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import type { AttributeControl, ChannelFunctionSummary } from "../types";
+import { dmxReadout } from "../dmxReadout";
 
 export interface ChannelFunctionControlEntry {
   control: AttributeControl;
@@ -26,10 +27,7 @@ export function ChannelFunctionPanel(props: ChannelFunctionPanelProps) {
     const value = props.currentValue(entry.control);
     return entry.functions.find((fn) => props.functionContainsValue(fn, value));
   };
-  const displayValue = (entry: ChannelFunctionControlEntry) => {
-    const value = props.clampDmxValue(props.currentValue(entry.control));
-    return entry.control.resolution === "SixteenBit" ? value : Math.round(value / 257);
-  };
+  const displayValue = (entry: ChannelFunctionControlEntry) => dmxReadout(props.currentValue(entry.control));
   const applyIndex = (entry: ChannelFunctionControlEntry, index: number) => {
     const count = entry.functions.length;
     if (count === 0) {

@@ -29,9 +29,6 @@ defaultFixtureLimits
 import { groupIdentityCss } from "../identityColor";
 import {
 clampDmxValue,
-dmxValueToPercent,
-formatDmxPercent,
-formatShortDmxPercent
 } from "../numericHelpers";
 import {
 specializedTimelineSelectionFromItems
@@ -354,7 +351,7 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
     setPanTiltFromPointer,
     handlePanTiltPadKeyDown,
     setPanTiltValues,
-    setPanTiltPercent,
+    setPanTiltAxis,
     setPanTiltNudgeAmount,
     setPositionFavoriteLabel,
     addCurrentPositionFavorite,
@@ -933,7 +930,6 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
               limitWindowStyle: selectedFixtureLimitWindowStyle(),
               movementLimitDragging: Boolean(movementLimitDrag()),
               movementLimitNudgeAmount: panTiltNudgeAmount(),
-              formatDmxPercent,
               onUpdateNumericLimit: (field, value) => updateSelectedFixtureLimit(field, value),
               onUpdateToggleLimit: (field, value) => updateSelectedFixtureLimit(field, value),
               onResetLimits: () => setSelectedFixtureLimitsDraft(defaultFixtureLimits),
@@ -1105,9 +1101,6 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
             colorPalette={defaultColorPalette}
             colorFavorites={colorFavorites()}
             targetLabel={controlTargetLabel()}
-            formatDmxPercent={formatDmxPercent}
-            formatShortDmxPercent={formatShortDmxPercent}
-            dmxValueToPercent={dmxValueToPercent}
             colorPreviewForSaturation={colorPreviewForSaturation}
             onSetDimmerValue={setDimmerValue}
             onUpdateDimmerLimit={(field, value) => updateSelectedFixtureLimit(field, value)}
@@ -1120,7 +1113,7 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
             onPanTiltPointerPad={(event) => void setPanTiltFromPointer(event)}
             onPanTiltPadKeyDown={handlePanTiltPadKeyDown}
             onSetPanTiltValues={(panValue, tiltValue) => void setPanTiltValues(panValue, tiltValue)}
-            onSetPanTiltPercent={setPanTiltPercent}
+            onSetPanTiltAxis={setPanTiltAxis}
             onSetPanTiltNudgeAmount={setPanTiltNudgeAmount}
             onMovementLimitPointerDown={startMovementLimitDrag}
             onMovementLimitPointerMove={dragMovementLimit}
@@ -1163,7 +1156,6 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
             wheelSlotMediaPath={wheelSlotMediaPath}
             opticsTitle={opticsPanelTitle()}
             opticsEntries={opticsEntries()}
-            formatShortDmxPercent={formatShortDmxPercent}
             clampDmxValue={clampDmxValue}
             opticsPreviewClass={opticsPreviewClass}
             opticsPreviewStyle={opticsPreviewStyle}

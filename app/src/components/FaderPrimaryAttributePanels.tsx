@@ -52,9 +52,6 @@ interface FaderPrimaryAttributePanelsProps {
   colorPalette: string[];
   colorFavorites: string[];
   targetLabel: string;
-  formatDmxPercent: (value: number) => string;
-  formatShortDmxPercent: (value: number) => string;
-  dmxValueToPercent: (value: number) => number;
   colorPreviewForSaturation: (saturation: number) => string;
   onSetDimmerValue: (value: number) => void;
   onUpdateDimmerLimit: (field: DimmerLimitField, value: number) => void;
@@ -67,7 +64,7 @@ interface FaderPrimaryAttributePanelsProps {
   onPanTiltPointerPad: (event: PointerEvent) => void;
   onPanTiltPadKeyDown: (event: KeyboardEvent) => void;
   onSetPanTiltValues: (panValue: number, tiltValue: number) => void;
-  onSetPanTiltPercent: (axis: "pan" | "tilt", percent: number) => void;
+  onSetPanTiltAxis: (axis: "pan" | "tilt", value: number) => void;
   onSetPanTiltNudgeAmount: (value: number) => void;
   onMovementLimitPointerDown: (event: PointerEvent & { currentTarget: HTMLElement }) => void;
   onMovementLimitPointerMove: (event: PointerEvent & { currentTarget: HTMLElement }) => void;
@@ -103,7 +100,6 @@ export function FaderPrimaryAttributePanels(props: FaderPrimaryAttributePanelsPr
             canEditLimits={props.canEditLimits}
             limitsDraft={props.limitsDraft}
             normalizedLimits={props.normalizedLimits}
-            formatDmxPercent={props.formatDmxPercent}
             applyLimitsLabel={props.applyLimitsLabel}
             mappingTargets={props.dimmerMappingTargets}
             onSetValue={props.onSetDimmerValue}
@@ -124,16 +120,13 @@ export function FaderPrimaryAttributePanels(props: FaderPrimaryAttributePanelsPr
             normalizedLimits={props.normalizedLimits}
             favorites={props.positionFavorites}
             favoriteLabel={props.positionFavoriteLabel}
-            formatDmxPercent={props.formatDmxPercent}
-            formatShortDmxPercent={props.formatShortDmxPercent}
-            dmxValueToPercent={props.dmxValueToPercent}
             onNudge={props.onNudgePanTilt}
             onCenter={props.onCenterPanTilt}
             onMirrorAxis={props.onMirrorPanTiltAxis}
             onSetTarget={props.onSetPanTiltTarget}
             onPointerPad={props.onPanTiltPointerPad}
             onPadKeyDown={props.onPanTiltPadKeyDown}
-            onSetPercent={props.onSetPanTiltPercent}
+            onSetAxis={props.onSetPanTiltAxis}
             onSetNudgeAmount={props.onSetPanTiltNudgeAmount}
             onSetFavoriteLabel={props.onSetPositionFavoriteLabel}
             onAddFavorite={props.onAddPositionFavorite}
@@ -154,7 +147,6 @@ export function FaderPrimaryAttributePanels(props: FaderPrimaryAttributePanelsPr
             palette={props.colorPalette}
             favorites={props.colorFavorites}
             targetLabel={props.targetLabel}
-            formatPercent={props.formatShortDmxPercent}
             previewForSaturation={props.colorPreviewForSaturation}
             onPointerColor={props.onPointerColor}
             onSetColor={props.onSetColor}

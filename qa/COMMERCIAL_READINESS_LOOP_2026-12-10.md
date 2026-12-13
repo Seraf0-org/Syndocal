@@ -941,3 +941,30 @@ The four gates noted above as failing on the parent commit were diagnosed:
 - Covered by `check:scene-edit-selection-browser` and `check:scene-edit-faders`.
 - Setup > I/O in Japanese at 1280x752: the one-row cards had cut "DMX" to
   "D..." beside its long state (batch 4 failed). Cards now size to their text.
+
+## Channel values read in DMX (owner 2026-12-14)
+
+- Every channel value in the attribute desk, for one fixture or several, reads
+  as DMX 0-255, 16-bit Pan and Tilt included (the owner rejected 0-65535 on
+  screen). It is the stored value's high byte, which is the byte the engine
+  outputs on the (coarse) channel. The pad, faders and Nudge keep the 16-bit
+  steps; a typed number does not. `OFF` still means not stored, and `Mixed`
+  that the fixtures differ.
+- The Color and Position columns for several fixtures gained a fader per
+  channel beside the picker and the pad, so Amber, White, UV, Pan and Tilt show
+  their channel number and value. The Pan/Tilt caption they replace was cut off.
+- Function ranges, wheel slots, limits, Touch, FX Min/Max, Chaser levels and
+  lighting automation use the same readout through `dmxReadout.ts` and
+  `DmxValueInput`. The duplicate percent fields are gone. Submasters, masters
+  and opacity stay in percent, since they are not channels.
+- The dot above a colour fader now recognises GDTF letter names (`ColorAdd_R`,
+  `ColorSub_C`). They were all grey, so VL2027's R, G and B looked alike.
+- Acceptance changes: `--live-edit-types-only` expects six Position faders
+  (the pads' own axes now count) and three beside the colour picker, and fails
+  on any channel value that is not DMX. `--color-wheel-only` reads the stored
+  midpoint from the fader and requires the DMX field to match its high byte.
+  `--attribute-categories-only` expects the Dimmer range as 0-255, and
+  `--fixture-groups-only` requires the red, green and blue dots.
+- `--setup-stage-band-sequence-only` failed before this change too: it wanted
+  the patch map's usage text visible, while the patch surface check requires it
+  inside the closed universe disclosure. It now expects the same as that check.

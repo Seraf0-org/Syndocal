@@ -1,6 +1,7 @@
 import { createEffect, For } from "solid-js";
 import type { TimelineAutomationDraft } from "../editorDrafts";
 import type { AttributeControl, AutomationInterpolation, TimelineAutomationSummary } from "../types";
+import { DmxValueInput } from "./DmxValueInput";
 
 interface FixtureOption {
   id: number;
@@ -62,7 +63,6 @@ interface TimelineLightingAutomationPanelProps {
 }
 
 const interpolationOptions: AutomationInterpolation[] = ["Linear", "Step", "Bezier"];
-const formatLightingKeyValue = (value: number) => Math.round(value).toString();
 
 export function TimelineLightingAutomationPanel(props: TimelineLightingAutomationPanelProps) {
   let automationListElement: HTMLDivElement | undefined;
@@ -102,23 +102,11 @@ export function TimelineLightingAutomationPanel(props: TimelineLightingAutomatio
         </label>
         <label>
           From
-          <input
-            type="number"
-            min="0"
-            max="65535"
-            value={props.startValue}
-            onInput={(event) => props.onStartValue(Number(event.currentTarget.value))}
-          />
+          <DmxValueInput value={props.startValue} onValue={props.onStartValue} />
         </label>
         <label>
           To
-          <input
-            type="number"
-            min="0"
-            max="65535"
-            value={props.endValue}
-            onInput={(event) => props.onEndValue(Number(event.currentTarget.value))}
-          />
+          <DmxValueInput value={props.endValue} onValue={props.onEndValue} />
         </label>
         <label>
           Curve
@@ -214,14 +202,12 @@ export function TimelineLightingAutomationPanel(props: TimelineLightingAutomatio
                         >
                           <strong>{keyframe.time_ms}ms</strong>
                         </button>
-                        <input
+                        <DmxValueInput
                           class="timelineKeyframeValue"
-                          type="number"
-                          min="0"
-                          max="65535"
+                          commitOnChange
                           aria-label={`Key ${index() + 1} value`}
-                          value={formatLightingKeyValue(keyframe.value)}
-                          onChange={(event) => void props.onSetKeyframeValue(automation, index(), Number(event.currentTarget.value))}
+                          value={keyframe.value}
+                          onValue={(value) => void props.onSetKeyframeValue(automation, index(), value)}
                         />
                         <select
                           class="timelineKeyframeCurve"
@@ -306,30 +292,16 @@ export function TimelineLightingAutomationPanel(props: TimelineLightingAutomatio
                   </label>
                   <label>
                     From
-                    <input
-                      type="number"
-                      min="0"
-                      max="65535"
+                    <DmxValueInput
                       value={draft().start_value}
-                      onInput={(event) =>
-                        props.onUpdateDraft(automation, {
-                          start_value: Number(event.currentTarget.value),
-                        })
-                      }
+                      onValue={(start_value) => props.onUpdateDraft(automation, { start_value })}
                     />
                   </label>
                   <label>
                     To
-                    <input
-                      type="number"
-                      min="0"
-                      max="65535"
+                    <DmxValueInput
                       value={draft().end_value}
-                      onInput={(event) =>
-                        props.onUpdateDraft(automation, {
-                          end_value: Number(event.currentTarget.value),
-                        })
-                      }
+                      onValue={(end_value) => props.onUpdateDraft(automation, { end_value })}
                     />
                   </label>
                   <label>

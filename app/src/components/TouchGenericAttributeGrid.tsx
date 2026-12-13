@@ -1,10 +1,10 @@
 import { For } from "solid-js";
+import { dmxReadout } from "../dmxReadout";
 import type { AttributeControl } from "../types";
 
 interface TouchGenericAttributeGridProps {
   controls: AttributeControl[];
   currentValue: (control: AttributeControl) => number;
-  formatValue: (value: number) => string;
   onSetValue: (control: AttributeControl, value: number) => void | Promise<void>;
 }
 
@@ -25,7 +25,7 @@ export function TouchGenericAttributeGrid(props: TouchGenericAttributeGridProps)
               value={props.currentValue(control)}
               onInput={(event) => void props.onSetValue(control, Number(event.currentTarget.value))}
             />
-            <output>{props.formatValue(props.currentValue(control))}</output>
+            <output>{dmxReadout(props.currentValue(control))}</output>
           </label>
         )}
       </For>

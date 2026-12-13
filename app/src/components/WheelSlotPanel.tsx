@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import type { AttributeControl, ChannelFunctionSummary } from "../types";
+import { DmxValueInput } from "./DmxValueInput";
 import { HsvColorAdjustments, HsvColorPicker, type HsvColor } from "./HsvColorPicker";
 
 export interface ColorWheelFunctionEntry {
@@ -42,12 +43,6 @@ interface WheelSlotPanelProps<T> {
 }
 
 function WheelSlotPanel<T>(props: WheelSlotPanelProps<T>) {
-  const clampDmxValue = (value: number) => Math.min(65_535, Math.max(0, Math.round(Number.isFinite(value) ? value : 0)));
-  const valueToPercent = (value: number) => Math.round((clampDmxValue(value) / 65_535) * 1000) / 10;
-  const percentToValue = (value: number) => {
-    const clamped = Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0));
-    return clampDmxValue((clamped / 100) * 65_535);
-  };
   const activeIndex = () => props.entries.findIndex((entry) => props.itemActive(entry));
   const navigationIndex = () => {
     const index = activeIndex();
@@ -141,24 +136,10 @@ function WheelSlotPanel<T>(props: WheelSlotPanelProps<T>) {
             <span>{props.itemActive(entry()) ? "Active value" : "Manual value"}</span>
             <div class="visualNumberGrid wheelSlotDirectGrid">
               <label>
-                %
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  value={valueToPercent(props.entryValue(entry()))}
-                  onInput={(event) => props.onSetValue(entry(), percentToValue(Number(event.currentTarget.value)))}
-                />
-              </label>
-              <label>
                 DMX
-                <input
-                  type="number"
-                  min="0"
-                  max="65535"
-                  value={clampDmxValue(props.entryValue(entry()))}
-                  onInput={(event) => props.onSetValue(entry(), clampDmxValue(Number(event.currentTarget.value)))}
+                <DmxValueInput
+                  value={props.entryValue(entry())}
+                  onValue={(value) => props.onSetValue(entry(), value)}
                 />
               </label>
             </div>

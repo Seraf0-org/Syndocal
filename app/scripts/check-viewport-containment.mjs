@@ -13785,7 +13785,7 @@ function hasExpectedNeutralSetupStageBandSequencePatchSurface(result) {
     result.visiblePatchNextFreeButtonCount === 1 &&
     result.visibleDmxAddressGridCount === 1 &&
     result.dmxAddressCellCount === 512 &&
-    result.visibleDmxGridUsageCount === 1 &&
+    result.visibleDmxGridUsageCount === 0 &&
     result.visibleMappingSelectionFlagsCount === 0 &&
     result.visibleMappingOpenSceneFxButtonCount === 0 &&
     result.visibleMappingNudgeButtonCount === 0 &&
@@ -19804,6 +19804,8 @@ async function checkVerifiedRgbParColorQuickPaths(client, viewport) {
       paletteSwatchMaxWidth: Math.max(0, ...paletteSwatchRects.map((rect) => rect.width)),
       paletteSwatchMaxHeight: Math.max(0, ...paletteSwatchRects.map((rect) => rect.height)),
       attributeText: (document.querySelector('.colorControlPanel .visualControlHeader > span')?.textContent || '').trim(),
+      channelDots: Object.fromEntries([...document.querySelectorAll('.attributeFaderIcon')].filter(visible).map((icon) =>
+        [icon.getAttribute('aria-label'), icon.querySelector('i') ? getComputedStyle(icon.querySelector('i')).backgroundColor : ''])),
       documentAndAppScrollZero:
         scrollX === 0 && scrollY === 0 &&
         document.documentElement.scrollWidth === document.documentElement.clientWidth &&
@@ -19862,6 +19864,10 @@ async function checkVerifiedRgbParColorQuickPaths(client, viewport) {
       control.attributeText.includes("ColorAdd_R") &&
       control.attributeText.includes("ColorAdd_G") &&
       control.attributeText.includes("ColorAdd_B"),
+    gdtfAdditiveChannelsShowTheirColor:
+      control.channelDots.ColorAdd_R === "rgb(228, 86, 79)" &&
+      control.channelDots.ColorAdd_G === "rgb(87, 184, 91)" &&
+      control.channelDots.ColorAdd_B === "rgb(86, 134, 216)",
     controlColorPanelRendered: control.colorPanelCount === 1,
     huePickerRendered: control.huePlaneCount === 1,
     oneClickPaletteRendered: control.paletteSwatchCount >= 8,
@@ -37772,13 +37778,17 @@ async function runLiveEditFixtureTypesViewport(client, viewport) {
     const categoryBankFaders = grid
       ? [...grid.querySelectorAll('.fixtureTypeCategoryFaderBank .attributeFaderColumn')].filter(visible)
       : [];
-    const positionExtraFaders = grid
-      ? [...grid.querySelectorAll('.fixtureTypePositionExtraBank .attributeFaderColumn')].filter(visible)
+    const positionBankFaders = grid
+      ? [...grid.querySelectorAll('.fixtureTypePositionFaderBank .attributeFaderColumn')].filter(visible)
       : [];
     const representativeSliders = grid
       ? [...grid.querySelectorAll('.fixtureTypeRepresentativeSlider')].filter(visible)
       : [];
     const desk = document.querySelector('.attributeDeskSurface');
+    const faderReadouts = desk
+      ? [...desk.querySelectorAll('.attributeFaderValue, .fixtureTypePrimaryValue')]
+          .filter(visible).map((output) => (output.textContent || '').trim())
+      : [];
     const deskRangeInputs = desk
       ? [...desk.querySelectorAll('input[type="range"]')].filter(visible)
       : [];
@@ -37924,7 +37934,22 @@ async function runLiveEditFixtureTypesViewport(client, viewport) {
       ),
       fixtureTypeColorPickerCount: fixtureTypeColorPickers.length,
       categoryBankFaderCount: categoryBankFaders.length,
-      positionExtraFaderCount: positionExtraFaders.length,
+      positionBankFaderCount: positionBankFaders.length,
+      colorBankFaderCount: grid
+        ? [...grid.querySelectorAll('.fixtureTypeColorFaderBank .attributeFaderColumn')].filter(visible).length
+        : 0,
+      dmxReadouts: faderReadouts,
+      // Saturation and brightness of the HSV picker are the only percentages.
+      nonDmxReadouts: [
+        ...faderReadouts.filter((text) => !/^(OFF|Mixed|\\d{1,3})$/.test(text) || Number(text) > 255),
+        ...(desk ? [...desk.querySelectorAll('input[type="number"]')].filter(visible) : [])
+          .filter((input) => Number(input.value) > 255 && !input.closest('.hsvDirectGrid'))
+          .map((input) => 'input ' + input.value),
+        ...(desk ? [...desk.querySelectorAll('*')] : [])
+          .filter((element) => visible(element) && element.children.length === 0 && !element.closest('.colorReadoutStrip, .colorPickerSurface'))
+          .map((element) => (element.textContent || '').trim())
+          .filter((text) => text.includes('%')),
+      ],
       representativeSliderCount: representativeSliders.length,
       deskRangeCount: deskRangeInputs.length,
       deskVerticalRangeCount: deskRangeRects.filter((rect) => rect.vertical).length,
@@ -38427,7 +38452,7 @@ async function runLiveEditFixtureTypesViewport(client, viewport) {
     ["dimmerFadersRenderTallerThanWide", () => multiple.deskRangeCount === 3 && multiple.deskVerticalRangeCount === 3 && multiple.deskHorizontalRangeCount === 0],
     ["faderBankRendersTallerThanWide", () => faderBank.deskRangeCount === 54 && faderBank.deskVerticalRangeCount === 54 && faderBank.deskHorizontalRangeCount === 0],
     ["positionCategoryUsesCompactPanTiltPads", () => position.fixtureTypePositionPadCount === 2 && position.fixtureTypePositionPadsSquare],
-    ["positionCategoryKeepsExtraAttributesVertical", () => position.positionExtraFaderCount === 2 && position.deskHorizontalRangeCount === 0],
+    ["positionCategoryShowsAFaderPerChannel", () => position.positionBankFaderCount === 6 && position.deskHorizontalRangeCount === 0],
     ["genericCategoriesUseVerticalFaderBanks", () =>
       genericCategoryStates.every((state) =>
         state.categoryBankFaderCount > 0 &&
@@ -38446,6 +38471,12 @@ async function runLiveEditFixtureTypesViewport(client, viewport) {
       color.fixtureTypeColorPickerCount === 1 &&
       color.categoryBankFaderCount === 4 &&
       color.deskHorizontalRangeCount === 0
+    ],
+    ["colorPickerColumnShowsAFaderPerChannel", () => color.colorBankFaderCount === 3],
+    ["channelValuesReadInDmx", () =>
+      [...Object.values(multipleCategoryStates), ...Object.values(singleCategoryStates)].every((state) =>
+        state.nonDmxReadouts.length === 0
+      ) && color.dmxReadouts.includes("204")
     ],
     ["typeHeaderNarrowsSelection", () => narrowed],
     ["typeColumnsHiddenForSingleSelection", () => single.columnCount === 0],
@@ -38675,7 +38706,7 @@ async function runAttributeCategoriesViewport(client, viewport) {
       dimmerClosed.panelCount === 1 &&
       dimmerClosed.label.includes("GDTF") &&
       dimmerClosed.firstReadoutText.includes("Dimmer") &&
-      dimmerClosed.firstReadoutText.includes("0%-100%"),
+      dimmerClosed.firstReadoutText.includes("0-255"),
     dimmerFirstFunctionRowFullyVisible:
       dimmerClosed.summaryContainedInPanel &&
       dimmerClosed.firstReadoutContainedInPanel &&
@@ -38962,8 +38993,10 @@ async function runColorWheelViewport(client, viewport) {
       return swatch ? getComputedStyle(swatch).backgroundColor : "";
     };
     const directDmx = document.querySelector(
-      '.colorWheelSlotPanel .wheelSlotDirectGrid input[type="number"][max="65535"]',
+      '.colorWheelSlotPanel .wheelSlotDirectGrid input[type="number"][max="255"]',
     );
+    // The field reads in DMX steps; the fader keeps the stored 16-bit value.
+    const wheelFader = document.querySelector('.attributeDeskSurface .attributeFaderColumn .verticalFaderInput');
     const pickerInput = document.querySelector('[data-color-wheel-picker] input[type="color"]');
     const hueInput = document.querySelector('[data-color-wheel-picker] .hsvDirectGrid input[type="number"]');
     const approximation = document.querySelector("[data-color-wheel-approximation] strong");
@@ -39002,7 +39035,8 @@ async function runColorWheelViewport(client, viewport) {
       activeHighlighted:
         Boolean(activeButton?.classList.contains("active")) &&
         activeButton?.getAttribute("aria-pressed") === "true",
-      directDmxValue: directDmx instanceof HTMLInputElement ? Number(directDmx.value) : Number.NaN,
+      directDmxValue: directDmx instanceof HTMLInputElement && wheelFader instanceof HTMLInputElement
+        && Number(directDmx.value) === Number(wheelFader.value) >> 8 ? Number(wheelFader.value) : Number.NaN,
       targetIsGroup: writeHeader?.getAttribute("data-control-fader-target-kind") === "group",
       targetText: (compactReadout?.textContent || "").replace(/\s+/g, " ").trim(),
       pickerContained:
@@ -39178,10 +39212,10 @@ async function runColorWheelViewport(client, viewport) {
     ["initialPickerMatchesCurrentBlueSlot", () =>
       initial.pickerValue === "#0000ff" &&
       initial.activeLabel === "Blue" &&
-      initial.activeDetail.endsWith("28%-31%") &&
+      initial.activeDetail.endsWith("70-79") &&
       initial.activeSwatchColor === "rgb(0, 0, 255)" &&
       initial.faderSwatchColor === "rgb(0, 0, 255)" &&
-      initial.approximationText === "→ Blue (28%-31%)"
+      initial.approximationText === "→ Blue (70-79)"
     ],
     ["orangePointerUsesImmediateHue22Pick", () =>
       orange.dispatched &&
@@ -39194,7 +39228,7 @@ async function runColorWheelViewport(client, viewport) {
     ["orangePointerWritesOrangeSlotMidpointDmx", () => orange.state.directDmxValue === 8_867],
     ["orangePointerShowsApproximationTarget", () =>
       orange.state.approximationVisible &&
-      orange.state.approximationText === "→ Orange (12%-15%)"
+      orange.state.approximationText === "→ Orange (30-39)"
     ],
     ["orangePointerHighlightsAppliedSlot", () => orange.state.activeHighlighted],
     ["groupOrangePickerWritesAllFourFixtures", () =>
@@ -39206,7 +39240,7 @@ async function runColorWheelViewport(client, viewport) {
         /^4 fixtures\/\d+ attrs? · U0 A\d+$/.test(state.targetText) &&
         state.activeLabel === "Orange" &&
         state.directDmxValue === 8_867 &&
-        state.approximationText === "→ Orange (12%-15%)"
+        state.approximationText === "→ Orange (30-39)"
       )
     ],
     ["bluePickerSelectsNearestBlueSlot", () =>
@@ -39214,7 +39248,7 @@ async function runColorWheelViewport(client, viewport) {
     ],
     ["bluePickerWritesBlueSlotMidpointDmx", () => blue.state.directDmxValue === 19_147],
     ["bluePickerShowsApproximationTarget", () =>
-      blue.state.approximationVisible && blue.state.approximationText === "→ Blue (28%-31%)"
+      blue.state.approximationVisible && blue.state.approximationText === "→ Blue (70-79)"
     ],
     ["bluePickerHighlightsAppliedSlot", () => blue.state.activeHighlighted],
     ["groupBluePickerWritesAllFourFixtures", () =>
@@ -39226,7 +39260,7 @@ async function runColorWheelViewport(client, viewport) {
         /^4 fixtures\/\d+ attrs? · U0 A\d+$/.test(state.targetText) &&
         state.activeLabel === "Blue" &&
         state.directDmxValue === 19_147 &&
-        state.approximationText === "→ Blue (28%-31%)"
+        state.approximationText === "→ Blue (70-79)"
       )
     ],
     ["redPickerSelectsNearestRedSlot", () =>
@@ -39234,7 +39268,7 @@ async function runColorWheelViewport(client, viewport) {
     ],
     ["redPickerWritesRedSlotMidpointDmx", () => red.state.directDmxValue === 16_577],
     ["redPickerShowsApproximationTarget", () =>
-      red.state.approximationVisible && red.state.approximationText === "→ Red (24%-27%)"
+      red.state.approximationVisible && red.state.approximationText === "→ Red (60-69)"
     ],
     ["redPickerHighlightsAppliedSlot", () => red.state.activeHighlighted],
     ["groupPickerWriteReachesSecondFixture", () =>
@@ -39249,7 +39283,7 @@ async function runColorWheelViewport(client, viewport) {
     ],
     ["whitePickerWritesWhiteSlotMidpointDmx", () => white.state.directDmxValue === 1_157],
     ["whitePickerShowsApproximationTarget", () =>
-      white.state.approximationVisible && white.state.approximationText === "→ White (0%-4%)"
+      white.state.approximationVisible && white.state.approximationText === "→ White (0-9)"
     ],
     ["whitePickerHighlightsAppliedSlot", () => white.state.activeHighlighted],
     ["groupWhitePickerWritesAllFourFixtures", () =>
@@ -39261,14 +39295,14 @@ async function runColorWheelViewport(client, viewport) {
         /^4 fixtures\/\d+ attrs? · U0 A\d+$/.test(state.targetText) &&
         state.activeLabel === "White" &&
         state.directDmxValue === 1_157 &&
-        state.approximationText === "→ White (0%-4%)"
+        state.approximationText === "→ White (0-9)"
       )
     ],
     ["directWheelSlotClickStillAppliesExactBlueSlot", () =>
       directBlueDispatched &&
       directBlue.activeLabel === "Blue" &&
       directBlue.directDmxValue === 19_147 &&
-      directBlue.approximationText === "→ Blue (28%-31%)" &&
+      directBlue.approximationText === "→ Blue (70-79)" &&
       directBlue.activeHighlighted
     ],
     ["colorWheelInteractionsKeepDocumentAndAppScrollZero", () =>
@@ -40687,7 +40721,7 @@ async function main() {
               .map((probe) => `${probe.steps.filter((step) => step.sameNode && step.captureEventActive && step.captureMarker === "true").length}/3`)
               .join("+")} ` +
             `dmx=${result.dmxFunctionReadout.panelCount} ` +
-            `position=${result.multipleCategoryStates.Position.fixtureTypePositionPadCount}/${result.multipleCategoryStates.Position.positionExtraFaderCount} ` +
+            `position=${result.multipleCategoryStates.Position.fixtureTypePositionPadCount}/${result.multipleCategoryStates.Position.positionBankFaderCount} ` +
             `supported=${Object.entries(result.multipleCategoryStates)
               .map(([category, state]) => `${category}:${state.columnCount}`)
               .join("+")} unsupported=${Object.values(result.multipleCategoryStates)

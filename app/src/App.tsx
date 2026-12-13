@@ -803,6 +803,7 @@ import {
   wheelSlotMediaPath,
   type WheelMediaPayload,
 } from "./wheelMedia";
+import { dmxReadout } from "./dmxReadout";
 import {
   clamp01,
   clampDmxValue,
@@ -811,15 +812,12 @@ import {
   defaultColorFavorites,
   dmxValueToPercent,
   finiteOr,
-  formatDmxPercent,
-  formatShortDmxPercent,
   geometryIdentityMatrix,
   geometryMatrixTranslation,
   hsvToRgb,
   multiplyGeometryMatrix,
   normalizedGeometryMatrix,
   normalizeHexColor,
-  percentToDmxValue,
   rgbToHex,
   rgbToHsv,
   rotateStageOffsetYaw,
@@ -17863,12 +17861,11 @@ function createAppView() {
     }
   };
 
-  const setPanTiltPercent = (axis: "pan" | "tilt", percent: number) => {
+  const setPanTiltAxis = (axis: "pan" | "tilt", value: number) => {
     const controls = selectedPositionControls();
     if (!controls) {
       return;
     }
-    const value = percentToDmxValue(percent);
     void setPanTiltValues(
       axis === "pan" ? value : controls.panValue,
       axis === "tilt" ? value : controls.tiltValue,
@@ -17964,7 +17961,7 @@ function createAppView() {
       ...current.filter((candidate) => candidate.pan !== favorite.pan || candidate.tilt !== favorite.tilt),
     ].slice(0, 24));
     setPositionFavoriteLabel("");
-    setMessage(`Stored position ${favorite.label} (${formatShortDmxPercent(favorite.pan)} / ${formatShortDmxPercent(favorite.tilt)})`);
+    setMessage(`Stored position ${favorite.label} (${dmxReadout(favorite.pan)} / ${dmxReadout(favorite.tilt)})`);
   };
 
   const removePositionFavorite = (favoriteId: string) => {
@@ -18012,7 +18009,7 @@ function createAppView() {
     } else {
       void setPickedAttribute(fixture.id, extra.attribute, nextValue);
     }
-    setMessage(`Set ${groupId ? `group ${groupId}` : fixture.label} ${extra.label} ${formatShortDmxPercent(nextValue)}`);
+    setMessage(`Set ${groupId ? `group ${groupId}` : fixture.label} ${extra.label} ${dmxReadout(nextValue)}`);
   };
 
   const setColorFromPointer = (event: PointerEvent) => {
@@ -28765,7 +28762,7 @@ function createAppView() {
     setPanTiltFromPointer,
     handlePanTiltPadKeyDown,
     setPanTiltValues,
-    setPanTiltPercent,
+    setPanTiltAxis,
     setPanTiltNudgeAmount,
     setPositionFavoriteLabel,
     addCurrentPositionFavorite,

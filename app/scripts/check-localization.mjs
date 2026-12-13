@@ -1131,8 +1131,8 @@ const localeInvariantText = new Set([
   "https://gdtf-share.com/.../fixture.gdtf", "Key H", "Key V", "Keystone H", "Keystone V", "Keystone X",
   "Keystone Y", "LFO", "LIVE LINK", "m /", "MID", "MIB targets (", "ms ·", "ms · max", "NACK reason 0x",
   "PID (hex)", "Port-Address",
-  "BO", "DMX BO", "C:\\\\path\\\\fixture.gdtf", "Pan %", "Rev", "s",
-  "T", "Tilt %", "TL X", "TL Y", "TR X", "TR Y", "us", "v", "Video L", "W", "wl", "x/",
+  "BO", "DMX BO", "C:\\\\path\\\\fixture.gdtf", "Rev", "s",
+  "T", "TL X", "TL Y", "TR X", "TR Y", "us", "v", "Video L", "W", "wl", "x/",
   // Official NDI® URLs are shown as selectable text and never translated.
   "https://ndi.video/", "https://ndi.video/tools/", "https://ndi.link/NDIRedistV6",
 ]);

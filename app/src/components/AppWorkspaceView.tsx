@@ -1,3 +1,4 @@
+import { dmxReadout } from "../dmxReadout";
 import { createSignal,For,mergeProps as mergeThumbnailViewProps,Show } from "solid-js";
 import type { AppWorkspaceViewModel, FrontendViewInvoke } from "../App";
 import { audioTargetIsEligible,audioTargetIsTrigger } from "../audioControlMapping";
@@ -47,8 +48,6 @@ customProfileAttributeTemplates
 import { cueIdentityCss } from "../identityColor";
 import { buildNdiInputHealthRows } from "../ndiInputHealth";
 import {
-formatDmxPercent,
-formatShortDmxPercent
 } from "../numericHelpers";
 import type {
 MidiControlMapping,
@@ -1538,7 +1537,7 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
                 sliderMax={dimmerSliderRange().max}
                 canControl={Boolean(selectedTouchDimmerTarget())}
                 flashActive={touchDimmerQuickActive()}
-                formatDmxPercent={formatDmxPercent}
+                formatValue={dmxReadout}
                 onSetValue={setDimmerValue}
                 onQuickLevel={setTouchDimmerQuickLevel}
                 onFlashStart={startTouchDimmerFlash}
@@ -1565,7 +1564,6 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
             <TouchGenericAttributeGrid
               controls={visibleControls()}
               currentValue={currentControlValue}
-              formatValue={formatShortDmxPercent}
               onSetValue={setControlAttributeValue}
             />
           </Show>

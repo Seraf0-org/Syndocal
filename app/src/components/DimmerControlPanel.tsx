@@ -1,7 +1,9 @@
 import { Show } from "solid-js";
+import { clampDmxValue, dmxReadout } from "../dmxReadout";
 import type { FixtureLimits } from "../types";
 import { DimmerLimitMeter } from "./FixtureLimitVisuals";
 import { controlMappingTargetData, type ControlMappingTarget } from "../controlMappingLearn";
+import { DmxValueInput } from "./DmxValueInput";
 
 export interface DimmerControlSet {
   attribute: string;
@@ -17,7 +19,6 @@ interface DimmerControlPanelProps {
   canEditLimits: boolean;
   limitsDraft: FixtureLimits;
   normalizedLimits: FixtureLimits;
-  formatDmxPercent: (value: number) => string;
   applyLimitsLabel: string;
   /** Learn targets for the level controls; the same fixtures `onSetValue` writes. */
   mappingTargets?: readonly ControlMappingTarget[];
@@ -29,11 +30,8 @@ interface DimmerControlPanelProps {
 
 export function DimmerControlPanel(props: DimmerControlPanelProps) {
   let bumpRestoreValue: number | null = null;
-  const clampDmxValue = (value: number) => Math.min(65_535, Math.max(0, Math.round(Number.isFinite(value) ? value : 0)));
   const clampToSliderRange = (value: number) =>
     Math.min(Math.max(props.sliderMin, props.sliderMax), Math.max(Math.min(props.sliderMin, props.sliderMax), clampDmxValue(value)));
-  const percentToDmxValue = (value: number) => clampDmxValue((Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0)) / 100) * 65_535);
-  const dmxValueToPercent = (value: number) => Math.round((clampDmxValue(value) / 65_535) * 1000) / 10;
   const sliderRatio = () => {
     const min = Math.min(props.sliderMin, props.sliderMax);
     const max = Math.max(props.sliderMin, props.sliderMax);
@@ -92,7 +90,7 @@ export function DimmerControlPanel(props: DimmerControlPanelProps) {
       <div class="visualControlHeader">
         <div>
           <strong>Dimmer</strong>
-          <span>{Math.round((props.control.value / 65535) * 1000) / 10}%</span>
+          <span>{dmxReadout(props.control.value)}</span>
         </div>
         <span>{props.control.attribute}</span>
       </div>
@@ -131,7 +129,7 @@ export function DimmerControlPanel(props: DimmerControlPanelProps) {
           aria-valuemin={Math.min(props.sliderMin, props.sliderMax)}
           aria-valuemax={Math.max(props.sliderMin, props.sliderMax)}
           aria-valuenow={clampToSliderRange(props.control.value)}
-          aria-valuetext={`${dmxValueToPercent(props.control.value)}%`}
+          aria-valuetext={`${dmxReadout(props.control.value)} DMX`}
           tabIndex={0}
           {...controlMappingTargetData(props.mappingTargets)}
           onPointerDown={(event) => {
@@ -149,29 +147,15 @@ export function DimmerControlPanel(props: DimmerControlPanelProps) {
         >
           <b style={{ height: `${sliderRatio() * 100}%` }} />
           <i style={{ bottom: `${sliderRatio() * 100}%` }} />
-          <span class="dimmerLevelMax">{props.formatDmxPercent(props.sliderMax)}</span>
-          <span class="dimmerLevelMin">{props.formatDmxPercent(props.sliderMin)}</span>
+          <span class="dimmerLevelMax">{dmxReadout(props.sliderMax)}</span>
+          <span class="dimmerLevelMin">{dmxReadout(props.sliderMin)}</span>
         </div>
         <div class="visualNumberGrid dimmerDirectGrid">
           <label>
-            Level %
-            <input
-              type="number"
-              min="0"
-              max="100"
-              step="0.1"
-              value={dmxValueToPercent(props.control.value)}
-              onInput={(event) => props.onSetValue(clampToSliderRange(percentToDmxValue(Number(event.currentTarget.value))))}
-            />
-          </label>
-          <label>
             DMX
-            <input
-              type="number"
-              min="0"
-              max="65535"
-              value={clampDmxValue(props.control.value)}
-              onInput={(event) => props.onSetValue(clampToSliderRange(Number(event.currentTarget.value)))}
+            <DmxValueInput
+              value={props.control.value}
+              onValue={(value) => props.onSetValue(clampToSliderRange(value))}
             />
           </label>
         </div>
@@ -185,15 +169,15 @@ export function DimmerControlPanel(props: DimmerControlPanelProps) {
           value={props.control.value}
           onInput={(event) => props.onSetValue(Number(event.currentTarget.value))}
         />
-        <span>{props.control.value}</span>
+        <span>{dmxReadout(props.control.value)}</span>
       </label>
       <Show when={props.canEditLimits}>
         <div class="controlLimitPanel">
           <div class="limitEditorHeader">
             <strong>Dimmer Limits</strong>
             <span>
-              {props.formatDmxPercent(props.normalizedLimits.dimmer_min)} -{" "}
-              {props.formatDmxPercent(props.normalizedLimits.dimmer_max)}
+              {dmxReadout(props.normalizedLimits.dimmer_min)} -{" "}
+              {dmxReadout(props.normalizedLimits.dimmer_max)}
             </span>
           </div>
           <div class="dimmerControlLimitEditor">
@@ -204,22 +188,16 @@ export function DimmerControlPanel(props: DimmerControlPanelProps) {
             <div class="controlLimitRow">
               <label>
                 Min
-                <input
-                  type="number"
-                  min="0"
-                  max="65535"
+                <DmxValueInput
                   value={props.limitsDraft.dimmer_min}
-                  onInput={(event) => props.onUpdateLimit("dimmer_min", Number(event.currentTarget.value))}
+                  onValue={(value) => props.onUpdateLimit("dimmer_min", value)}
                 />
               </label>
               <label>
                 Max
-                <input
-                  type="number"
-                  min="0"
-                  max="65535"
+                <DmxValueInput
                   value={props.limitsDraft.dimmer_max}
-                  onInput={(event) => props.onUpdateLimit("dimmer_max", Number(event.currentTarget.value))}
+                  onValue={(value) => props.onUpdateLimit("dimmer_max", value)}
                 />
               </label>
               <button onClick={props.onResetLimits}>Full Range</button>

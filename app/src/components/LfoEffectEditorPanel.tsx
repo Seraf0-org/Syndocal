@@ -1,4 +1,4 @@
-import { createMemo, For } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 import { buildLfoPreviewPath } from "../effectVisualization";
 import type { LfoShape } from "../types";
 import { FxClockSelect } from "./FxEditorControls";
@@ -54,8 +54,8 @@ export function LfoEffectEditorPanel(props: LfoEffectEditorPanelProps) {
             <For each={shapes}>{(shape) => <option value={shape}>{shape}</option>}</For>
           </select>
         </label>
-        <label>
-          Beat sync
+        <div class="fxPeriodRow">
+          <span>Period</span>
           <FxClockSelect
             label="LFO clock sync presets"
             presets={clocks}
@@ -63,21 +63,24 @@ export function LfoEffectEditorPanel(props: LfoEffectEditorPanelProps) {
             bpm={props.bpm}
             onBeats={props.onClockSyncBeats}
           />
-        </label>
-        <label>
-          Period ms
-          <input
-            class="tabularNums"
-            type="number"
-            min="10"
-            step="10"
-            value={periodMs()}
-            onInput={(event) => {
-              const value = Math.round(Number(event.currentTarget.value) || 10);
-              props.onPeriodMs(Math.max(10, value));
-            }}
-          />
-        </label>
+          <Show when={props.clockSyncBeats === null}>
+            <label>
+              <input
+                class="tabularNums"
+                type="number"
+                min="10"
+                step="10"
+                aria-label="Period ms"
+                value={periodMs()}
+                onInput={(event) => {
+                  const value = Math.round(Number(event.currentTarget.value) || 10);
+                  props.onPeriodMs(Math.max(10, value));
+                }}
+              />
+              <span>ms</span>
+            </label>
+          </Show>
+        </div>
       </div>
     </section>
   );

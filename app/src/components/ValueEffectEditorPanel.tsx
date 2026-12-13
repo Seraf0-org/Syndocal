@@ -415,9 +415,9 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
     <section class="valueEffectEditor" aria-label="Value effect editor">
       <fieldset
         class="colorEffectMotionPanel valueEffectGeneratorPanel"
+        aria-label="Value generator"
         data-value-generator={generatorKind()}
       >
-        <legend>Value generator</legend>
         <div class="colorEffectModeGrid">
           <label>
             Generator
@@ -425,6 +425,7 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
               value={generatorKind()}
               data-value-generator-select
               aria-label="Value generator"
+              title="Beam targets follow selected fixture profile order."
               onInput={(event) => selectGeneratorKind(event.currentTarget.value as ValueGeneratorKind)}
             >
               <option value="CustomEnvelope">Custom envelope</option>
@@ -438,12 +439,8 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
               <option value="Perlin">Perlin</option>
             </select>
           </label>
-          <Show when={props.spatialPattern}>
-            <div class="effectFormHint textPretty">
-              {props.spatialPattern?.beam_targets?.length
-                ? `${props.spatialPattern.beam_targets.length} imported beam targets`
-                : "Beam targets follow selected fixture profile order."}
-            </div>
+          <Show when={props.spatialPattern?.beam_targets?.length}>
+            {(count) => <div class="effectFormHint textPretty">{`${count()} imported beam targets`}</div>}
           </Show>
         </div>
         <Show when={generatorKind() === "KnightRider"}>
@@ -641,8 +638,8 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
             </For>
           </div>
         </Show>
-        <label class="valueEffectPeriodField">
-          Beat sync
+        <div class="fxPeriodRow">
+          <span>Period</span>
           <FxClockSelect
             label="Value clock sync presets"
             presets={clockPresets}
@@ -650,21 +647,24 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
             bpm={props.bpm}
             onBeats={props.onClockSyncBeats}
           />
-        </label>
-        <label class="valueEffectPeriodField">
-          Period ms
-          <input
-            class="tabularNums"
-            type="number"
-            min="10"
-            step="10"
-            value={normalizedPeriodMs()}
-            onInput={(event) => {
-              const value = Math.round(Number(event.currentTarget.value) || 10);
-              props.onPeriodMs(Math.max(10, value));
-            }}
-          />
-        </label>
+          <Show when={props.clockSyncBeats === null}>
+            <label>
+              <input
+                class="tabularNums"
+                type="number"
+                min="10"
+                step="10"
+                aria-label="Period ms"
+                value={normalizedPeriodMs()}
+                onInput={(event) => {
+                  const value = Math.round(Number(event.currentTarget.value) || 10);
+                  props.onPeriodMs(Math.max(10, value));
+                }}
+              />
+              <span>ms</span>
+            </label>
+          </Show>
+        </div>
       </div>
 
       <div class="valueEffectPhaseGrid">
@@ -690,6 +690,8 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
             onChange={(event) => props.onPhase(clampUnit(Number(event.currentTarget.value) / 100))}
           />
         </label>
+        {/* A generator places every beam itself; the engine ignores the spread. */}
+        <Show when={generatorKind() === "CustomEnvelope"}>
         <label>
           <span>Spread</span>
           <input
@@ -712,6 +714,7 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
             onChange={(event) => props.onSpread(clampUnit(Number(event.currentTarget.value) / 100))}
           />
         </label>
+        </Show>
       </div>
 
       <FxFold name="presets" label="Presets">

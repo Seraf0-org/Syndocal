@@ -193,19 +193,7 @@
   padding: 0 10px;
 }
 
-/* ---- Props: a setting may carry one line saying what it does. */
-.app .sceneSettingsPane .scenePropToggleRow > span {
-  display: grid;
-  min-width: 0;
-  padding: 3px 0;
-  line-height: 1.25;
-}
-
-.app .sceneSettingsPane .scenePropToggleRow > span > small {
-  color: var(--theme-muted);
-  font-size: var(--fs-text);
-}
-
+/* ---- Props */
 .app .sceneSettingsPane .paneSection > .scenePropDisclosure {
   margin: 4px -10px -10px;
   border-top: 1px solid var(--ui-border);
@@ -246,13 +234,6 @@
   flex: 0 0 auto;
   min-height: 32px;
   padding: 0 12px;
-}
-
-.app .sceneSettingsPane .sceneDetailsSurface .paneSectionNote {
-  margin: 0;
-  color: var(--theme-muted);
-  font-size: var(--fs-text);
-  line-height: 1.35;
 }
 
 .app .sceneSettingsPane .sceneDetailsSurface .cueContentsChips {
@@ -325,7 +306,6 @@
   color: var(--theme-text);
 }
 
-
 .app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings .cueUpdateLook {
   border-color: var(--ui-border);
   background: var(--theme-key-hover);
@@ -339,14 +319,13 @@
 
 .app .sceneSettingsPane .sceneFxEditor :is(
   .lfoEffectEditor,
+  .colorEffectEditor,
   .valueEffectEditor,
   .moveEffectEditorPanel,
   .colorMappingEffectEditor,
   .effectActionDock
 ),
 .app .sceneSettingsPane .sceneFxEditor fieldset:is(
-  .colorEffectPalettePanel,
-  .colorEffectMotionPanel,
   .chaserPreviewPanel,
   .chaserFlowPanel,
   .chaserFeaturesPanel
@@ -361,7 +340,7 @@
   padding: 8px;
 }
 
-.app .sceneSettingsPane .sceneFxEditor :is(.colorEffectEditor, .chaserEffectEditor) {
+.app .sceneSettingsPane .sceneFxEditor .chaserEffectEditor {
   gap: 8px;
 }
 
@@ -377,41 +356,57 @@
   background-color: var(--pane-well);
 }
 
-/* Output closes the form: its title, its settings, then the save bar. */
+/* Level, phase and blend close the form on one line. */
 .app .sceneSettingsPane .sceneFxEditor .effectActionDock {
-  overflow: hidden;
-  padding: 0 8px 8px;
-}
-
-.app .sceneSettingsPane .sceneFxEditor .effectActionDock > h4 {
-  flex: 1 1 100%;
-  display: flex;
-  align-items: center;
-  min-height: 28px;
-  margin: 0 -8px 4px;
-  background: var(--pane-card-title);
-  padding: 0 8px;
-  color: var(--theme-text);
-  font-size: var(--fs-text);
-  font-weight: 600;
-}
-
-.app .sceneSettingsPane .sceneFxEditor .effectSubmitActions {
-  margin: 0;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  background: var(--pane-card-title);
-  box-shadow: 0 8px 0 var(--ui-surface-panel), 0 -6px 10px var(--ui-surface-panel);
   padding: 6px 8px;
 }
 
+.app .sceneSettingsPane .sceneFxEditor .effectActionDock:not(:has(label)) {
+  display: none;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .effectActionDock > label:has(> select:not([data-fx-clock])) {
+  flex-basis: calc(50% - 8px);
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .effectActionDock > label:only-child:has(> select:not([data-fx-clock])) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 58%);
+}
+
+/* Shown only while an edit is not stored, or under Blind. */
+.app .sceneSettingsPane .sceneFxEditor .effectSaveProblem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-left: 3px solid var(--theme-warn));
+  border-radius: var(--ui-radius-control);
+  background: var(--pane-card-title);
+  padding: 6px 8px;
+  color: var(--theme-text);
+  font-size: var(--fs-text);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .effectSaveProblem > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .effectSaveProblem > button {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 12px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .effectBlindNote {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--theme-muted);
+  font-size: var(--fs-text);
+}
+
 /* Group titles of the fieldset-based editors. */
-.app .sceneSettingsPane .sceneFxEditor fieldset:is(
-  .colorEffectPalettePanel,
-  .colorEffectMotionPanel,
-  .chaserFlowPanel,
-  .chaserFeaturesPanel
-) > legend {
+.app .sceneSettingsPane .sceneFxEditor .chaserFeaturesPanel > legend {
   position: static;
   display: flex;
   align-items: center;
@@ -429,13 +424,6 @@
   font-weight: 600;
 }
 
-/* The pattern choice of a Colour FX sits above its panels. */
-.app .sceneSettingsPane .sceneFxEditor .colorEffectEditor > .colorEffectModeGrid {
-  border-radius: var(--ui-radius-control);
-  background: var(--pane-card);
-  padding: 6px 8px;
-}
-
 .app .sceneSettingsPane .sceneFxEditor .valueEffectEditor fieldset {
   border: 0;
   padding: 0;
@@ -451,4 +439,20 @@
 
 .app .sceneSettingsPane .sceneDetailsSurface .cueStepEditor > .cueStepFooter {
   padding: 8px 10px;
+}
+
+/* The chase strip and its settings are one panel. */
+.app .sceneSettingsPane .sceneFxEditor .chaserEffectEditor > .chaserPreviewPanel {
+  border-radius: var(--ui-radius-control) var(--ui-radius-control) 0 0;
+  padding-bottom: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .chaserEffectEditor > .chaserFlowPanel {
+  margin-top: -8px;
+  border-radius: 0 0 var(--ui-radius-control) var(--ui-radius-control);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorMappingSourcePanel {
+  border: 0;
+  padding: 0;
 }

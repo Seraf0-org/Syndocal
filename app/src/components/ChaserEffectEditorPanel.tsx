@@ -226,8 +226,7 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
 
   return (
     <section class="chaserEffectEditor" aria-label="Chaser effect editor">
-      <fieldset class="chaserPreviewPanel">
-        <legend>Chase preview</legend>
+      <fieldset class="chaserPreviewPanel" aria-label="Chase preview">
         <div
           class="chaserPreviewStrip"
           role="img"
@@ -265,8 +264,7 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
         </div>
       </fieldset>
 
-      <fieldset class="chaserFlowPanel">
-        <legend>Chase flow</legend>
+      <fieldset class="chaserFlowPanel" aria-label="Chase flow">
         <div class="chaserParameterGrid">
           <label>
             Direction
@@ -387,8 +385,8 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
             />
           </label>
         </Show>
-        <label>
-          Beat sync
+        <div class="fxPeriodRow">
+          <span>Step time</span>
           <FxClockSelect
             label="Chaser clock sync presets"
             presets={clockSyncBeatPresets}
@@ -396,18 +394,21 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
             bpm={props.bpm}
             onBeats={props.onClockSyncBeats}
           />
-        </label>
-        <label class="chaserStepDurationInput">
-          Step ms
-          <input
-            class="tabularNums"
-            type="number"
-            min="10"
-            step="10"
-            value={props.stepDurationMs}
-            onInput={(event) => props.onStepDurationMs(Math.max(10, Math.round(Number(event.currentTarget.value) || 10)))}
-          />
-        </label>
+          <Show when={props.clockSyncBeats === null}>
+            <label>
+              <input
+                class="tabularNums"
+                type="number"
+                min="10"
+                step="10"
+                aria-label="Step ms"
+                value={props.stepDurationMs}
+                onInput={(event) => props.onStepDurationMs(Math.max(10, Math.round(Number(event.currentTarget.value) || 10)))}
+              />
+              <span>ms</span>
+            </label>
+          </Show>
+        </div>
         </div>
         <FxFold name="presets" label="Presets">
         <div class="fxPresetList" aria-label="Chaser quick looks" data-chaser-quick-looks>

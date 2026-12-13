@@ -223,9 +223,15 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
   // Daslight shows a palette as one row of swatches; only the picked stop
   // opens its color/position fields (owner 2026-12-12: the per-stop rows
   // wasted vertical space).
-  const [pickedStop, setPickedStop] = createSignal(0);
-  const selectedStopIndex = createMemo(() =>
-    Math.min(Math.max(0, pickedStop()), Math.max(0, orderedStops().length - 1)));
+  // Nothing is picked until a swatch is pressed, so the palette stays one line.
+  const [pickedStop, setPickedStop] = createSignal<number | null>(null);
+  const [libraryOpen, setLibraryOpen] = createSignal(false);
+  const selectedStopIndex = createMemo(() => {
+    const picked = pickedStop();
+    return picked === null
+      ? -1
+      : Math.min(Math.max(0, picked), Math.max(0, orderedStops().length - 1));
+  });
   const selectedStop = createMemo(() => orderedStops()[selectedStopIndex()]);
   const spatialKind = createMemo<ColorSpatialKind>(() => {
     const recipe = props.spatialPattern?.recipe;
@@ -242,6 +248,12 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
     return typeof value === "number" && Number.isFinite(value) ? value : fallback;
   };
   const spatialBoolean = (key: string) => spatialValues()[key] === true;
+  // The engine moves a beam-space pattern by itself: the palette algorithm and
+  // the fixture spread only reach the plain palette flow, and only these
+  // patterns blend neighbouring colors with the chosen interpolation.
+  const usesPaletteFlow = () => spatialKind() === "PaletteFlow";
+  const usesInterpolation = () => usesPaletteFlow()
+    || ["Spiral", "Butterfly", "Plasma", "ColorRainbow", "Rainbow"].includes(spatialKind());
   const currentPalettePolicy = createMemo(() => palettePolicyForSpatialKind(spatialKind()));
   const spatialKindUnavailable = (kind: ColorSpatialKind) => {
     const policy = palettePolicyForSpatialKind(kind);
@@ -424,10 +436,11 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
 
   return (
     <section class="colorEffectEditor" aria-label="Color effect editor">
-      {/* Daslight's order: what kind of FX, how it looks, then its settings. */}
+      {/* Daslight's order: what kind of FX, its palette on one line, then one
+          line per setting. */}
       <div class="colorEffectModeGrid">
         <label>
-          Beam-space pattern
+          Pattern
           <select
             data-color-spatial-select
             value={spatialKind()}
@@ -452,27 +465,10 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
           </select>
         </label>
       </div>
-      <fieldset class="colorEffectPalettePanel">
-        <legend>Palette stops</legend>
-        <div
-          class="colorEffectGradientPreview"
-          style={{ background: gradientCss() }}
-          role="img"
-          aria-label={`Color effect gradient with ${orderedStops().length} stops`}
-          data-stop-positions={orderedStops().map((stop) => stop.position).join(",")}
-          data-color-interpolation={props.interpolation}
-        >
-          <For each={orderedStops()}>
-            {(stop, index) => (
-              <span
-                class="colorEffectGradientMarker"
-                style={{ left: `${stop.position * 100}%`, "--stop-color": colorToHex(stop.color) }}
-                title={`Stop ${index() + 1}: ${colorToHex(stop.color)} at ${Math.round(stop.position * 100)}%`}
-                aria-hidden="true"
-              />
-            )}
-          </For>
-        </div>
+      <fieldset class="colorEffectPalettePanel" aria-label="Palette">
+        <div class="colorEffectPaletteRow">
+          <span>Palette</span>
+          <div class="colorEffectPaletteStrip">
         <div class="colorEffectSwatchStrip" role="group" aria-label="Color palette stops">
           <For each={orderedStops()}>
             {(stop, index) => (
@@ -485,10 +481,20 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
                 aria-pressed={index() === selectedStopIndex()}
                 aria-label={`Palette stop ${index() + 1}: ${colorToHex(stop.color)}`}
                 title={`Stop ${index() + 1}: ${colorToHex(stop.color)} at ${Math.round(stop.position * 100)}%`}
-                onClick={() => setPickedStop(index())}
+                onClick={() => setPickedStop(index() === selectedStopIndex() ? null : index())}
               />
             )}
           </For>
+        </div>
+        <div
+          class="colorEffectGradientPreview"
+          style={{ background: gradientCss() }}
+          role="img"
+          aria-label={`Color effect gradient with ${orderedStops().length} stops`}
+          data-stop-positions={orderedStops().map((stop) => stop.position).join(",")}
+          data-color-interpolation={props.interpolation}
+        />
+          </div>
           <button
             type="button"
             class="colorEffectSwatchAdd"
@@ -499,6 +505,17 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
             onClick={addStop}
           >
             +
+          </button>
+          <button
+            type="button"
+            class="colorEffectLibraryToggle"
+            data-color-effect-library-toggle
+            aria-label="Choose a palette"
+            title="Choose a palette"
+            aria-expanded={libraryOpen()}
+            onClick={() => setLibraryOpen((open) => !open)}
+          >
+            ⋯
           </button>
         </div>
         <Show when={selectedStop()}>
@@ -569,11 +586,10 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
         <Show when={stopError()}>
           {(error) => <p class="fieldError textPretty" role="alert">{error()}</p>}
         </Show>
-        {props.library}
+        <div class="colorEffectLibrary" hidden={!libraryOpen()}>{props.library}</div>
       </fieldset>
 
-      <fieldset class="colorEffectMotionPanel">
-        <legend>Color flow</legend>
+      <fieldset class="colorEffectMotionPanel" aria-label="Color flow">
         <Show when={props.spatialPattern?.beam_targets?.length}>
           {(count) => <div class="effectFormHint textPretty">{`${count()} imported beam targets`}</div>}
         </Show>
@@ -716,7 +732,8 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
             <label>Amplitude %<input type="number" min="0" max="100" step="0.1" value={spatialNumber("amplitude", 100)} onInput={(event) => patchSpatialValues({ amplitude: clamp(Number(event.currentTarget.value), 0, 100) })} /></label>
           </div>
         </Show>
-        <div class="colorEffectModeGrid">
+        <div class="colorEffectModeGrid colorEffectFlowRow">
+          <Show when={usesPaletteFlow()}>
           <label>
             Algorithm
             <select
@@ -729,6 +746,8 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
               <option value="Random">Random</option>
             </select>
           </label>
+          </Show>
+          <Show when={usesInterpolation()}>
           <label>
             Interpolation
             <select
@@ -740,10 +759,10 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
               <option value="HsvLongest">HSV longest</option>
             </select>
           </label>
+          </Show>
         </div>
-        <div class="colorEffectModeGrid">
-        <label class="colorEffectClockSelect">
-          Beat sync
+        <div class="fxPeriodRow">
+          <span>Period</span>
           <FxClockSelect
             label="Color effect clock sync presets"
             presets={clockSyncBeatPresets}
@@ -751,22 +770,25 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
             bpm={props.bpm}
             onBeats={props.onClockSyncBeats}
           />
-        </label>
-        <label class="colorEffectPeriodInput">
-          Period ms
-          <input
-            class="tabularNums"
-            type="number"
-            min="10"
-            step="10"
-            value={props.periodMs}
-            onInput={(event) => {
-              const value = Math.round(Number(event.currentTarget.value) || 10);
-              props.onPeriodMs(Math.max(10, value));
-            }}
-          />
-        </label>
+          <Show when={props.clockSyncBeats === null}>
+            <label>
+              <input
+                class="tabularNums"
+                type="number"
+                min="10"
+                step="10"
+                aria-label="Period ms"
+                value={props.periodMs}
+                onInput={(event) => {
+                  const value = Math.round(Number(event.currentTarget.value) || 10);
+                  props.onPeriodMs(Math.max(10, value));
+                }}
+              />
+              <span>ms</span>
+            </label>
+          </Show>
         </div>
+        <Show when={usesPaletteFlow()}>
         <label class="colorEffectSpreadControl">
           <span>Fixture spread %</span>
           <input
@@ -789,6 +811,7 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
             onChange={(event) => props.onFixtureSpread(clampSpread(Number(event.currentTarget.value) / 100))}
           />
         </label>
+        </Show>
         <FxFold name="presets" label="Presets">
           <div class="fxPresetList" aria-label="Color quick looks" data-color-quick-looks>
             <For each={colorQuickLooks}>

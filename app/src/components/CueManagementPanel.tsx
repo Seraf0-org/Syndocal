@@ -475,8 +475,11 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
       </Show>
       <Show when={props.mode === "scene-settings"}>
         <PaneSection name="look" title="Store from stage">
-          <p class="paneSectionNote">Replaces this scene's look with what is on stage now.</p>
-          <div class="cueUpdateSourceForm" data-cue-update-source-form>
+          <div
+            class="cueUpdateSourceForm"
+            data-cue-update-source-form
+            title="Replaces this scene's look with what is on stage now."
+          >
             <label>
               Scope
               <select

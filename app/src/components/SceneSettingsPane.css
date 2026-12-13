@@ -60,31 +60,10 @@
   white-space: nowrap;
 }
 
-/* Prefixed to outrank the generic .sceneFxEditor dock grid in styles.css,
-   which loads after component stylesheets. */
-.sceneSettingsPane .sceneFxEditor .effectSubmitActions {
-  position: sticky;
-  z-index: 3;
-  bottom: 0;
-}
-
 .sceneSettingsPane .sceneFxEditor .effectActionDock {
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 4px;
   padding: 5px 7px;
-}
-
-/* One row: what is being edited, Save, Cancel. */
-.sceneSettingsPane .sceneFxEditor .effectSubmitActions {
-  grid-template-columns: minmax(0, 1fr) minmax(120px, auto) minmax(90px, auto);
-  align-items: center;
-}
-
-.sceneSettingsPane .sceneFxEditor .effectSubmitActions .effectEditBadge {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Family buttons add a new FX each time; they are actions, not tabs. */
@@ -99,15 +78,6 @@
 .sceneSettingsPane .sceneFxChooserSection .effectFamilyChooser button > strong::after {
   content: " +";
   color: var(--theme-accent);
-}
-
-.effectUnsavedMark {
-  border-radius: 0;
-  background: var(--theme-accent);
-  color: var(--theme-on-accent);
-  padding: 1px 6px;
-  font-size: var(--fs-text);
-  font-weight: 400;
 }
 
 /* The surface rail names its four views under the icons (same 40px targets). */
@@ -136,38 +106,6 @@
    after it (e.g. an end-of-content marker) landed mid-editor. */
 .sceneSettingsPane:not([data-scene-settings-wide="true"]) .sceneSettingsScroller {
   grid-auto-rows: max-content;
-}
-
-/* On short desks the Scene Settings column is only ~220 px tall; a pinned
-   save bar would cover too much, so it returns to the end of the form there. */
-@media (max-height: 700px) {
-  .sceneSettingsPane .sceneFxEditor .effectSubmitActions {
-    position: static;
-  }
-}
-
-/* Whether FX edits reach the output: LIVE (red) or BLIND (blue). */
-.effectOutputModeBadge {
-  justify-self: start;
-  border-radius: 0;
-  padding: 1px 7px;
-  font-size: var(--fs-chrome);
-  font-weight: 800;
-  letter-spacing: 0.06em;
-}
-
-.effectOutputModeBadge.live {
-  background: var(--theme-program);
-  color: var(--theme-on-program);
-}
-
-.effectOutputModeBadge.blind {
-  background: var(--theme-preview);
-  color: var(--theme-on-preview);
-}
-
-.sceneSettingsPane .sceneFxEditor .effectSubmitActions:has(> .effectOutputModeBadge) {
-  grid-template-columns: auto minmax(0, 1fr) minmax(120px, auto) minmax(90px, auto);
 }
 
 .sceneSettingsPane[data-scene-settings-surface="fx"] .sceneSettingsScroller {

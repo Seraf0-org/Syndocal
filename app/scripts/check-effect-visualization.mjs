@@ -935,12 +935,12 @@ assert.match(
 );
 assert.match(
   colorMappingEditorSource,
-  /Freeze stage positions as cells/,
+  /aria-label="Fixture positions on the picture"[\s\S]*onClick=\{freezeFixtureCells\}/,
   "the Colour Mapping editor must expose explicit fixture-cell authoring",
 );
 assert.match(
   colorMappingEditorSource,
-  /no decoder runs at 44 Hz/,
+  /title="Pictures and video are converted once, when they are loaded\."/,
   "the Colour Mapping editor must disclose the command-time decode contract",
 );
 assert.match(

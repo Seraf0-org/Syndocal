@@ -25,6 +25,7 @@ const initialPalette = builtinFxColorPalettes[0];
 
 export function FxColorPaletteLibraryPanel(props: FxColorPaletteLibraryPanelProps) {
   const [selectedId, setSelectedId] = createSignal(initialPalette.id);
+  const [markedId, setMarkedId] = createSignal<string | null>(null);
   const [draftLabel, setDraftLabel] = createSignal(`${initialPalette.label} Custom`);
   const [draftStops, setDraftStops] = createSignal(cloneFxPaletteStops(initialPalette.stops));
   const [status, setStatus] = createSignal("");
@@ -47,15 +48,9 @@ export function FxColorPaletteLibraryPanel(props: FxColorPaletteLibraryPanelProp
     if (!draftLabel().trim()) return "Palette label is required.";
     return "";
   });
-  const applyLabel = createMemo(() =>
-    props.effectType === "Color"
-      ? "Load into Colour FX"
-      : props.effectType === "ColorMapping"
-        ? "Load into Colour Mapping"
-        : "Add Colour layer");
-
   const loadPalette = (palette: FxColorPaletteDefinition) => {
     setSelectedId(palette.id);
+    setMarkedId(palette.id);
     setDraftLabel(palette.customPaletteId ? palette.label : `${palette.label} Custom`);
     setDraftStops(cloneFxPaletteStops(palette.stops));
     setStatus(`${palette.label}: ${palette.stops.length} colors loaded.`);
@@ -117,6 +112,7 @@ export function FxColorPaletteLibraryPanel(props: FxColorPaletteLibraryPanelProp
     const paletteId = await props.onCreate(draftLabel().trim(), orderedDraftStops());
     if (paletteId === null) return;
     setSelectedId(`custom:${paletteId}`);
+    setMarkedId(`custom:${paletteId}`);
     setStatus(`Created ${draftLabel().trim()} with ${orderedDraftStops().length} colors.`);
   });
 
@@ -127,8 +123,7 @@ export function FxColorPaletteLibraryPanel(props: FxColorPaletteLibraryPanelProp
     setStatus(`Updated ${draftLabel().trim()}.`);
   });
 
-  const applyPalette = () => runBusy(async () => {
-    const palette = selectedPalette();
+  const applyPalette = (palette: FxColorPaletteDefinition | undefined) => runBusy(async () => {
     if (!palette) return;
     await props.onApply({ ...palette, stops: cloneFxPaletteStops(palette.stops) });
     setStatus(`${palette.label} applied to ${props.effectType}.`);
@@ -147,13 +142,36 @@ export function FxColorPaletteLibraryPanel(props: FxColorPaletteLibraryPanelProp
   // separate Colour layer, so it stays one folded row there.
   const ownsPalette = () => props.effectType === "Color" || props.effectType === "ColorMapping";
 
-  const library = () => (
-    <section
-      class="fxColorPaletteLibrary"
-      aria-label={`Color palettes for ${props.effectType} FX`}
-      data-fx-color-palette-library={props.effectType}
-      data-built-in-palette-count={builtinFxColorPalettes.length}
-    >
+  // Daslight's palette menu: every palette with its colors, one press applies
+  // it. The pressed palette is also the one the editor below starts from.
+  const paletteMenu = () => (
+    <div class="fxColorPaletteMenu" role="group" aria-label={`Palette for ${props.effectType} FX`}>
+      <For each={palettes()}>
+        {(palette) => (
+          <button
+            type="button"
+            data-fx-color-palette={palette.id}
+            aria-pressed={palette.id === markedId()}
+            disabled={busy()}
+            onClick={() => {
+              loadPalette(palette);
+              void applyPalette(palette);
+            }}
+          >
+            <span data-no-localize>{palette.label}</span>
+            <i aria-hidden="true">
+              <For each={palette.stops}>
+                {(stop) => <b style={{ background: fxPaletteColorToHex(stop.color) }} />}
+              </For>
+            </i>
+          </button>
+        )}
+      </For>
+    </div>
+  );
+
+  const paletteSelect = () => (
+    <>
       <header>
         <label>
           Palette
@@ -179,8 +197,8 @@ export function FxColorPaletteLibraryPanel(props: FxColorPaletteLibraryPanelProp
             </Show>
           </select>
         </label>
-        <button type="button" disabled={busy()} onClick={() => void applyPalette()}>
-          {applyLabel()}
+        <button type="button" disabled={busy()} onClick={() => void applyPalette(selectedPalette())}>
+          Add Colour layer
         </button>
       </header>
       <div class="fxColorPaletteSwatches" aria-label={`${selectedPalette()?.label ?? "Palette"} colors`}>
@@ -194,6 +212,19 @@ export function FxColorPaletteLibraryPanel(props: FxColorPaletteLibraryPanelProp
           )}
         </For>
       </div>
+    </>
+  );
+
+  const library = () => (
+    <section
+      class="fxColorPaletteLibrary"
+      aria-label={`Color palettes for ${props.effectType} FX`}
+      data-fx-color-palette-library={props.effectType}
+      data-built-in-palette-count={builtinFxColorPalettes.length}
+    >
+      <Show when={ownsPalette()} fallback={paletteSelect()}>
+        {paletteMenu()}
+      </Show>
       <details class="fxColorPaletteEditorDisclosure">
         <summary>Edit / create palette</summary>
         <div class="fxColorPaletteEditor" data-fx-color-palette-editor>
@@ -283,7 +314,12 @@ export function FxColorPaletteLibraryPanel(props: FxColorPaletteLibraryPanelProp
       when={ownsPalette()}
       fallback={<FxFold name="colour-layer" label="Add Colour layer">{library()}</FxFold>}
     >
-      {library()}
+      <Show
+        when={props.effectType === "Color"}
+        fallback={<FxFold name="palette" label="Fill with a palette">{library()}</FxFold>}
+      >
+        {library()}
+      </Show>
     </Show>
   );
 }

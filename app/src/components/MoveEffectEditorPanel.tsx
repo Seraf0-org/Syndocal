@@ -608,8 +608,8 @@ export function MoveEffectEditorPanel(props: MoveEffectEditorPanelProps) {
                 </For>
               </select>
             </label>
-            <label>
-              Beat sync
+            <div class="fxPeriodRow">
+              <span>Period</span>
               <FxClockSelect
                 label="Move clock sync presets"
                 presets={clockPresets}
@@ -617,21 +617,24 @@ export function MoveEffectEditorPanel(props: MoveEffectEditorPanelProps) {
                 bpm={props.bpm}
                 onBeats={props.onClockSyncBeats}
               />
-            </label>
-            <label>
-              Period ms
-              <input
-                class="tabularNums"
-                type="number"
-                min="10"
-                step="10"
-                value={normalizedPeriodMs()}
-                onInput={(event) => {
-                  const value = Math.round(Number(event.currentTarget.value) || 10);
-                  props.onPeriodMs(Math.max(10, value));
-                }}
-              />
-            </label>
+              <Show when={props.clockSyncBeats === null}>
+                <label>
+                  <input
+                    class="tabularNums"
+                    type="number"
+                    min="10"
+                    step="10"
+                    aria-label="Period ms"
+                    value={normalizedPeriodMs()}
+                    onInput={(event) => {
+                      const value = Math.round(Number(event.currentTarget.value) || 10);
+                      props.onPeriodMs(Math.max(10, value));
+                    }}
+                  />
+                  <span>ms</span>
+                </label>
+              </Show>
+            </div>
           </div>
           <div class="moveEffectPhaseGrid">
             <label>

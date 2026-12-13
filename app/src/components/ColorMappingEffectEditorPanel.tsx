@@ -409,11 +409,15 @@ export function ColorMappingEffectEditorPanel(props: ColorMappingEffectEditorPan
     <section class="colorMappingEffectEditor" aria-label="Colour Mapping effect editor">
       <div class="colorMappingOutputMode">
         <span>Output mode</span>
-        <div class="moveEffectSegmented" role="group" aria-label="2D Mapping output mode">
+        <div
+          class="moveEffectSegmented"
+          role="group"
+          aria-label="2D Mapping output mode"
+          title={featureOutput() ? "The picture's brightness drives each channel below." : "The picture's color drives each fixture's color."}
+        >
           <button type="button" class={!featureOutput() ? "active" : ""} aria-pressed={!featureOutput()} onClick={() => selectOutputMode("Colour")}>Colour</button>
           <button type="button" class={featureOutput() ? "active" : ""} aria-pressed={featureOutput()} disabled={props.attributeOptions.length === 0 && !featureOutput()} onClick={() => selectOutputMode("Feature")}>Feature</button>
         </div>
-        <small>{featureOutput() ? "Raster luminance drives each selected Feature range." : "Raster RGB drives fixture colour emitters."}</small>
       </div>
 
       <div class="colorMappingPreviewGrid">
@@ -423,20 +427,35 @@ export function ColorMappingEffectEditorPanel(props: ColorMappingEffectEditorPan
             <For each={previewCells()}>{(cell, index) => <span style={{ left: `${clamp(cell.u, 0, 1) * 100}%`, top: `${clamp(cell.v, 0, 1) * 100}%` }} title={cell.label}>{index() + 1}</span>}</For>
           </div>
         </div>
-        <fieldset class="colorMappingSourcePanel">
-          <legend>Embedded source</legend>
+        <fieldset class="colorMappingSourcePanel" aria-label="Embedded source" title="Pictures and video are converted once, when they are loaded.">
           <label class="colorMappingFileButton">Image<input type="file" accept="image/*" disabled={busy()} onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void importImage(file); event.currentTarget.value = ""; }} /></label>
           <label class="colorMappingFileButton">Video<input type="file" accept="video/*" disabled={busy()} onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void importVideo(file); event.currentTarget.value = ""; }} /></label>
           <div class="colorMappingTextRow"><input value={textSource()} maxlength={32} aria-label="Colour Mapping text" onInput={(event) => setTextSource(event.currentTarget.value)} /><input type="color" value={textColor()} aria-label="Colour Mapping text color" onInput={(event) => setTextColor(event.currentTarget.value)} /><button type="button" disabled={busy() || textSource().length === 0} onClick={renderText}>Render text</button></div>
           <Show when={frameCount() > 1}><label>Preview frame<input type="range" min="0" max={frameCount() - 1} value={Math.min(previewFrame(), frameCount() - 1)} onInput={(event) => setPreviewFrame(Number(event.currentTarget.value))} /><span class="tabularNums">{Math.min(previewFrame(), frameCount() - 1) + 1}/{frameCount()}</span></label></Show>
-          <p class="textPretty" role="status">{status() || "Media is converted before engine submission; no decoder runs at 44 Hz."}</p>
+          <Show when={status()}><p class="textPretty" role="status">{status()}</p></Show>
         </fieldset>
       </div>
 
-      <div class="colorMappingCellActions">
-        <button type="button" disabled={props.fixtures.length === 0} onClick={freezeFixtureCells}>Freeze stage positions as cells</button>
-        <button type="button" disabled={featureOutput() || props.cells.length === 0} title={featureOutput() ? "Feature output requires explicit fixture-feature cells" : undefined} onClick={() => props.onCells([])}>Follow live stage positions</button>
-        <span>{featureOutput() ? `${previewCells().length} cells × ${featureRanges().length} features` : props.cells.length > 0 ? `${props.cells.length} authored cells` : "Stage X/Z normalized at command time"}</span>
+      <div class="colorMappingOutputMode">
+        <span>Positions</span>
+        <div class="moveEffectSegmented" role="group" aria-label="Fixture positions on the picture">
+          <button
+            type="button"
+            class={props.cells.length === 0 ? "active" : ""}
+            aria-pressed={props.cells.length === 0}
+            disabled={featureOutput()}
+            title={featureOutput() ? "Channel output needs fixed positions" : "Fixtures keep following the stage map"}
+            onClick={() => props.onCells([])}
+          >Follow stage</button>
+          <button
+            type="button"
+            class={props.cells.length > 0 ? "active" : ""}
+            aria-pressed={props.cells.length > 0}
+            disabled={props.fixtures.length === 0}
+            title={props.cells.length > 0 ? "Press again to take the current stage positions" : "Keep the current stage positions, even if fixtures move later"}
+            onClick={freezeFixtureCells}
+          >Fixed</button>
+        </div>
       </div>
 
       <Show when={featureOutput()}>
@@ -451,8 +470,30 @@ export function ColorMappingEffectEditorPanel(props: ColorMappingEffectEditorPan
 
       <div class="colorMappingControlGrid">
         <label>Direction<select value={props.playbackDirection} onInput={(event) => props.onPlaybackDirection(event.currentTarget.value as ColorMappingPlaybackDirection)}><For each={playbackDirections}>{(direction) => <option value={direction}>{direction}</option>}</For></select></label>
-        <label>Beat sync<FxClockSelect label="Colour Mapping clock sync presets" presets={clockPresets} beats={props.clockSyncBeats} bpm={props.bpm} onBeats={props.onClockSyncBeats} /></label>
-        <label>Period ms<input type="number" min="10" step="10" value={props.periodMs} onInput={(event) => props.onPeriodMs(Math.max(10, Math.round(Number(event.currentTarget.value) || 10)))} /></label>
+        <div class="fxPeriodRow">
+          <span>Period</span>
+          <FxClockSelect
+            label="Colour Mapping clock sync presets"
+            presets={clockPresets}
+            beats={props.clockSyncBeats}
+            bpm={props.bpm}
+            onBeats={props.onClockSyncBeats}
+          />
+          <Show when={props.clockSyncBeats === null}>
+            <label>
+              <input
+                class="tabularNums"
+                type="number"
+                min="10"
+                step="10"
+                aria-label="Period ms"
+                value={props.periodMs}
+                onInput={(event) => props.onPeriodMs(Math.max(10, Math.round(Number(event.currentTarget.value) || 10)))}
+              />
+              <span>ms</span>
+            </label>
+          </Show>
+        </div>
         <label>Wrap<select value={props.wrapMode} onInput={(event) => props.onWrapMode(event.currentTarget.value as ColorMappingWrapMode)}><option value="Clamp">Clamp</option><option value="Repeat">Repeat</option><option value="Mirror">Mirror</option></select></label>
         <label>Sampling<select value={props.sampling} onInput={(event) => props.onSampling(event.currentTarget.value as ColorMappingSampling)}><option value="Nearest">Nearest</option><option value="Bilinear">Bilinear</option></select></label>
         <label>Offset U<input type="number" min="-16" max="16" step="0.01" value={props.offsetU} onInput={(event) => props.onOffsetU(clamp(Number(event.currentTarget.value), -16, 16))} /></label>

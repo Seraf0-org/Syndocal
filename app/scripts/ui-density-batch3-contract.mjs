@@ -393,15 +393,11 @@ export async function exerciseBatch3DensityInPage(phase) {
     const readouts = all("[data-scene-fx-target-summary],[data-scene-fx-selected-label]", scope);
     check("abbreviatedFxReadoutsRetainFullValue", readouts.length === 1 && readouts.every((node) => node.title === node.textContent.trim()), readouts.map((node) => ({ text: node.textContent.trim(), title: node.title })));
     check("editorHasNaturalHeight", editor.scrollHeight <= editor.clientHeight + 2 && !scrolls(editor, "y"), { height: editor.clientHeight, scrollHeight: editor.scrollHeight });
-    const save = q(".effectSubmitActions button.primary", editor);
-    check("saveReachableThroughSingleOwner", reachable(await reveal(save)), inspect(save));
-    // Frozen before-density.json: Save is 134.484375x40, Cancel is 90x40,
-    // both 14px. Keep those existing floors; the new disclosure entries are 44px.
-    minimumTargets(".effectSubmitActions button", "sceneExistingActionTargetsPreserved", 40, 14);
+    // Edits store themselves: the form ends at its last control, with no Save bar.
+    const lastControl = all("input,select,button,summary", editor).filter(rendered).at(-1);
+    check("lastControlReachableThroughSingleOwner", reachable(await reveal(lastControl)), inspect(lastControl));
+    check("healthyFormShowsNoSaveProblem", all(".effectSaveProblem", editor).length === 0);
     minimumTargets("[data-scene-fx-disclosure] > summary", "sceneDisclosureTargetsPreserved", 44, 14);
-    const actionText = [];
-    for (const button of all(".effectSubmitActions button", editor).filter(rendered)) actionText.push(await textState(button));
-    check("sceneActionLabelsUnclippedAtExistingSize", actionText.length >= 2 && actionText.every((state) => state.box.width >= 89.5 && state.fits && reachable(state)), actionText);
     await measure();
     if (phase === "scenefx-add") await disclose(disclosure("add"), true, "addFxPopupReopens");
   } else if (kind === "timeline") {

@@ -28104,20 +28104,25 @@ async function readSceneSettingsState(client) {
         "[data-fx-color-palette-library] .fxColorPaletteEditorDisclosure",
       )?.hasAttribute("open") ?? false,
       fxPaletteCustomOptionCount: document.querySelectorAll(
-        '[data-fx-color-palette-library] option[value^="custom:"]',
+        '[data-fx-color-palette-library] [data-fx-color-palette^="custom:"]',
       ).length,
       fxPaletteSelectedValue: document.querySelector(
-        "[data-fx-color-palette-library] select",
-      )?.value ?? "",
+        '[data-fx-color-palette-library] [data-fx-color-palette][aria-pressed="true"]',
+      )?.getAttribute("data-fx-color-palette") ?? "",
+      fxPaletteMenuCount: document.querySelectorAll(
+        "[data-fx-color-palette-library] [data-fx-color-palette]",
+      ).length,
+      colorEffectSwatchColors: [...document.querySelectorAll(".sceneFxEditor .colorEffectSwatch")]
+        .map((swatch) => swatch.style.getPropertyValue("--stop-color")),
       fxPaletteApplyLabel: document.querySelector(
         "[data-fx-color-palette-library] > header > button",
       )?.textContent?.trim() ?? "",
       curveEditorVisible: isVisible(document.querySelector(
         "[data-scene-settings-effect-editor] .curveEffectEditor",
       )),
-      saveFxButtonVisible: [...document.querySelectorAll(
-        "[data-scene-settings-effect-editor] button",
-      )].some((button) => isVisible(button) && (button.textContent || "").includes("Save cue-owned FX")),
+      fxSaveProblemVisible: isVisible(document.querySelector(
+        "[data-scene-settings-effect-editor] .effectSaveProblem",
+      )),
       statusItemCount: status?.querySelectorAll(":scope > .liveStatusItem").length ?? 0,
       visibleStatusItemCount: [...(status?.querySelectorAll(":scope > .liveStatusItem") ?? [])]
         .filter(isVisible).length,
@@ -28993,7 +28998,7 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       paletteAria: canvas?.getAttribute('aria-label') ?? "",
       customModeCount: editor?.querySelectorAll('[aria-label="Value mode"]').length ?? 0,
       customDirectionCount: editor?.querySelectorAll('[aria-label="Value direction"]').length ?? 0,
-      hint: editor?.querySelector('.valueEffectGeneratorPanel .effectFormHint')?.textContent?.trim() ?? "",
+      hint: editor?.querySelector('[data-value-generator-select]')?.getAttribute('title') ?? "",
       horizontalOverflowPx: paneRect
         ? Math.max(0, (pane?.scrollWidth ?? 0) - paneRect.width)
         : Number.POSITIVE_INFINITY,
@@ -29183,6 +29188,9 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       evaluatorRemoved: document.querySelector('[data-color-sweep-evaluator]') === null,
     };
   });
+  // The palette list sits behind the "..." next to the swatches.
+  await clickSceneSettingsTarget(client, "[data-color-effect-library-toggle]");
+  await sleep(80);
   const paletteEditorOpened = await clickSceneSettingsTarget(
     client,
     "[data-fx-color-palette-library] .fxColorPaletteEditorDisclosure > summary",
@@ -29207,13 +29215,13 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
   );
   await waitForClientCondition(
     client,
-    'document.querySelectorAll(\'[data-fx-color-palette-library] option[value^="custom:"]\').length === 1',
+    'document.querySelectorAll(\'[data-fx-color-palette-library] [data-fx-color-palette^="custom:"]\').length === 1',
     `FX custom palette create ${viewport.width}x${viewport.height}`,
   );
   const oneClickPaletteCreated = await readSceneSettingsState(client);
   const paletteApplied = await clickSceneSettingsTarget(
     client,
-    "[data-fx-color-palette-library] > header > button",
+    '[data-fx-color-palette-library] [data-fx-color-palette^="custom:"]',
   );
   await sleep(120);
   const oneClickPaletteApplied = await readSceneSettingsState(client);
@@ -29529,7 +29537,7 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       && createdFx.selectedOwnedFxIds.length === 1
       && createdFx.editorType === "Curve"
       && createdFx.curveEditorVisible
-      && createdFx.saveFxButtonVisible
+      && !createdFx.fxSaveProblemVisible
       && createdFx.chooserVisibleDescriptionCount === 0
       && createdFx.activeCardIds.includes("302")],
     ["sceneFxDisclosuresPreserveAllFamiliesAndOwnedControls", () =>
@@ -29550,7 +29558,7 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       && oneClickAdded.fxPaletteLibraryType === "Color"
       && oneClickAdded.fxPaletteBuiltInCount === 32
       && oneClickAdded.fxPaletteEditorDisclosureCount === 1
-      && oneClickAdded.fxPaletteApplyLabel === "Load into Colour FX"],
+      && oneClickAdded.fxPaletteMenuCount === 32],
     ["fxPaletteEditorCreatesProjectPaletteAndAppliesIt", () =>
       paletteEditorOpened
       && paletteDraftChanged
@@ -29559,6 +29567,7 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       && oneClickPaletteCreated.fxPaletteCustomOptionCount === 1
       && oneClickPaletteCreated.fxPaletteSelectedValue.startsWith("custom:")
       && paletteApplied
+      && oneClickPaletteApplied.colorEffectSwatchColors.includes("#123456")
       && oneClickPaletteApplied.ownedFxCount === 1
       && oneClickPaletteApplied.editorType === "Color"
       && oneClickPaletteApplied.documentAndAppScrollZero

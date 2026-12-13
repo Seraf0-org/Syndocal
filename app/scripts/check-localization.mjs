@@ -432,7 +432,6 @@ assert.equal(localization.translateUiText("No scene selected", "ja"), "シーン
 assert.equal(localization.translateUiText("Scene settings", "ja"), "シーン設定");
 assert.equal(localization.translateUiText("Static scene", "ja"), "Staticシーン");
 assert.equal(localization.translateUiText("Cue-owned FX", "ja"), "Cue所有FX");
-assert.equal(localization.translateUiText("Save cue-owned FX", "ja"), "Cue所有FXを保存");
 assert.equal(localization.translateUiText("Edit Source", "ja"), "ソースを編集");
 assert.equal(
   localization.translateUiText("Edit scene settings for Cue Opening Wash", "ja"),

@@ -103,8 +103,30 @@ export function MappingEffectEditorPanel(props: MappingEffectEditorPanelProps) {
       </div>
 
       <div class="valueEffectTransportRow mappingEffectTransportRow">
-        <label class="valueEffectPeriodField">Beat sync<FxClockSelect label="Mapping clock sync presets" presets={clocks} beats={props.clockSyncBeats} bpm={props.bpm} onBeats={props.onClockSyncBeats} /></label>
-        <label class="valueEffectPeriodField">Period ms<input class="tabularNums" type="number" min="10" step="10" value={periodMs()} onInput={(event) => props.onPeriodMs(Math.max(10, Math.round(Number(event.currentTarget.value) || 10)))} /></label>
+        <div class="fxPeriodRow">
+          <span>Period</span>
+          <FxClockSelect
+            label="Mapping clock sync presets"
+            presets={clocks}
+            beats={props.clockSyncBeats}
+            bpm={props.bpm}
+            onBeats={props.onClockSyncBeats}
+          />
+          <Show when={props.clockSyncBeats === null}>
+            <label>
+              <input
+                class="tabularNums"
+                type="number"
+                min="10"
+                step="10"
+                aria-label="Period ms"
+                value={periodMs()}
+                onInput={(event) => props.onPeriodMs(Math.max(10, Math.round(Number(event.currentTarget.value) || 10)))}
+              />
+              <span>ms</span>
+            </label>
+          </Show>
+        </div>
       </div>
 
       <div class="valueEffectPhaseGrid mappingEffectPhaseGrid">

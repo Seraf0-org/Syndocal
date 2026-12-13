@@ -11,28 +11,25 @@ interface EffectActionControlsPanelProps {
   phase: number;
   fixtureSpread?: number;
   blendMode: EffectBlendMode;
-  addDisabled: boolean;
-  submitLabel: string;
-  editing: boolean;
-  /** Scene FX: the form differs from the saved FX (undefined = not tracked). */
-  dirty?: boolean;
-  /** Scene FX: whether settled edits reach the output ("live") or not ("blind"). */
-  outputMode?: "live" | "blind";
-  editingLabel: string | null;
+  /** Why the current settings are not stored; null while they are. */
+  problem: string | null;
+  /** The settings are complete but storing them failed, so it can be retried. */
+  canRetry: boolean;
+  /** Blind: edits are stored, but the output keeps the previous FX. */
+  blind: boolean;
   onLow: (low: number) => void;
   onHigh: (high: number) => void;
   onPhase: (phase: number) => void;
   onFixtureSpread?: (spread: number) => void;
   onBlendMode: (blendMode: EffectBlendMode) => void;
-  onSubmitEffect: () => void | Promise<void>;
-  onCancelEdit: () => void;
+  onRetry: () => void | Promise<void>;
+  onRevert: () => void;
 }
 
 export function EffectActionControlsPanel(props: EffectActionControlsPanelProps) {
   return (
     <>
-    <div class="effectActionDock">
-      <h4>Output</h4>
+    <div class="effectActionDock" role="group" aria-label="Output">
       <Show when={props.showLightRange}>
         <div class="split">
           <label>
@@ -72,12 +69,12 @@ export function EffectActionControlsPanel(props: EffectActionControlsPanelProps)
           />
         </label>
       </Show>
+      {/* Move always overrides Pan/Tilt, so it has no blend to choose. */}
+      <Show when={!props.lockBlendMode}>
       <label>
         Blend
         <select
           value={props.blendMode}
-          disabled={props.lockBlendMode}
-          title={props.lockBlendMode ? "Move effects use Override blend" : undefined}
           onInput={(event) => props.onBlendMode(event.currentTarget.value as EffectBlendMode)}
         >
           <option value="Override">Override</option>
@@ -85,35 +82,24 @@ export function EffectActionControlsPanel(props: EffectActionControlsPanelProps)
           <option value="Multiply">Multiply</option>
         </select>
       </label>
+      </Show>
     </div>
-      {/* Stays in view while the settings above scroll. */}
-      <div class="effectSubmitActions" data-effect-dirty={props.dirty ? "true" : undefined}>
-        <Show when={props.outputMode}>
-          {(mode) => (
-            <span
-              class={`effectOutputModeBadge ${mode()}`}
-              data-effect-output-mode={mode()}
-              title={mode() === "live"
-                ? "Edits are saved automatically and a playing scene shows them at once. Turn on Blind to edit without changing the output."
-                : "Blind: edits are saved, but the output keeps the previous FX until Blind is turned off."}
-            >
-              {mode() === "live" ? "LIVE" : "BLIND"}
-            </span>
-          )}
-        </Show>
-        {/* The open FX's header already names what is being edited. */}
-        <span class="effectEditBadge" title={props.editingLabel ? `Editing ${props.editingLabel}` : undefined}>
-          <Show when={props.dirty}>
-            <span class="effectUnsavedMark" data-effect-unsaved title="Unsaved changes">Unsaved</span>
+    {/* Edits store themselves, so there is nothing to press while all is well.
+        This line appears only when they cannot be stored, or under Blind. */}
+    <Show when={props.problem}>
+      {(problem) => (
+        <div class="effectSaveProblem" role="alert" data-effect-unsaved>
+          <span>{problem()}</span>
+          <Show when={props.canRetry}>
+            <button type="button" class="primary" onClick={() => void props.onRetry()}>Try again</button>
           </Show>
-        </span>
-        <button class="primary" onClick={() => void props.onSubmitEffect()} disabled={props.addDisabled}>
-          {props.submitLabel}
-        </button>
-        <Show when={props.editing}>
-          <button onClick={props.onCancelEdit} disabled={props.dirty === false} title={props.dirty === false ? "No unsaved changes" : undefined}>Cancel Edit</button>
-        </Show>
-      </div>
+          <button type="button" onClick={props.onRevert}>Revert</button>
+        </div>
+      )}
+    </Show>
+    <Show when={props.blind && !props.problem}>
+      <p class="effectBlindNote" data-effect-output-mode="blind">Blind: edits are saved, but the output keeps the previous FX until Blind is turned off.</p>
+    </Show>
     </>
   );
 }

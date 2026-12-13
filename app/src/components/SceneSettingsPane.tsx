@@ -721,24 +721,24 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     <option value="ReplaceGroup">Replace group</option>
                   </select>
                 </label>
-                <label class="scenePropToggleRow">
-                  <span>Tracking<small>Values stay until a later scene changes them</small></span>
+                <label class="scenePropToggleRow" title="Values stay until a later scene changes them">
+                  <span>Tracking</span>
                   <input
                     type="checkbox"
                     checked={props.draft.tracking}
                     onChange={(event) => commitMetadata({ tracking: event.currentTarget.checked })}
                   />
                 </label>
-                <label class="scenePropToggleRow">
-                  <span>Mark<small>Move fixtures into place while they are dark</small></span>
+                <label class="scenePropToggleRow" title="Move fixtures into place while they are dark">
+                  <span>Mark</span>
                   <input
                     type="checkbox"
                     checked={props.draft.mark}
                     onChange={(event) => commitMetadata({ mark: event.currentTarget.checked })}
                   />
                 </label>
-                <label class="scenePropToggleRow">
-                  <span>Flash mode<small>Plays only while its button is held</small></span>
+                <label class="scenePropToggleRow" title="Plays only while its button is held">
+                  <span>Flash mode</span>
                   <input
                     type="checkbox"
                     checked={props.cue.live_modifiers?.flash ?? false}

@@ -834,3 +834,30 @@ The four gates noted above as failing on the parent commit were diagnosed:
   `--scene-block-only` (the 500-block Timeline overview has 4242 nodes
   against a 3500 budget) and `--ui-density-batch4-only` (the "Excl" badge on
   an Edit matrix card is squeezed to 17px and clips).
+- FX editors, second pass (owner: the palette, the timing rows and the Props
+  explanations should take far less room, as in Daslight). Heights in the same
+  fixture pane: Colour 481px, Chaser 667px, Colour Mapping 793px.
+  - Colour: the palette is one line of joined swatches with "+" and "...".
+    Pressing a swatch opens that stop; "..." lists every palette as name and
+    colors, and one press applies it (it was a dropdown plus Load).
+  - Beat sync and the period share one line; the ms field hides while a beat
+    drives the FX, because the engine ignores it then.
+  - Rows the engine ignores are hidden: Algorithm and Fixture spread exist only
+    for Palette flow, Interpolation only for the patterns that blend, and the
+    Value spread only for a custom envelope.
+  - The LIVE / Save / Cancel bar is gone. FX edits store themselves 0.35s after
+    the last change, so it had nothing left to do. If an edit cannot be stored,
+    one line says why and offers Try again or Revert.
+  - Editing an FX keeps its name. Before, the first edit of "Rainbow" renamed
+    it "Color Selection".
+  - Props and "Store from stage" explain themselves on hover.
+  - STATIC / FX / EXCL on scene cards are plain small words, not filled badges.
+- Acceptance changes for that pass:
+  - `check-fx-scroll-browser`, batch 3 and `--scene-settings-only` looked for a
+    reachable Save button. They now require the last control of the form to be
+    reachable and no "not saved" line on a healthy form;
+  - the palette checks press the palette in the list instead of select + Load,
+    and additionally require its color to arrive in the swatches;
+  - the Value hint and the Colour Mapping media note are read from the tooltip.
+- `--ui-density-batch4-only`, listed above as failing on the parent, passes:
+  the Excl label no longer clips.

@@ -31,7 +31,11 @@ const openFamily = async (page, url, family) => {
   if (!(await add.evaluate((node) => node.open))) await add.locator(":scope > summary").click();
   // Match the family id, not its label: the Scene FX menu shows display names.
   await page.locator(`.effectFamilyChooser button[data-effect-family="${family}"]`).click();
-  await page.locator('.sceneFxEditor .effectSubmitActions button.primary').waitFor();
+  await page.locator('.sceneFxEditor .effectActionDock').waitFor({ state: "attached" });
+  // Edits store themselves, so a healthy form has no Save bar or problem line.
+  assert.equal(await page.locator('.sceneFxEditor .effectSaveProblem').count(), 0, family + " reports an unsaved edit on a fresh form");
+  // The palette is one line; a pressed swatch opens that stop's own row.
+  if (family === "COLOR FX") await page.locator('.sceneFxEditor [data-color-effect-swatch="0"]').click();
   // The numeric point list sits behind one "Points" line below the canvas.
   // Open it the way an operator does; every measurement below is unchanged.
   const points = page.locator('.sceneFxEditor [data-fx-fold="points"]');
@@ -48,13 +52,13 @@ const measureOwner = (page) => page.locator('[data-scene-settings]').evaluate((r
   const vertical = nodes.filter((node) => /auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1);
   const horizontal = nodes.filter((node) => /auto|scroll/.test(getComputedStyle(node).overflowX) && node.scrollWidth > node.clientWidth + 1);
   const e = editor.getBoundingClientRect(), o = owner.getBoundingClientRect();
-  const save = editor.querySelector('.effectSubmitActions button.primary').getBoundingClientRect();
+  const last = [...editor.querySelectorAll('input,select,button,summary')].filter(visible).at(-1).getBoundingClientRect();
   return {fxHeight: e.height, fxScrollHeight: editor.scrollHeight, scrollHeight: owner.scrollHeight, clientHeight: owner.clientHeight,
     ownerTop: owner.scrollTop, horizontal: horizontal.map((node) => node.className),
     vertical: vertical.map((node) => node.className), onlyOwner: vertical.every((node) => node === owner),
     nested: vertical.filter((node) => vertical.some((parent) => parent !== node && parent.contains(node))).length,
     editorNatural: editor.scrollHeight <= editor.clientHeight + 2,
-    saveContained: save.top >= o.top + owner.clientTop - 1 && save.bottom <= o.top + owner.clientTop + owner.clientHeight + 1 && save.left >= o.left - 1 && save.right <= o.left + owner.clientWidth + 1,
+    lastControlContained: last.top >= o.top + owner.clientTop - 1 && last.bottom <= o.top + owner.clientTop + owner.clientHeight + 1 && last.left >= o.left - 1 && last.right <= o.left + owner.clientWidth + 1,
     outerFixed: scrollX === 0 && scrollY === 0 && document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight,
     disclosureOpenCount: root.querySelectorAll('[data-scene-fx-disclosure][open]').length};
 });
@@ -77,7 +81,6 @@ const measurePointLists = (page) => page.locator('[data-scene-settings]').evalua
     let lastAction=null;
     if(last) {
       const b=last.getBoundingClientRect(),p=owner.getBoundingClientRect();
-      // On tall desks the existing Save dock sticks to the owner's bottom.
       // Reveal at the top through this same owner, then require a real hit.
       owner.scrollTop+=b.top-(p.top+owner.clientTop+2);
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -113,7 +116,6 @@ const measureColorStops = (page) => page.locator('[data-scene-settings]').evalua
   const result=[];
   for(const row of [...root.querySelectorAll('.sceneFxEditor .colorEffectStopRow')].filter(visible)) {
     const before=tracked.map(node=>({node,left:node.scrollLeft,top:node.scrollTop})),b=row.getBoundingClientRect(),o=bounds(owner);
-    // A bottom-aligned row may legitimately sit under the sticky Save dock.
     // Top alignment is normal owner scrolling, not a hit/containment exemption.
     owner.scrollTop+=b.top-(o.top+2);
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -164,7 +166,7 @@ const measureColorStops = (page) => page.locator('[data-scene-settings]').evalua
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   return result;
 });
-const reachSave = async (page, family) => {
+const reachLastControl = async (page, family) => {
   const before = await measureOwner(page);
   const points = await measurePointLists(page);
   if (["MOVE FX","VALUE FX","CURVE FX"].includes(family.replace(/ wide$/, ""))) assert(points.length > 0, family + " has lost its point operations");
@@ -195,12 +197,12 @@ const reachSave = async (page, family) => {
   await page.keyboard.press('End');
   await page.waitForFunction(() => {
     const owner = document.querySelector('.sceneSettingsScroller');
-    const save = owner.querySelector('.sceneFxEditor .effectSubmitActions button.primary').getBoundingClientRect(), b = owner.getBoundingClientRect();
-    return save.top >= b.top + owner.clientTop - 1 && save.bottom <= b.top + owner.clientTop + owner.clientHeight + 1;
+    const last = [...owner.querySelectorAll('.sceneFxEditor :is(input,select,button,summary)')].filter((node) => node.checkVisibility() && node.getBoundingClientRect().height > 0).at(-1).getBoundingClientRect(), b = owner.getBoundingClientRect();
+    return last.top >= b.top + owner.clientTop - 1 && last.bottom <= b.top + owner.clientTop + owner.clientHeight + 1;
   });
   const after = await measureOwner(page);
-  assert(after.saveContained && after.outerFixed && after.onlyOwner && after.nested === 0 && after.horizontal.length === 0, family + " Save is not reachable through the sole owner: " + JSON.stringify(after));
-  return {...after, pointLists:points, colorStops, wheel: before.scrollHeight <= before.clientHeight + 1 ? "no-overflow-needed" : "owner-moved", endSaveReachable: true};
+  assert(after.lastControlContained && after.outerFixed && after.onlyOwner && after.nested === 0 && after.horizontal.length === 0, family + " last control is not reachable through the sole owner: " + JSON.stringify(after));
+  return {...after, pointLists:points, colorStops, wheel: before.scrollHeight <= before.clientHeight + 1 ? "no-overflow-needed" : "owner-moved", endControlReachable: true};
 };
 try {
   let url = process.env.SYNDOCAL_UI_TEST_URL;
@@ -228,7 +230,7 @@ try {
     await page.setViewportSize(viewport);
     for (const family of ["COLOR FX", "CHASER FX", "MOVE FX", "VALUE FX", "CURVE FX", "2D MAPPING"]) {
       await openFamily(page, url, family);
-      const measured = await reachSave(page, family);
+      const measured = await reachLastControl(page, family);
       results.push({...viewport, family, ...measured});
     }
   }
@@ -265,8 +267,8 @@ try {
       assert.equal(wide.fullWidth, true, family + " wide editor does not use the available width");
       assert(wide.paneShare > 0.55, family + " wide pane did not take most of the upper workspace");
       assert.equal(wide.stored, "1", family + " wide preference was not persisted");
-      const measured = await reachSave(page, family + " wide");
-      results.push({...viewport, family, wide: true, loadedWide, narrowWidth, ...wide, ...measured, wheelSaveReachable: true});
+      const measured = await reachLastControl(page, family + " wide");
+      results.push({...viewport, family, wide: true, loadedWide, narrowWidth, ...wide, ...measured, wheelEndReachable: true});
     }
   }
   assert(results.filter((result) => result.wide && result.loadedWide).length > 0, "wide FX preference did not survive a reload");
@@ -277,7 +279,7 @@ try {
     await mkdir(process.env.SYNDOCAL_FX_SCROLL_ARTIFACT_DIR, {recursive: true});
     await writeFile(resolve(process.env.SYNDOCAL_FX_SCROLL_ARTIFACT_DIR, "fx-scroll-browser.json"), JSON.stringify({passed: true, results}, null, 2) + "\n");
   }
-  console.log("FX form content and wheel/End save reachability: " + results.length + " passed");
+  console.log("FX form content and wheel/End reachability: " + results.length + " passed");
 } finally {
   await browser?.close();
   if (profile) await rm(profile, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});

@@ -8407,13 +8407,6 @@ function createAppView() {
     }
     return "";
   });
-  const editingEffectSummary = createMemo<EffectSummary | null>(() => {
-    const effectId = editingEffectId();
-    if (effectId === null) {
-      return null;
-    }
-    return snapshot().effects.find((effect) => effect.id === effectId) ?? null;
-  });
   const dmxPreviewOptions = createMemo(() => liveDmxPreviews());
   const mappingDmxPreviewOptions = createMemo(() =>
     sceneFxStagePreview()
@@ -24956,108 +24949,6 @@ function createAppView() {
     }
     return "";
   });
-  const effectSubmitDisabled = createMemo(() => {
-    const linkedVideoMissing = effectVideoTargetLinked() && selectedEffectVideoLayerId() === null;
-    const importedLfo = effectType() === "Lfo" && lfoImportedBase();
-    if (importedLfo) {
-      const customSource = lfoDaslightCustomCurveSource();
-      if (!Number.isFinite(effectPeriod()) || effectPeriod() < 10
-        || !Number.isFinite(effectLow()) || effectLow() < 0 || effectLow() > 65_535
-        || !Number.isFinite(effectHigh()) || effectHigh() < 0 || effectHigh() > 65_535
-        || (effectShape() === "DaslightCustom" && !customSource)
-        || (effectShape() !== "DaslightCustom" && customSource)
-        || (lfoDaslightCurveSource() && customSource)) {
-        return true;
-      }
-      return false;
-    }
-    if (effectType() === "Lfo"
-      && (!Number.isFinite(lfoFixtureSpread()) || lfoFixtureSpread() < 0 || lfoFixtureSpread() > 1)) {
-      return true;
-    }
-    if (effectType() === "Move") {
-      return Boolean(currentMoveDraftError());
-    }
-    if (effectType() === "Chaser") {
-      return Boolean(currentChaserDraftError()) || effectVideoTargetLinked() || effectTargetMode() === "video";
-    }
-    if (effectType() === "Color") {
-      if (!colorEffectDraftValid()) return true;
-      if (effectVideoTargetLinked() || effectTargetMode() === "video") return true;
-      switch (effectTargetMode()) {
-        case "selection":
-          return selectedMappingFixtures().length === 0;
-        case "group":
-          return parseGroupIds(effectTargetGroups()).length === 0;
-        case "fixture":
-        default:
-          return !selectedFixture();
-      }
-    }
-    if (effectType() === "ColorMapping") {
-      if (currentColorMappingDraftError()) return true;
-      if (effectVideoTargetLinked() || effectTargetMode() === "video") return true;
-      switch (effectTargetMode()) {
-        case "selection":
-          return selectedMappingFixtures().length === 0 && colorMappingCells().length === 0;
-        case "group":
-          return parseGroupIds(effectTargetGroups()).length === 0;
-        case "fixture":
-        default:
-          return !selectedFixture() && colorMappingCells().length === 0;
-      }
-    }
-    if (effectType() === "Value") {
-      if (currentValueDraftError()) return true;
-      switch (effectTargetMode()) {
-        case "selection":
-          return selectedMappingFixtures().length === 0;
-        case "group":
-          return parseGroupIds(effectTargetGroups()).length === 0;
-        case "fixture":
-        default:
-          return !selectedFixture();
-      }
-    }
-    if (effectType() === "Curve") {
-      if (currentCurveDraftError()) return true;
-      if (effectVideoTargetLinked() || effectTargetMode() === "video") return true;
-      switch (effectTargetMode()) {
-        case "selection":
-          return selectedMappingFixtures().length === 0;
-        case "group":
-          return parseGroupIds(effectTargetGroups()).length === 0;
-        case "fixture":
-        default:
-          return !selectedFixture();
-      }
-    }
-    if (effectType() === "Mapping") {
-      if (currentMappingDraftError()) return true;
-      if (effectVideoTargetLinked() || effectTargetMode() === "video") return true;
-      switch (effectTargetMode()) {
-        case "selection":
-          return orderedMappingSelectionFixtures().length === 0;
-        case "group":
-          return parseGroupIds(effectTargetGroups()).length === 0;
-        case "fixture":
-        default:
-          return !selectedFixture();
-      }
-    }
-    switch (effectTargetMode()) {
-      case "video":
-        return snapshot().video.layers.length === 0;
-      case "selection":
-        return selectedMappingFixtures().length === 0 || !selectedEffectAttribute() || linkedVideoMissing;
-      case "group":
-        return parseGroupIds(effectTargetGroups()).length === 0 || !selectedEffectAttribute() || linkedVideoMissing;
-      case "fixture":
-      default:
-        return !selectedFixture() || !selectedEffectAttribute() || linkedVideoMissing;
-    }
-  });
-
   type EffectRequestDraft =
     | { effectType: "Lfo"; request: LfoEffectRequest }
     | { effectType: "PositionWave"; request: PositionWaveEffectRequest }
@@ -25081,6 +24972,22 @@ function createAppView() {
       case "Mapping": return { Mapping: draft.request };
       case "ColorMapping": return { ColorMapping: draft.request };
     }
+  };
+
+  // An FX keeps its own name when it is edited. Only a name the form made up
+  // from the first channel follows that channel.
+  const sceneEffectLabel = (generated: string) => {
+    const stored = selectedSceneCue()?.effect_targets
+      .find((target) => target.effect_id === selectedSceneEffectId())?.params;
+    const [family, params] = stored ? Object.entries(stored)[0] ?? [] : [];
+    if (!family || !params) return generated;
+    const { label, attribute, features } = params as {
+      label?: string;
+      attribute?: string;
+      features?: { attribute: string }[];
+    };
+    const channel = features?.[0]?.attribute ?? attribute ?? "";
+    return !label?.trim() || label === `${channel} ${family}` ? generated : label;
   };
 
   const buildEffectRequestFromForm = (options: { silent?: boolean } = {}): EffectRequestDraft | null => {
@@ -25108,7 +25015,7 @@ function createAppView() {
       return {
         effectType: "Move",
         request: {
-          label: editingEffectSummary()?.label ?? "Pan/Tilt Move",
+          label: sceneEffectLabel("Pan/Tilt Move"),
           fixture_ids: moveDraftFixtureIds(),
           target_group_ids: moveDraftTargetGroupIds(),
           beam_targets: moveBeamTargets().map((target) => ({ ...target })),
@@ -25145,7 +25052,7 @@ function createAppView() {
       return {
         effectType: "Chaser",
         request: {
-          label: `${features[0]?.attribute ?? "Fixture"} Chaser`,
+          label: sceneEffectLabel(`${features[0]?.attribute ?? "Fixture"} Chaser`),
           steps: chaserSteps().map((step) => ({
             fixture_ids: [...step.fixture_ids],
             target_group_ids: [...step.target_group_ids],
@@ -25214,7 +25121,7 @@ function createAppView() {
     const clockSyncBeats = effectClockSyncBeats();
     const labelTarget = !isVideoTarget && videoTargets.length > 0 ? `${lightAttribute} + ${effectVideoParam()}` : isVideoTarget ? effectVideoParam() : lightAttribute;
     const requestBase = {
-      label: `${labelTarget} ${effectType()}`,
+      label: sceneEffectLabel(`${labelTarget} ${effectType()}`),
       fixture_ids:
         targetMode === "selection"
           ? selectedMapFixtureIds
@@ -25246,7 +25153,7 @@ function createAppView() {
       return {
         effectType: "Value",
         request: {
-          label: `${primary.attribute} Value`,
+          label: sceneEffectLabel(`${primary.attribute} Value`),
           fixture_ids: requestBase.fixture_ids,
           target_group_ids: requestBase.target_group_ids,
           attribute: primary.attribute,
@@ -25281,7 +25188,7 @@ function createAppView() {
       return {
         effectType: "Curve",
         request: {
-          label: `${primary.attribute} Curve`,
+          label: sceneEffectLabel(`${primary.attribute} Curve`),
           fixture_ids: requestBase.fixture_ids,
           target_group_ids: requestBase.target_group_ids,
           attribute: primary.attribute,
@@ -25314,7 +25221,7 @@ function createAppView() {
       return {
         effectType: "Mapping",
         request: {
-          label: `${primary.attribute} Mapping`,
+          label: sceneEffectLabel(`${primary.attribute} Mapping`),
           fixture_ids: targetMode === "selection"
             ? orderedMappingSelectionFixtures().map((candidate) => candidate.id)
             : requestBase.fixture_ids,
@@ -25348,7 +25255,7 @@ function createAppView() {
       return {
         effectType: "ColorMapping",
         request: {
-          label: editingEffectSummary()?.label ?? `Colour Mapping ${targetMode === "group" ? "Group" : targetMode === "selection" ? "Selection" : "Fixture"}`,
+          label: sceneEffectLabel(`Colour Mapping ${targetMode === "group" ? "Group" : targetMode === "selection" ? "Selection" : "Fixture"}`),
           fixture_ids: requestBase.fixture_ids,
           target_group_ids: requestBase.target_group_ids,
           source_kind: colorMappingSourceKind(),
@@ -25379,7 +25286,7 @@ function createAppView() {
       return {
         effectType: "Color",
         request: {
-          label: `Color ${targetMode === "group" ? "Group" : targetMode === "selection" ? "Selection" : "Fixture"}`,
+          label: sceneEffectLabel(`Color ${targetMode === "group" ? "Group" : targetMode === "selection" ? "Selection" : "Fixture"}`),
           fixture_ids: requestBase.fixture_ids,
           target_group_ids: requestBase.target_group_ids,
           stops: colorEffectStops().map((stop) => ({ ...stop, color: { ...stop.color } })),
@@ -26277,6 +26184,28 @@ function createAppView() {
   // shows it at once (Blind holds the output until Blind ends). An invalid
   // draft waits silently until it becomes valid.
   let sceneEffectAutoSaveTimer: ReturnType<typeof setTimeout> | undefined;
+  const [sceneEffectAutoSaveFailed, setSceneEffectAutoSaveFailed] = createSignal(false);
+  // An unstored edit must say so: the editor has no Save button to show it.
+  const sceneEffectSaveProblem = createMemo<string | null>(() => {
+    if (!sceneEffectDraftDirty()) return null;
+    if (sceneEffectDraftSignature() !== null) {
+      return sceneEffectAutoSaveFailed() ? "This change could not be saved." : null;
+    }
+    const reason = effectType() === "Move"
+      ? currentMoveDraftError()
+      : effectType() === "Chaser"
+        ? currentChaserDraftError()
+        : effectType() === "ColorMapping"
+          ? currentColorMappingDraftError()
+          : effectType() === "Value"
+            ? currentValueDraftError()
+            : effectType() === "Curve"
+              ? currentCurveDraftError()
+              : effectType() === "Mapping"
+                ? currentMappingDraftError()
+                : "";
+    return reason || "Not saved: choose a target, or correct a value that is out of range.";
+  });
   flushSceneEffectDraft = (options = {}) => {
     clearTimeout(sceneEffectAutoSaveTimer);
     if (!untrack(sceneEffectDraftDirty)) return true;
@@ -26319,7 +26248,8 @@ function createAppView() {
     if (!sceneEffectDraftDirty() || sceneEffectDraftSignature() === null) return;
     clearTimeout(sceneEffectAutoSaveTimer);
     sceneEffectAutoSaveTimer = setTimeout(() => {
-      if (untrack(sceneEffectDraftDirty)) void saveSceneEffectDraft({ auto: true });
+      if (!untrack(sceneEffectDraftDirty)) return;
+      void saveSceneEffectDraft({ auto: true }).then((saved) => setSceneEffectAutoSaveFailed(!saved));
     }, 350);
   });
   onCleanup(() => clearTimeout(sceneEffectAutoSaveTimer));
@@ -26717,22 +26647,18 @@ function createAppView() {
       phase: effectPhase(),
       fixtureSpread: lfoFixtureSpread(),
       blendMode: effectBlendMode(),
-      addDisabled: effectSubmitDisabled(),
-      submitLabel: "Save cue-owned FX",
-      editing: true,
-      dirty: sceneEffectDraftDirty(),
-      outputMode: snapshot().programmer.blind ? "blind" : "live",
-      editingLabel: selectedSceneEffects()
-        .find((effect) => effect.id === selectedSceneEffectId())?.label ?? null,
+      problem: sceneEffectSaveProblem(),
+      canRetry: sceneEffectDraftSignature() !== null,
+      blind: snapshot().programmer.blind,
       onLow: setEffectLow,
       onHigh: setEffectHigh,
       onPhase: setEffectPhase,
       onFixtureSpread: setLfoFixtureSpread,
       onBlendMode: setEffectBlendMode,
-      onSubmitEffect: async () => {
+      onRetry: async () => {
         await saveSceneEffectDraft();
       },
-      onCancelEdit: () => {
+      onRevert: () => {
         const cue = selectedSceneCue();
         const effectId = selectedSceneEffectId();
         if (cue && effectId !== null) loadSceneEffectDraft(cue.id, effectId);

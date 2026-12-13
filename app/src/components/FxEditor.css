@@ -276,10 +276,6 @@
   font-size: var(--fs-text);
 }
 
-.app .sceneSettingsPane .sceneFxEditor .colorMappingOutputMode > small {
-  grid-column: 1 / -1;
-}
-
 .app .sceneSettingsPane .sceneFxEditor :is(.moveEffectSegmented, .moveEffectDirectionGrid) {
   display: grid;
   grid-auto-flow: column;
@@ -411,20 +407,169 @@
   color: var(--theme-muted);
 }
 
-.app .sceneSettingsPane .sceneFxEditor .colorEffectGradientPreview {
-  height: 24px;
-  margin-block: 2px 8px;
+/* Daslight's palette line: name, joined swatches over their blend, then add
+   and the palette list. */
+.app .sceneSettingsPane .sceneFxEditor .colorEffectPaletteRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 58%) 32px 32px;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  color: var(--theme-text);
 }
 
-.app .sceneSettingsPane .sceneFxEditor .colorEffectPalettePanel {
-  gap: 4px;
-  padding-bottom: 4px;
+.app .sceneSettingsPane .sceneFxEditor .colorEffectPaletteStrip {
+  position: relative;
+  display: grid;
+  min-width: 0;
 }
 
-.app .sceneSettingsPane .sceneFxEditor :is(.colorEffectSwatch, .colorEffectSwatchAdd) {
-  width: 32px;
+.app .sceneSettingsPane .sceneFxEditor .colorEffectSwatchStrip {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0;
+  min-width: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor button.colorEffectSwatch {
+  position: relative;
+  flex: 1 1 0;
+  width: auto;
+  min-width: 2px;
   height: 32px;
   min-height: 32px !important;
+  border: 0;
+  border-radius: 0;
+  background: var(--stop-color);
+  box-shadow: none;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor button.colorEffectSwatch[aria-pressed="true"] {
+  z-index: 1;
+  outline: 2px solid var(--theme-text);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px #000;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorEffectGradientPreview {
+  position: absolute;
+  inset: auto 0 0;
+  pointer-events: none;
+  height: 6px;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(button.colorEffectSwatchAdd, button.colorEffectLibraryToggle) {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px !important;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  color: var(--theme-text);
+  font-size: 16px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(button.colorEffectSwatchAdd, button.colorEffectLibraryToggle):hover,
+.app .sceneSettingsPane .sceneFxEditor button.colorEffectLibraryToggle[aria-expanded="true"] {
+  background: var(--ui-surface-control);
+}
+
+/* Every palette with its colors; one press applies it. */
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteMenu {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-auto-rows: max-content;
+  gap: 2px 8px;
+  max-height: 264px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteMenu > button {
+  display: grid;
+  grid-template-rows: auto 12px;
+  height: auto;
+  gap: 3px;
+  min-width: 0;
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--ui-radius-control);
+  background: transparent;
+  box-shadow: none;
+  padding: 3px 6px 5px;
+  color: var(--theme-text);
+  text-align: left;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteMenu > button:is(:hover, [aria-pressed="true"]) {
+  background: var(--ui-surface-control);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteMenu > button > span {
+  overflow: hidden;
+  font-size: var(--fs-text);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteMenu > button > i {
+  display: flex;
+  height: 12px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteMenu > button > i > b {
+  flex: 1 1 0;
+}
+
+/* One line of timing: the beat, or a free period in ms. */
+.app .sceneSettingsPane .sceneFxEditor .fxPeriodRow {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 58%);
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--theme-text);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxPeriodRow:has(> label) {
+  grid-template-columns: minmax(0, 1fr) calc(58% - 122px) 114px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxPeriodRow > select {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 6px 0 10px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxPeriodRow > label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Two short word choices of one thing share a line. */
+.app .sceneSettingsPane .sceneFxEditor .colorEffectModeGrid.colorEffectFlowRow > label:has(> select) {
+  flex: 1 1 calc(50% - 8px);
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorEffectModeGrid.colorEffectFlowRow > label:only-child:has(> select) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 58%);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorEffectFlowRow:empty {
+  display: none;
 }
 
 .app .sceneSettingsPane .sceneFxEditor .fxColorPaletteLibrary {
@@ -434,12 +579,13 @@
   border-top: 1px solid var(--ui-border);
   border-radius: 0;
   background: transparent;
-  margin-top: 4px;
-  padding: 4px 0 0;
+  margin: 4px 0;
+  border-bottom: 1px solid var(--ui-border);
+  padding: 4px 0;
 }
 
 .app .sceneSettingsPane .sceneFxEditor .fxFoldBody > .fxColorPaletteLibrary {
-  border-top: 0;
+  border: 0;
   margin-top: 0;
   padding: 0;
 }
@@ -845,13 +991,7 @@
   cursor: pointer;
 }
 
-.app .sceneSettingsPane .sceneFxEditor .colorMappingCellActions {
-  border: 0;
-  background: transparent;
-  padding: 0;
-}
-
-/* ---- Level, phase and blend close the form; Save stays one line. */
+/* ---- Level, phase and blend close the form. */
 .app .sceneSettingsPane .sceneFxEditor .effectActionDock {
   margin-top: 4px;
   border-top: 1px solid var(--ui-border);
@@ -874,18 +1014,3 @@
   min-height: 32px;
 }
 
-.app .sceneSettingsPane .sceneFxEditor .effectSubmitActions {
-  flex: 1 1 100%;
-  padding-top: 2px;
-}
-
-.app .sceneSettingsPane .sceneFxEditor .effectSubmitActions .effectEditBadge {
-  border: 0;
-  background: transparent;
-  padding: 0;
-}
-
-/* Saving commits the edit, so its buttons stay larger than a setting row. */
-.app .sceneSettingsPane .sceneFxEditor .effectSubmitActions > button {
-  min-height: 40px !important;
-}

@@ -10,6 +10,8 @@ assert.deepEqual(exports.sceneEditFaderValues(fixtures,scene),{'1:Dimmer':5000,'
 assert.deepEqual(exports.sceneEditFaderValues(fixtures,scene,{'1:Dimmer':42000}),{'1:Dimmer':42000,'1:Red':10000});
 assert.deepEqual(exports.sceneEditFaderValues(fixtures,{targets:[]}),{'1:Dimmer':0,'1:Red':123});
 assert.equal(scene.targets[0].values[0].value,5000);
+assert.deepEqual([...exports.sceneEditStoredKeys({targets:[{fixture_id:1,values:[{attribute:'Dimmer',value:0}]}]},{'2:Red':0})],['1:Dimmer','2:Red'],'a stored 0 counts as held by the scene');
+assert.deepEqual([...exports.sceneEditStoredKeys({targets:[]})],[]);
 const app=fs.readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
 assert.match(app,/editValues: captureViewportCueTargets/);
 assert.doesNotMatch(app,/extensionsFirstRun/);

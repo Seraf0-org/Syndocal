@@ -407,6 +407,7 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
     selectedControlReferenceFixture,
     faderValue,
     controlIsWritten,
+    fixtureControlIsWritten,
     setAttribute,
     setGroupAttribute,
     setGroupLiveAttribute,
@@ -1213,6 +1214,7 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
               valueForControl={(fixture, control) =>
                 faderValue(fixture.id, control.attribute, control.default_value)
               }
+              isControlWritten={fixtureControlIsWritten}
               onSelectType={selectPickedFixtureType}
               onSetControl={setFixtureTypeControlValue}
               onResetControl={resetFixtureTypeControlValue}

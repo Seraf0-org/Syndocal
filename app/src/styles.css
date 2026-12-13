@@ -33032,10 +33032,8 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 .sceneMatrixReplaceBadge {
   overflow: hidden;
   border: 0;
-  padding: 0;
-  background: transparent;
+  background: rgba(231, 238, 246, 0.1);
   color: var(--theme-muted);
-  letter-spacing: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-text);
@@ -33096,16 +33094,25 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
 .sceneMatrixReplaceBadge {
   flex: 0 0 auto;
-  white-space: nowrap;
+  background: color-mix(in srgb, var(--cue-identity) 30%, transparent);
+  color: var(--cue-identity-text);
 }
 
-/* Type and Excl are plain small words under the name, not status badges, so
-   they leave the badge face. Prefixed to outrank the shared badge rule. */
+/* Type, Flash and Excl stay filled badges but sit a step below the scene name
+   (owner 2026-12-13). Prefixed to outrank the shared badge rule. */
 .app :is(.sceneMatrixCueMetaRow, .timelineExternalSourceCardMetaRow)
-  :is(.sceneMatrixKindBadge:not(.superScene), .sceneMatrixReplaceBadge) {
-  color: var(--theme-muted);
-  font-weight: 400;
-  letter-spacing: 0;
+  :is(.sceneMatrixKindBadge:not(.superScene), .sceneMatrixReplaceBadge, .sceneMatrixFlashBadge) {
+  border-radius: 3px;
+  padding: 1px 4px;
+  font-size: var(--fs-badge);
+  font-weight: var(--fw-chrome);
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+}
+
+/* Its outline takes the pixel the other badges spend on padding. */
+.app :is(.sceneMatrixCueMetaRow, .timelineExternalSourceCardMetaRow) .sceneMatrixFlashBadge {
+  padding: 0 3px;
 }
 
 .sceneMatrixSuperSceneAction {

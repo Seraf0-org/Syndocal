@@ -851,7 +851,10 @@ The four gates noted above as failing on the parent commit were diagnosed:
   - Editing an FX keeps its name. Before, the first edit of "Rainbow" renamed
     it "Color Selection".
   - Props and "Store from stage" explain themselves on hover.
-  - STATIC / FX / EXCL on scene cards are plain small words, not filled badges.
+  - STATIC / FX / FLASH / EXCL on scene cards stay filled badges, with 11px
+    text instead of 13px (owner 2026-12-13: smaller text, badges kept; an
+    interim build had dropped the fill). `--fs-badge` is their only use, and
+    `--scene-matrix-only` now requires 11px and a visible fill.
 - Acceptance changes for that pass:
   - `check-fx-scroll-browser`, batch 3 and `--scene-settings-only` looked for a
     reachable Save button. They now require the last control of the form to be
@@ -912,3 +915,29 @@ The four gates noted above as failing on the parent commit were diagnosed:
     must not prompt. Five transport keys share the title-bar row, with the
     other three in the Tools menu. The status toggle is opened on the Lighting
     desk, where it lives, and must show its named region.
+
+## Opening a scene shows what it holds (owner 2026-12-13)
+
+- Before: opening a scene for editing left the stage with nothing picked, so
+  the attribute desk was empty, and a value stored at its default (a blackout
+  scene's Dimmer 0) read "OFF" like a channel the scene does not touch.
+- Opening a scene in Edit > Lighting now picks the fixtures it uses (static
+  values and FX targets). An FX that edits a stage pick still picks its own
+  fixtures. The group filter returns to All so none of them is hidden.
+- In EDIT mode a channel counts as written when the scene holds it, whatever
+  the value. LIVE mode is unchanged.
+- Closing the scene, or opening an empty one, returns to what the operator had
+  picked before, unless they changed the pick meanwhile. The same happens
+  while Setup is open, where Delete and the arrow keys act on the pick; the
+  scene's pick returns with Edit.
+- Turning on Blind keeps fixtures the operator had already picked.
+- Native with VL2027: LX05 38 fixtures, 2.1 Warm White 22, 3.1 Center Home 8,
+  Dimmer Pulse (FX only) 18, Laser OFF 2. Movers Blackout shows 0 for stored
+  channels and OFF for CH 7-10.
+- Acceptance changes: `--edit-live-only` picks every fixture type again after
+  opening a scene before it reads the per-type faders, and `--blind-only`
+  uses the per-type colour picker once the FX has picked two fixtures. Their
+  conditions are unchanged.
+- Covered by `check:scene-edit-selection-browser` and `check:scene-edit-faders`.
+- Setup > I/O in Japanese at 1280x752: the one-row cards had cut "DMX" to
+  "D..." beside its long state (batch 4 failed). Cards now size to their text.

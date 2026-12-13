@@ -72,6 +72,7 @@
     "check:scene-live-viewport": "node scripts/check-viewport-containment.mjs --scene-live-modifier-only",
     "check:project-mapping-flush": "node --experimental-strip-types scripts/check-project-mapping-flush-single-flight.mjs",
     "check:scene-rename-controller": "node scripts/check-scene-rename-controller.mjs",
+    "check:scene-edit-selection-browser": "node scripts/check-scene-edit-selection-browser.mjs",
     "check:scene-rename-browser": "node scripts/check-scene-rename-browser.mjs",
     "check:scene-settings": "node scripts/check-viewport-containment.mjs --scene-settings-only",
     "check:scene-fx-block": "node scripts/check-viewport-containment.mjs --scene-fx-block-only",

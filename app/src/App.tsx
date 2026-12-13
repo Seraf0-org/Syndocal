@@ -2,7 +2,7 @@ import { seamlessLoopCrossfadeMs } from "./seamlessLoop";
 import { executeVideoOutputAuthoringControl, executeOutputLeaseLifecycle as executeVideoOutputLeaseSetup, type ExternalVideoOutputSpec, type VideoOutputConfigurationSpec, type OutputVideoAuthoringIntent } from "./outputControlController";
 import { validateVideoOutputAuthoringSpec, videoOutputAuthoringErrorMessage } from "./videoOutputAuthoring";
 import { buildNdiInputHealthRows } from "./ndiInputHealth";
-import { sceneEditFaderValues } from "./sceneEditFaderValues";
+import { sceneEditFaderValues, sceneEditStoredKeys } from "./sceneEditFaderValues";
 import { createSceneEditWriteBarrier } from "./createSceneEditWriteBarrier";
 import { createMidiFaderInput, midiFaderConnection } from "./midiFaderInput";
 import { createProjectControlMappingsFlusher } from "./createProjectControlMappingsFlusher";
@@ -2567,9 +2567,15 @@ function createAppView() {
     createSignal<SceneSettingsSurface>("contents");
   const [controlFaderWriteMode, setControlFaderWriteMode] =
     createSignal<ControlFaderWriteMode>("live");
+  const faderSceneCue = createMemo(() =>
+    workspaceTab() === "control" && controlMode() === "edit" && controlFaderWriteMode() === "edit"
+      ? snapshot().cues.find(candidate => candidate.id === selectedSceneCueId()) ?? null : null);
+  const faderSceneStoredKeys = createMemo(() => {
+    const cue = faderSceneCue();
+    return cue ? sceneEditStoredKeys(cue, sceneEditValues()[cue.id]) : null;
+  });
   const faderValues = createMemo(() => {
-    const cue = workspaceTab() === "control" && controlMode() === "edit" && controlFaderWriteMode() === "edit"
-      ? snapshot().cues.find(candidate => candidate.id === selectedSceneCueId()) : null;
+    const cue = faderSceneCue();
     return cue ? sceneEditFaderValues(snapshot().fixtures, cue, sceneEditValues()[cue.id]) : liveFaderValues();
   });
   createEffect(() => {
@@ -3487,10 +3493,85 @@ function createAppView() {
   // Bumped whenever the FX form is reloaded or closed, so a save that was in
   // flight meanwhile does not touch the form that replaced it.
   let sceneEffectFormGeneration = 0;
-  const selectSceneCue = (cueId: number) => {
+  // Opening a scene for editing picks the fixtures it uses, so the stage and
+  // the attribute desk show what the scene holds. Closing it, or opening an empty
+  // scene, returns to what the operator had picked before. The key tells the
+  // scene's pick from one the operator has made since, which stays.
+  let sceneFixturePickKey = "";
+  const currentFixturePick = () => ({
+    fixtureIds: selectedMappingFixtureIds(),
+    cells: mappingCellPicks(),
+    active: selectedFixtureId(),
+    group: selectedFixtureGroupFilter(),
+  });
+  let pickBeforeScene: ReturnType<typeof currentFixturePick> | null = null;
+  const keepPickBeforeScene = () => {
+    if (!sceneFixturePickKey || sceneFixturePickKey !== mappingPickKey()) pickBeforeScene = currentFixturePick();
+  };
+  const rememberScenePick = () => { sceneFixturePickKey = mappingPickKey(); };
+  const pickSceneFixtures = (cue: CueSummary) => {
+    const used = new Set(cue.targets.map((target) => target.fixture_id));
+    for (const target of cue.effect_targets) {
+      const effect = cueOwnedEffectSummary(
+        target,
+        snapshot().effects.find((candidate) => candidate.id === target.effect_id) ?? null,
+      );
+      for (const fixtureId of effect?.fixture_ids ?? []) used.add(fixtureId);
+      for (const groupId of effect?.target_group_ids ?? []) {
+        for (const fixture of snapshot().fixtures) if (fixture.group_ids.includes(groupId)) used.add(fixture.id);
+      }
+    }
+    const fixtures = snapshot().fixtures.filter((fixture) => used.has(fixture.id));
+    if (fixtures.length === 0) {
+      dropSceneFixturePick();
+      return;
+    }
+    batch(() => {
+      setSelectedFixtureGroupFilter(null);
+      // A single-fixture FX edits the active fixture: keep it when it is one of these.
+      if (!fixtures.some((fixture) => fixture.id === selectedFixtureId())) activateFixture(fixtures[0]);
+      setSelectedMappingFixtureIds(fixtures.map((fixture) => fixture.id));
+    });
+    rememberScenePick();
+  };
+  const dropSceneFixturePick = () => {
+    if (sceneFixturePickKey && sceneFixturePickKey === mappingPickKey()) {
+      const before = pickBeforeScene;
+      const active = snapshot().fixtures.find((fixture) => fixture.id === before?.active);
+      batch(() => {
+        setSelectedFixtureGroupFilter(before?.group ?? null);
+        setSelectedMappingFixtureIdsRaw(before?.fixtureIds.filter((id) => mappingFixtureById().has(id)) ?? []);
+        setMappingCellPicks(before?.cells ?? []);
+        if (active) activateFixture(active);
+        else setSelectedFixtureId(null);
+      });
+    }
+    sceneFixturePickKey = "";
+    pickBeforeScene = null;
+  };
+  let leftSceneForSetup = false;
+  // Setup's Delete and arrow keys act on the pick, so the scene's own pick
+  // stays in Edit and returns with it. An open FX needs its targets picked.
+  createEffect(on(workspaceTab, (tab) => {
+    if (selectedSceneEffectId() !== null) return;
+    if (tab === "setup") {
+      leftSceneForSetup = sceneFixturePickKey !== "" && sceneFixturePickKey === mappingPickKey();
+      dropSceneFixturePick();
+    }
+    const cue = tab === "control" && controlMode() === "edit" && leftSceneForSetup
+      ? snapshot().cues.find((candidate) => candidate.id === selectedSceneCueId())
+      : undefined;
+    if (tab === "control") leftSceneForSetup = false;
+    if (!cue) return;
+    keepPickBeforeScene();
+    pickSceneFixtures(cue);
+  }, { defer: true }));
+  const selectSceneCue = (cueId: number, options: { keepPick?: boolean } = {}) => {
     const cue = snapshot().cues.find((candidate) => candidate.id === cueId);
     if (!cue) return;
     flushSceneEffectDraft({ discardUnsavable: true });
+    const picksFixtures = controlMode() === "edit" && !options.keepPick;
+    if (picksFixtures) keepPickBeforeScene();
     const currentEffectId = selectedSceneEffectId();
     const effectId = cue.effect_targets.some((target) => target.effect_id === currentEffectId)
       ? currentEffectId
@@ -3501,6 +3582,11 @@ function createAppView() {
     setLiveStatusExpanded(false);
     setSceneFxStagePreview(null);
     if (effectId !== null) loadSceneEffectDraft(cueId, effectId);
+    if (picksFixtures) {
+      // An FX that targets a stage pick has just loaded its own fixtures.
+      if (effectId === null || effectTargetMode() !== "selection") pickSceneFixtures(cue);
+      else rememberScenePick();
+    }
     if (cue.child_timeline) setEffectChooserFamily("SUPER SCENE");
     if (controlMode() === "edit") void changeControlFaderWriteMode("edit");
   };
@@ -3512,6 +3598,7 @@ function createAppView() {
     setSelectedSceneEffectId(null);
     setSceneSettingsSurface("contents");
     setSceneFxStagePreview(null);
+    dropSceneFixturePick();
   };
   const openCueEditor = () => {
     // The retired Timeline Create-scene drawer route is removed. Editing is
@@ -7248,7 +7335,8 @@ function createAppView() {
     return fixture ? fixtureReferenceCellControls(fixture, fixtureReferenceCell(fixture)) : [];
   });
   const fixtureControlIsWritten = (fixture: PatchedFixtureSummary, control: AttributeControl) =>
-    faderValue(fixture.id, control.attribute, control.default_value) !== control.default_value;
+    faderSceneStoredKeys()?.has(`${fixture.id}:${control.attribute}`)
+      ?? faderValue(fixture.id, control.attribute, control.default_value) !== control.default_value;
   const controlIsWritten = (control: AttributeControl) =>
     selectedControlTargetFixtures().some((fixture) => {
       const fixtureControl = fixtureControlForAttribute(fixture, control.attribute);
@@ -14642,7 +14730,9 @@ function createAppView() {
           : "Select or run a scene before enabling Blind editing.");
         return;
       }
-      if (selectedSceneCueId() !== editingCue.id) selectSceneCue(editingCue.id);
+      if (selectedSceneCueId() !== editingCue.id) {
+        selectSceneCue(editingCue.id, { keepPick: selectedMappingFixtureIds().length > 0 });
+      }
       if (controlFaderWriteMode() !== "edit") changeControlFaderWriteMode("edit");
       await setProgrammerMode(true, true);
       return;
@@ -28728,6 +28818,7 @@ function createAppView() {
     selectedControlReferenceFixture,
     faderValue,
     controlIsWritten,
+    fixtureControlIsWritten,
     setAttribute,
     setGroupAttribute,
     setGroupLiveAttribute,

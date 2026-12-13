@@ -20,7 +20,8 @@
              Yu Gothic UI / Meiryo for Japanese, normal width and normal case.
      number  tabular figures of the UI face (font-variant-numeric). The mono face is
              kept only for readouts that need fixed cells: BPM and timecode.
-     Sizes   13px is the floor for any text (Japanese included); 14px for interactive
+     Sizes   13px is the floor for any text (Japanese included), except the scene
+             card badges (--fs-badge); 14px for interactive
              labels and list items; condensed chrome is never below 14px so it does not
              read smaller than the 14px UI text beside it.
      Weight  bold only for titles, the active/selected state and status badges. */
@@ -28,7 +29,8 @@
   --font-chrome:"Bahnschrift SemiCondensed","Bahnschrift","Arial Narrow","Segoe UI Semibold","Yu Gothic UI","Meiryo",sans-serif;
   --font-label:var(--font-chrome);   /* legacy alias: chrome role only */
   --font-num:"Cascadia Mono",Consolas,monospace;
-  --fs-text:13px;       /* floor for any text */
+  --fs-text:13px;       /* floor for any text except --fs-badge */
+  --fs-badge:11px;      /* only the STATIC / FX / FLASH / EXCL badges on scene cards */
   --fs-control:14px;    /* interactive labels, list items */
   --fs-chrome:14px;     /* condensed chrome floor */
   --fs-title:16px;      /* pane titles */

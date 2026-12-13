@@ -16,3 +16,11 @@ export function sceneEditFaderValues(
   }
   return values;
 }
+
+/** `fixture:attribute` keys the scene holds, so a stored 0 is not shown as OFF. */
+export function sceneEditStoredKeys(cue: CueSummary, edits: FaderValueMap = {}): Set<string> {
+  return new Set([
+    ...cue.targets.flatMap(target => target.values.map(value => `${target.fixture_id}:${value.attribute}`)),
+    ...Object.keys(edits),
+  ]);
+}

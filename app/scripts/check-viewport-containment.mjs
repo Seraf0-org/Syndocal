@@ -22644,6 +22644,7 @@ async function measureSceneMatrixPane(client) {
         whiteSpace: style.whiteSpace,
         fontVariantCaps: style.fontVariantCaps,
         fontSize: Number.parseFloat(style.fontSize) || 0,
+        backgroundColor: style.backgroundColor,
       };
     };
     const matrixTextNodes = pane
@@ -26990,10 +26991,11 @@ async function runSceneMatrixPaneCheck(client, viewport) {
       before.kindBadgeCounts.STATIC === 14 &&
       before.kindBadgeCounts.FX === 0 &&
       before.kindBadgeCounts.TIMELINE === 1 &&
-      // Task 14 readability contract: kind badges are status badges at the 13px text floor in normal
-      // (not small-caps) letters, so they are never visually smaller than 13px.
+      // Kind badges are filled 11px badges in normal (not small-caps) letters: the one exception to
+      // the 13px text floor, so they read below the scene name (owner 2026-12-13).
       before.kindBadges.every((badge) =>
-        badge.fontVariantCaps === "normal" && badge.fontSize === 13)],
+        badge.fontVariantCaps === "normal" && badge.fontSize === 11 &&
+        badge.backgroundColor !== "rgba(0, 0, 0, 0)")],
     ["matrixCellsUsePrimaryNameAndSecondaryMetadataRows", () =>
       before.primaryRowCount === expectedCardCount &&
       before.metaRowCount === expectedCardCount &&
@@ -39464,6 +39466,14 @@ async function runBlindViewport(client, viewport) {
   });
   const clickGreenSwatch = async () => {
     const clicked = await evaluatePageFunction(client, () => {
+      // Opening a scene picks its own fixtures. Once an FX picks several, the
+      // desk shows one colour picker per fixture type instead of the swatches.
+      const picker = document.querySelector('[data-fixture-type-primary-control="color"] input[type="color"]');
+      if (picker instanceof HTMLInputElement) {
+        picker.value = '#00ff00';
+        picker.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      }
       const button = [...document.querySelectorAll('.colorSwatchGrid button')].find((candidate) =>
         (candidate.getAttribute('aria-label') ?? '').startsWith('Set color #00ff00'));
       if (!(button instanceof HTMLButtonElement)) return false;
@@ -39946,6 +39956,14 @@ async function runEditLiveViewport(client, viewport) {
     });
   }
   await sleep(120);
+  // Opening a scene picks only the fixtures it uses; pick every type again, as
+  // an operator adding fixtures would, to read the per-type faders.
+  const repickEveryType = async () => {
+    await client.evaluate(`window.__syndocalSetControlFixtureSelection?.(
+      window.__syndocalReadEditLiveFixtureSnapshot().fixtures.map((fixture) => fixture.id), 1, '')`);
+    await sleep(120);
+  };
+  await repickEveryType();
   const editSelected = await readState();
   const editGesture = await setFirstDimmer(42_000);
   const afterEdit = await readState();
@@ -39958,8 +39976,10 @@ async function runEditLiveViewport(client, viewport) {
   await sleep(120);
   const afterRedo = await readState();
   await clickVisibleSelector(client, '[data-scene-matrix-edit-strip="302"]');
+  await repickEveryType();
   const afterSceneSwitch = await readState();
   await clickVisibleSelector(client, '[data-scene-matrix-edit-strip="301"]');
+  await repickEveryType();
   const afterSceneReturn = await readState();
 
   const conditions = [

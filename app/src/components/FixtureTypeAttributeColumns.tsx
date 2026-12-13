@@ -21,6 +21,7 @@ interface FixtureTypeAttributeColumnsProps {
   groups: FixtureTypeSelectionGroup[];
   activeCategory: ControlCategory;
   valueForControl: (fixture: PatchedFixtureSummary, control: AttributeControl) => number;
+  isControlWritten: (fixture: PatchedFixtureSummary, control: AttributeControl) => boolean;
   onSelectType: (typeKey: string) => void;
   onSetControl: (typeKey: string, attribute: string, value: number) => void;
   onResetControl: (typeKey: string, attribute: string) => void;
@@ -174,9 +175,7 @@ export function FixtureTypeAttributeColumns(props: FixtureTypeAttributeColumnsPr
           const isControlWritten = (control: AttributeControl) =>
             group.fixtures.some((fixture) => {
               const fixtureControl = fixtureControlForAttribute(fixture, control.attribute);
-              return fixtureControl
-                ? props.valueForControl(fixture, fixtureControl) !== fixtureControl.default_value
-                : false;
+              return fixtureControl ? props.isControlWritten(fixture, fixtureControl) : false;
             });
           const setControlValue = (control: AttributeControl, value: number, keyPrefix: string) => {
             scheduleWrite(`${keyPrefix}:${group.key}:${control.attribute}`, () =>

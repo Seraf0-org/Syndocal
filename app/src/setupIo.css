@@ -286,7 +286,12 @@
   .setupIoPanel[data-io-layout="operator"] .setupIoConnectionCards {
     grid-template-columns: none;
     grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-columns: minmax(max-content, 1fr);
+  }
+
+  /* A long state widens its own card instead of cutting the name. */
+  .setupIoPanel[data-io-layout="operator"] .setupIoConnectionCard {
+    grid-template-columns: minmax(max-content, 1fr) auto;
   }
 }
 

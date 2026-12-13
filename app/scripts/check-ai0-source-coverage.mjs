@@ -133,7 +133,7 @@ async function run() {
   }
 
   const engineSource = countMacroVariants(engine, "define_engine_command!", false);
-  assert.equal(engineSource.length, 285, "EngineCommand declaration inventory count drifted");
+  assert.equal(engineSource.length, 286, "EngineCommand declaration inventory count drifted");
   assert.ok(engineSource.includes("RequestPlaybackLayerSnapshot"), "Standby playback-layer read must remain inventoried");
   assert.ok(engineSource.includes("SetNetworkDmxRoutesPublished"), "network route publication must remain inventoried");
   assert.ok(engineSource.includes("RequestSnapshotPublication"), "Internal read publication barrier must remain inventoried");
@@ -159,7 +159,7 @@ async function run() {
     [midi, "MIDI_CLOCK_EVENT_VARIANT_NAMES", 6],
     [midi, "MIDI_CONTROL_EVENT_VARIANT_NAMES", 49],
     [osc, "OSC_CONTROL_ACTION_VARIANT_NAMES", 60],
-    [osc, "OSC_INPUT_EVENT_VARIANT_NAMES", 48],
+    [osc, "OSC_INPUT_EVENT_VARIANT_NAMES", 49],
     [dmx, "DMX_INPUT_PROTOCOL_VARIANT_NAMES", 2],
     [dmx, "DMX_INPUT_EVENT_VARIANT_NAMES", 2],
   ];

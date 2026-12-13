@@ -83,6 +83,15 @@ timeline_id_newtype!(TimelineId);
 timeline_id_newtype!(TimelinePhaseId);
 timeline_id_newtype!(TimelineVideoClipId);
 timeline_id_newtype!(TimelineItemGroupId);
+
+/// How an external controller names a Timeline of the project's bank.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TimelineSelector {
+    Id(TimelineId),
+    /// The label shown in the Timeline bank, compared without surrounding
+    /// whitespace. It must match exactly one Timeline.
+    Label(String),
+}
 pub type VideoLayerId = u64;
 /// Runtime-only identity for one renderer input. Unlike `VideoLayerId`, this
 /// identifies a concrete source instance in a render graph and is never part

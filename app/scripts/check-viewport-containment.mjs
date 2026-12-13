@@ -5798,7 +5798,7 @@ async function runSetupIoViewport(client, viewport, dmxOnly = false) {
 
   // One editable hydrated legacy network row (6 controls), Add builder (3),
   // combined Apply/Reload/Refresh (3), and the three DMX disclosures.
-  const expectedDmxControlCount = 15;
+  const expectedDmxControlCount = 14;
   const expectedDmxDisclosureCount = 3;
   const legacyStoredTabs = await exerciseLegacySetupIoStoredTabs(client);
   const checks = {
@@ -11843,7 +11843,9 @@ async function measure(client, label) {
       visibleChaserFeatureCount: visibleCount('.chaserFeatureRow'),
       visibleChaserPreviewCellCount: visibleCount('.chaserPreviewCell'),
       visibleActiveChaserPreviewCellCount: visibleCount('.chaserPreviewCell.active'),
-      visibleChaserDirectionButtonCount: visibleCount('.chaserDirectionGrid button'),
+      visibleChaserDirectionOptionCount: visibleCount('.chaserFlowPanel select[aria-label="Chaser direction"]') === 1
+        ? document.querySelectorAll('.chaserFlowPanel select[aria-label="Chaser direction"] option').length
+        : 0,
       visibleChaserReplaceButtonCount: visibleCount('.chaserStepRow button[title="Replace with current target"]'),
       chaserDirectionValue: document.querySelector('.chaserPreviewStrip')?.dataset.direction ?? '',
       chaserActiveStepCount: Number(document.querySelector('.chaserPreviewStrip')?.dataset.activeStepCount ?? 0),
@@ -11893,11 +11895,15 @@ async function measure(client, label) {
       visibleMoveEffectPathDeskCount: visibleCount('.moveEffectPathDesk'),
       visibleMoveEffectInspectorCount: visibleCount('.moveEffectInspector'),
       visibleMoveEffectPathCanvasCount: visibleCount('.moveEffectPathCanvas'),
-      visibleMoveEffectDirectionButtonCount: visibleCount('.moveEffectDirectionGrid button'),
-      visibleMoveEffectTransformInputCount: visibleCount('.moveEffectTransformGrid input'),
+      visibleMoveEffectDirectionOptionCount: visibleCount('.moveEffectInspector select[aria-label="Move direction"]') === 1
+        ? document.querySelectorAll('.moveEffectInspector select[aria-label="Move direction"] option').length
+        : 0,
+      visibleMoveEffectTransformInputCount: visibleCount('.moveEffectTransformGrid input[type="number"]'),
       visibleMoveEffectCoordinateButtonCount: visibleCount('.moveEffectSegmented[aria-label="Move coordinate mode"] button'),
-      visibleMoveEffectInterpolationButtonCount: visibleCount('.moveEffectSegmented[aria-label="Move interpolation"] button'),
-      visibleMoveEffectClosedToggleCount: visibleCount('.moveEffectClosedToggle input[type="checkbox"]'),
+      visibleMoveEffectInterpolationOptionCount: visibleCount('.moveEffectInspector select[aria-label="Move interpolation"]') === 1
+        ? document.querySelectorAll('.moveEffectInspector select[aria-label="Move interpolation"] option').length
+        : 0,
+      visibleMoveEffectClosedToggleCount: visibleCount('.moveEffectTransformGrid input[type="checkbox"]'),
       visibleMoveEffectSymmetryToggleCount: visibleCount('.moveEffectSymmetryToggle[aria-label="Move symmetry"]'),
       visibleMoveEffectPointRowCount: visibleCount('.moveEffectPointRow'),
       moveEffectEditorWidth: moveEffectEditorPanelRect ? Math.round(moveEffectEditorPanelRect.width) : 0,
@@ -13232,7 +13238,7 @@ function hasExpectedControlModeSurface(result) {
         result.visibleChaserFeatureCount === 2 &&
         result.visibleChaserPreviewCellCount === 9 &&
         result.visibleActiveChaserPreviewCellCount === 2 &&
-        result.visibleChaserDirectionButtonCount === 5 &&
+        result.visibleChaserDirectionOptionCount === 5 &&
         result.visibleChaserReplaceButtonCount === 3 &&
         result.chaserDirectionValue === "Random" &&
         result.chaserActiveStepCount === 2 &&
@@ -13255,14 +13261,14 @@ function hasExpectedControlModeSurface(result) {
         result.visibleMoveEffectPathDeskCount === 1 &&
         result.visibleMoveEffectInspectorCount === 1 &&
         result.visibleMoveEffectPathCanvasCount === 1 &&
-        result.visibleMoveEffectDirectionButtonCount === 3 &&
+        result.visibleMoveEffectDirectionOptionCount === 3 &&
         result.visibleMoveEffectTransformInputCount === 5 &&
         result.visibleMoveEffectCoordinateButtonCount === 2 &&
         // DVC-MOVE-EXACT: keep Syndocal's three Enhanced evaluators and expose
         // the five isolated Daslight compatibility evaluators, so the control
         // has 3 + 5 modes. Containment/reachability assertions below remain
         // unchanged and prevent the larger exact mode set from escaping its pane.
-        result.visibleMoveEffectInterpolationButtonCount === 8 &&
+        result.visibleMoveEffectInterpolationOptionCount === 8 &&
         result.visibleMoveEffectClosedToggleCount === 1 &&
         result.visibleMoveEffectSymmetryToggleCount === 1 &&
         result.visibleMoveEffectPointRowCount >= 2 &&
@@ -13825,7 +13831,7 @@ function hasExpectedSetupSurface(result) {
       result.ioVisibleZoneCount === 1 &&
       JSON.stringify(result.ioVisibleZoneNames) === JSON.stringify(["dmx"]) &&
       result.ioAllZoneRectsPositive &&
-      result.ioActiveZoneVisibleControlCount === 15 &&
+      result.ioActiveZoneVisibleControlCount === 14 &&
       result.ioNetworkRoutesPanelCount === 1 &&
       result.visibleDmxEnableStagedShowArtNetLoopbackRouteCount === 0 &&
       !result.ioShowArtNetLoopbackControlReachable &&
@@ -18698,6 +18704,9 @@ async function runViewport(client, viewport, { recycleForLayeredTimeline = null 
           '[data-scene-settings-effect-editor="Color"] .colorEffectStopAction.remove:not(:disabled)',
         )?.click();
       })()`);
+      // The palette algorithm only shows for the pattern that uses it.
+      await selectVisibleOption(client, "[data-color-spatial-select]", "PaletteFlow");
+      await sleep(80);
       await selectVisibleOption(client, ".colorEffectModeGrid select", "Random");
       await selectVisibleOption(client, ".colorEffectModeGrid select", "HsvLongest");
       await sleep(160);
@@ -18719,7 +18728,7 @@ async function runViewport(client, viewport, { recycleForLayeredTimeline = null 
           stepCount: editor?.querySelectorAll('.chaserStepRow').length ?? 0,
         };
       })()`);
-      await clickVisibleByText(client, ".chaserDirectionGrid button", "Random");
+      await selectVisibleOption(client, '[data-scene-settings-effect-editor="Chaser"] select[aria-label="Chaser direction"]', "Random");
       await client.evaluate(`(() => {
         const setInput = (input, value) => {
           if (!input) return false;
@@ -18751,9 +18760,7 @@ async function runViewport(client, viewport, { recycleForLayeredTimeline = null 
         const inputValue = (labelStart) => labels
           .find((label) => (label.textContent || '').trim().startsWith(labelStart))
           ?.querySelector('input')?.value ?? null;
-        const randomSelected = [...editor.querySelectorAll('.chaserDirectionGrid button')]
-          .some((button) => button.getAttribute('aria-pressed') === 'true' &&
-            (button.textContent || '').trim().startsWith('Random'));
+        const randomSelected = editor.querySelector('select[aria-label="Chaser direction"]')?.value === 'Random';
         const fading = editor.querySelector('.chaserFadingToggle input')?.checked === true;
         const featureCount = editor.querySelectorAll('.chaserFeatureRow').length;
         const stepCount = editor.querySelectorAll('.chaserStepRow').length;
@@ -18998,10 +19005,10 @@ async function runTouchViewport(client, viewport) {
       writeFileSync(join(screenshotDir, `touch-${domain}-${viewport.width}x${viewport.height}.png`), screenshot.data, "base64");
     }
   }
-  await clickVisibleSelector(client, '[data-workspace-pane-header] [data-control-both-open="lighting"]');
+  await clickVisibleSelector(client, '[data-control-domain="lighting"]');
   assert.equal(await client.evaluate(`document.querySelector('[data-control-domain="lighting"]')?.getAttribute('aria-selected')`), "true");
   await clickVisibleSelector(client, '[data-control-domain="both"]');
-  await clickVisibleSelector(client, '[data-workspace-pane-header] [data-control-both-open="video"]');
+  await clickVisibleSelector(client, '[data-control-domain="video"]');
   assert.equal(await client.evaluate(`document.querySelector('[data-control-domain="video"]')?.getAttribute('aria-selected')`), "true");
   return lighting;
 }
@@ -21817,9 +21824,10 @@ async function readWorkspaceSplitState(client) {
     const selectionContext = visibleElement('.mappingSetupContextContent');
     const topSplitter = splitterInfo("upper-lower");
     const lowerSplitter = splitterInfo("lower-left-right");
-    const liveStatusToggle = document.querySelector('[data-live-status-toggle]');
     const visibleTransportButtons = [...document.querySelectorAll('.topbarTransportCluster [data-global-operator-action]')]
       .filter((element) => {
+        // Fade, Timeline and Clear Flags wait inside the Tools menu.
+        if (element.closest('details:not([open])')) return false;
         const box = element.getBoundingClientRect();
         const style = getComputedStyle(element);
         return box.width > 0 && box.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
@@ -21852,12 +21860,7 @@ async function readWorkspaceSplitState(client) {
       controlMode: document.querySelector('[data-control-mode-option][aria-selected="true"]')?.getAttribute('data-control-mode-option') || '',
       timelineExpanded: document.querySelector('.mappingPersistentWorkspaceBand')?.getAttribute('data-timeline-pane-expanded') === 'true',
       liveStatus: {
-        inspectorRole: document.querySelector('.liveControlPanel > .liveStatusGrid')?.getAttribute('role') ?? '',
-        inspectorName: document.querySelector('.liveControlPanel > .liveStatusGrid')?.getAttribute('aria-label') ?? '',
-        toggleNamed: Boolean(liveStatusToggle?.getAttribute('aria-label')),
-        toggleControlsInspector: liveStatusToggle?.getAttribute('aria-controls') === 'live-status-inspector',
-        toggleExpanded: liveStatusToggle?.getAttribute('aria-expanded') === 'true',
-        transportButtonCount: visibleTransportButtons.length,
+        transportActions: visibleTransportButtons.map((element) => element.getAttribute('data-global-operator-action')),
         transportRowCount: transportRows.size,
         sceneMatrixHeaderCount: document.querySelectorAll('.liveControlPanel .sceneMatrixHeader').length,
       },
@@ -22081,17 +22084,13 @@ async function runWorkspaceSplitViewport(client, viewport) {
   // removed with that surface: the current Control/Live upper pane hosts the
   // Timeline arranger, whose header/upper-host containment, splitter aria, and
   // scroll-zero facts are already proven by the timelinePaneExpansion result
-  // below. Only the still-rendered status toggle wiring and global topbar
-  // transport remain asserted here.
+  // below. The global topbar transport is asserted here; the status toggle
+  // lives on the Lighting desk and is exercised there further down.
   const liveStatusChecks = {
-    liveStatusToggleNamedAndControlsInspector:
-      initial.liveStatus.toggleNamed &&
-      initial.liveStatus.toggleControlsInspector &&
-      initial.liveStatus.toggleExpanded === false,
-    liveStatusInspectorIsNamedRegion:
-      initial.liveStatus.inspectorRole === 'region' && initial.liveStatus.inspectorName.trim().length > 0,
-    liveTransportIsEightButtonsInOneRow:
-      initial.liveStatus.transportButtonCount === 8 && initial.liveStatus.transportRowCount === 1,
+    globalTransportKeysShareOneRow:
+      ["back", "go", "dmx-blackout", "video-blackout", "all-blackout"]
+        .every((action) => initial.liveStatus.transportActions.includes(action)) &&
+      initial.liveStatus.transportRowCount === 1,
     sceneMatrixHeaderRemoved: initial.liveStatus.sceneMatrixHeaderCount === 0,
   };
   Object.assign(checks, liveStatusChecks);
@@ -22179,10 +22178,8 @@ async function runWorkspaceSplitViewport(client, viewport) {
 
   const beforeReload = await readWorkspaceSplitState(client);
   traceStep("persistence-navigation-start");
-  // The viewport fixture intentionally exposes an unsaved project. Accept the
-  // protected-close prompt so this remains a real reload/persistence check
-  // instead of leaving Page.navigate blocked behind beforeunload.
-  await navigateToReadyAppThroughExpectedBeforeUnload(client, appUrl);
+  // Moving the split changes no project data, so this reload must not prompt.
+  await navigateToReadyApp(client, appUrl);
   traceStep("persistence-navigation-ready");
   await clickWorkspaceOption(client, "setup");
   await clickByText(client, "Lighting");
@@ -22226,8 +22223,32 @@ async function runWorkspaceSplitViewport(client, viewport) {
   const paneWindow = await runPaneWindowViewport(client, viewport);
   checks.paneWindowContract = paneWindow.passed === true;
 
+  await clickWorkspaceOption(client, "control");
+  await selectControlSurface(client, "edit");
+  const readStatusToggle = () => client.evaluate(`(() => {
+    const toggle = [...document.querySelectorAll('[data-live-status-toggle]')]
+      .find((element) => element.getBoundingClientRect().width > 0);
+    const inspector = document.getElementById(toggle?.getAttribute('aria-controls') ?? '');
+    return {
+      name: toggle?.getAttribute('aria-label') ?? '',
+      expanded: toggle?.getAttribute('aria-expanded') ?? '',
+      inspectorRole: inspector?.getAttribute('role') ?? '',
+      inspectorName: inspector?.getAttribute('aria-label') ?? '',
+      inspectorHeight: inspector?.getBoundingClientRect().height ?? 0,
+    };
+  })()`);
+  const statusClosed = await readStatusToggle();
+  await clickVisibleSelector(client, "[data-live-status-toggle]");
+  await sleep(120);
+  const statusOpen = await readStatusToggle();
+  checks.statusToggleIsNamedAndStartsClosed =
+    statusClosed.name.trim().length > 0 && statusClosed.expanded === "false" && statusClosed.inspectorRole === "";
+  checks.statusToggleOpensItsNamedInspector =
+    statusOpen.expanded === "true" && statusOpen.inspectorRole === "region" &&
+    statusOpen.inspectorName.trim().length > 0 && statusOpen.inspectorHeight > 0;
+
   traceStep("reset-navigation-start");
-  await navigateToReadyAppThroughExpectedBeforeUnload(client, appUrl);
+  await navigateToReadyApp(client, appUrl);
   traceStep("reset-navigation-ready");
   await clickVisibleByText(client, ".appMenuButton", "...");
   await clickVisibleByText(client, ".appProjectMenu button", "Reset Layout");

@@ -48,6 +48,7 @@ export function ControlStageSelections(props: ControlStageSelectionsProps) {
       data-control-stage-chrome-operation="selections"
       data-control-stage-selection-list
       data-persistent-band-part="selections"
+      data-selection-count={props.rows.length}
       aria-label="Saved fixture selections"
     >
       <div class="controlStageSelectionsHeader">
@@ -67,7 +68,6 @@ export function ControlStageSelections(props: ControlStageSelectionsProps) {
       <div class="controlStageSelectionNames" role="list">
         <Show
           when={props.rows.length > 0}
-          fallback={<span class="empty">No saved selections</span>}
         >
           {/* Index, not For: rows are rebuilt from every engine snapshot, and
               keying by object identity would replace the button between

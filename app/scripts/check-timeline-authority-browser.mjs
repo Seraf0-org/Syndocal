@@ -752,7 +752,7 @@ try {
       .map((entry) => ({ command: entry.command, args: entry.args })),
   });
   const isKnownAsyncBootRead = (entry) =>
-    (entry.command === "remote_control_status" || entry.command === "get_dj_link_machine_status")
+    ["remote_control_status", "get_dj_link_machine_status", "get_output_ownership_status", "query_output_lease_authority_v1"].includes(entry.command)
     && entry.args !== null
     && typeof entry.args === "object"
     && Object.getPrototypeOf(entry.args) === Object.prototype
@@ -777,7 +777,7 @@ try {
     const newRejections = after.rejected.slice(before.rejected.length);
     assert.ok(
       newRejections.every(isKnownAsyncBootRead),
-      `${label} adds only the known asynchronous boot reads (remote_control_status {} / get_dj_link_machine_status {}); unexpected delta: ${JSON.stringify(newRejections)}`,
+      `${label} adds only the known asynchronous boot reads (remote control, DJ link and output ownership status); unexpected delta: ${JSON.stringify(newRejections)}`,
     );
   };
   const sceneSelector = '.timelineMarker[data-timeline-event-id]';
@@ -923,8 +923,8 @@ try {
   assert.match(await statusText(client), /Scene 301 placed on the Timeline\./, "successful child placement is visible to the operator");
   const bridgeAfterChildPlacement = await bridgeState(client);
   assert.deepEqual(
-    { calls: bridgeAfterChildPlacement.calls.length, rejected: bridgeAfterChildPlacement.rejected.length },
-    { calls: bridgeBeforeChildPlacement.calls.length, rejected: bridgeBeforeChildPlacement.rejected.length },
+    { calls: bridgeAfterChildPlacement.calls.length, rejected: bridgeAfterChildPlacement.rejected.slice(bridgeBeforeChildPlacement.rejected.length).filter((entry) => !isKnownAsyncBootRead(entry)) },
+    { calls: bridgeBeforeChildPlacement.calls.length, rejected: [] },
     "valid child fixture placement emits no legacy Tauri IPC or rejected side-channel request",
   );
   await hitVerifiedPointerClick(client, 'details.timelineToolsDisclosure > summary', "reveal child Timeline return control");

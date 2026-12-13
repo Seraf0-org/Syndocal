@@ -22,7 +22,7 @@
   grid-template-columns: minmax(300px, 5fr) minmax(300px, 4fr);
   gap: 12px;
   min-height: 0;
-  padding: 12px;
+  padding: 8px;
   overflow: hidden;
 }
 
@@ -146,7 +146,7 @@
 
 .controlPlaybackReadout dd > small,
 .controlPlaybackNote,
-.controlPlaybackClockLength {
+.controlPlaybackClock {
   color: var(--theme-muted);
   font-size: var(--fs-text);
 }
@@ -214,12 +214,6 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 4px 12px;
-}
-
-.controlPlaybackClock > output {
-  font-family: var(--theme-font-number);
-  font-size: 28px;
-  line-height: 1.2;
 }
 
 .controlPlaybackSeek {
@@ -330,9 +324,9 @@
   white-space: nowrap;
 }
 
-.controlPlaybackHeaderClock > b {
+.controlPlaybackHeaderClock > output {
   font-family: var(--theme-font-number);
-  font-size: 22px;
+  font-size: 28px;
   line-height: 1.2;
 }
 

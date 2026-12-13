@@ -25,8 +25,6 @@ export interface ControlBothPanelProps {
   clipCount: number;
   selectedClipLabel: string | null;
   recordingLabel: string;
-  onOpenLighting: () => void;
-  onOpenVideo: () => void;
   onBack: () => void;
   onGo: () => void;
   onRelease: () => void;
@@ -51,11 +49,21 @@ export function ControlBothPanel(props: ControlBothPanelProps) {
       <WorkspacePaneHeader
         title="Both"
         titleId="control-both-title"
-        context="Lighting + Video"
-        tools={<>
-          <button type="button" data-control-both-open="lighting" onClick={props.onOpenLighting}>Open Lighting</button>
-          <button type="button" data-control-both-open="video" onClick={props.onOpenVideo}>Open Video</button>
-        </>}
+        tools={
+          <div class="controlBothOutputs" role="group" aria-label="Combined output truth">
+            <span><span>DMX outputs on</span> <span data-no-localize>{props.enabledDmxOutputCount}/{props.dmxOutputCount}</span></span>
+            <span><span>Video outputs on</span> <span data-no-localize>{props.enabledVideoOutputCount}/{props.videoOutputCount}</span></span>
+            <span>Timecode <b class="tabularNums" data-no-localize>{props.timecode}</b></span>
+            {/* GO here is never offered without saying whether the outputs are blacked out. */}
+            <span
+              class="controlPlaybackBadge"
+              classList={{ engaged: props.blackout || props.videoBlackout }}
+              data-both-blackout-state={props.blackout || props.videoBlackout ? "blackout" : "live"}
+            >
+              {props.blackout || props.videoBlackout ? "Blackout" : "Outputs live"}
+            </span>
+          </div>
+        }
       />
 
       <div class="controlBothGrid">
@@ -154,20 +162,6 @@ export function ControlBothPanel(props: ControlBothPanelProps) {
           </div>
         </section>
       </div>
-
-      <footer class="controlBothFooter" aria-label="Combined output truth">
-        <span><span>DMX outputs on</span> <span data-no-localize>{props.enabledDmxOutputCount}/{props.dmxOutputCount}</span></span>
-        <span><span>Video outputs on</span> <span data-no-localize>{props.enabledVideoOutputCount}/{props.videoOutputCount}</span></span>
-        <span>Timecode <b class="tabularNums" data-no-localize>{props.timecode}</b></span>
-        {/* GO here is never offered without saying whether the outputs are blacked out. */}
-        <span
-          class="controlPlaybackBadge"
-          classList={{ engaged: props.blackout || props.videoBlackout }}
-          data-both-blackout-state={props.blackout || props.videoBlackout ? "blackout" : "live"}
-        >
-          {props.blackout || props.videoBlackout ? "Blackout" : "Outputs live"}
-        </span>
-      </footer>
     </section>
   );
 }

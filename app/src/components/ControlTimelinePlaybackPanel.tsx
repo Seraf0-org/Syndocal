@@ -91,15 +91,14 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
       <WorkspacePaneHeader
         title="Timeline"
         titleId="control-playback-title"
-        context="Playback"
         tools={<>
           {/* The run state and running clock live in the header, so they stay
               visible whatever the upper/lower split height. */}
-          <span class="controlPlaybackHeaderClock" data-playback-header-clock aria-hidden="true">
+          <span class="controlPlaybackHeaderClock" data-playback-header-clock>
             <span class="controlPlaybackBadge">
               {props.timelinePlaying ? "PLAYING" : "STOPPED"}
             </span>
-            <b class="tabularNums" data-no-localize>{formatShowTimecode(shownPositionMs())}</b>
+            <output class="tabularNums" data-no-localize data-playback-position aria-label="Timeline position">{formatShowTimecode(shownPositionMs())}</output>
           </span>
           <Show when={props.onOpenTimelineEditor}>
             {(open) => (
@@ -194,11 +193,8 @@ export function ControlTimelinePlaybackPanel(props: ControlTimelinePlaybackPanel
               {(label) => <p class="controlPlaybackNote" data-playback-child-timeline>Child timeline: <span data-no-localize>{label()}</span></p>}
             </Show>
             <div class="controlPlaybackClock">
-              <output class="tabularNums" data-no-localize data-playback-position aria-label="Timeline position">{formatShowTimecode(shownPositionMs())}</output>
-              <span class="controlPlaybackClockLength">
-                <span>Length</span> <b class="tabularNums" data-no-localize>{formatShowTimecode(props.timelineDurationMs)}</b>
-                {" "}<span>Remaining</span> <b class="tabularNums" data-no-localize data-playback-remaining>{formatShowTimecode(remainingMs())}</b>
-              </span>
+              <span><span>Length</span> <b class="tabularNums" data-no-localize>{formatShowTimecode(props.timelineDurationMs)}</b></span>
+              <span><span>Remaining</span> <b class="tabularNums" data-no-localize data-playback-remaining>{formatShowTimecode(remainingMs())}</b></span>
             </div>
             <input
               type="range"

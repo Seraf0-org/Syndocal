@@ -212,6 +212,14 @@ const readSceneFxWide = () => {
   }
 };
 
+/** FX that own their channels say which ones on the Targets line's tooltip. */
+const fxChannelNotes: Partial<Record<string, string>> = {
+  Color: "Whole-fixture colour: every patched colour channel moves together. To move only some channels, such as Green and Blue, use VALUE FX.",
+  ColorMapping: "Colour output drives each fixture's whole colour. Set Output mode to Feature below to choose channels.",
+  Move: "Pan and Tilt of fixtures with paired Pan/Tilt.",
+  Chaser: "Choose the chaser's channels under Features in the chaser settings below.",
+};
+
 export function SceneSettingsPane(props: SceneSettingsPaneProps) {
   // Wide FX editing is a per-machine width preference. The selected form and
   // its disclosures use the same scrollport in either width.
@@ -611,47 +619,37 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                             open={openFxDisclosure() === "targets"}
                             onToggle={(event) => onFxDisclosureToggle("targets", event.currentTarget.open)}
                           >
-                            <summary>
+                            <summary title={fxChannelNotes[props.editor.effectType]}>
                               <strong>Targets</strong>
                               <span data-scene-fx-target-summary data-no-localize title={props.editor.target.summary}>{props.editor.target.summary}</span>
                             </summary>
                             <div class="sceneFxDisclosureBody">
                               <SceneEffectTargetEditor {...props.editor.target} />
-                              <section class="sceneFxChannels" data-scene-fx-channels aria-label="FX channels">
-                                <h4 class="sceneFxStepTitle" data-fx-step="2">Channels to move</h4>
-                                <Show when={props.editor.effectType === "Color"}>
-                                  <p class="sceneFxChannelNote">Whole-fixture colour: every patched colour channel moves together. To move only some channels, such as Green and Blue, use VALUE FX.</p>
-                                </Show>
-                                <Show when={props.editor.effectType === "ColorMapping"}>
-                                  <p class="sceneFxChannelNote">Colour output drives each fixture's whole colour. Set Output mode to Feature below to choose channels.</p>
-                                </Show>
-                                <Show when={props.editor.effectType === "Move"}>
-                                  <p class="sceneFxChannelNote">Pan and Tilt of fixtures with paired Pan/Tilt.</p>
-                                </Show>
-                                <Show when={props.editor.effectType === "Chaser"}>
-                                  <p class="sceneFxChannelNote">Choose the chaser's channels under Features in the chaser settings below.</p>
-                                </Show>
-                                <Show
-                                  when={["Lfo", "PositionWave"].includes(props.editor.effectType) && !props.editor.target.readOnly}
-                                >
-                                  <label class="sceneSettingsAttribute">
-                                    Attribute
-                                    <select
-                                      data-scene-property="effect-attribute"
-                                      value={props.editor.attribute}
-                                      disabled={props.editor.attributeOptions.length === 0}
-                                      onInput={(event) => props.editor.onAttribute(event.currentTarget.value)}
-                                    >
-                                      <For each={props.editor.attributeOptions}>
-                                        {(attribute) => <option value={attribute}>{attribute}</option>}
-                                      </For>
-                                    </select>
-                                  </label>
-                                </Show>
-                                <Show when={["Value", "Curve", "Mapping"].includes(props.editor.effectType)}>
-                                  <EffectFeatureEditorPanel {...props.editor.features} />
-                                </Show>
-                              </section>
+                              <Show when={["Lfo", "PositionWave", "Value", "Curve", "Mapping"].includes(props.editor.effectType)}>
+                                <section class="sceneFxChannels" data-scene-fx-channels aria-label="FX channels">
+                                  <h4 class="sceneFxStepTitle">Channels to move</h4>
+                                  <Show
+                                    when={["Lfo", "PositionWave"].includes(props.editor.effectType) && !props.editor.target.readOnly}
+                                  >
+                                    <label class="sceneSettingsAttribute">
+                                      Attribute
+                                      <select
+                                        data-scene-property="effect-attribute"
+                                        value={props.editor.attribute}
+                                        disabled={props.editor.attributeOptions.length === 0}
+                                        onInput={(event) => props.editor.onAttribute(event.currentTarget.value)}
+                                      >
+                                        <For each={props.editor.attributeOptions}>
+                                          {(attribute) => <option value={attribute}>{attribute}</option>}
+                                        </For>
+                                      </select>
+                                    </label>
+                                  </Show>
+                                  <Show when={["Value", "Curve", "Mapping"].includes(props.editor.effectType)}>
+                                    <EffectFeatureEditorPanel {...props.editor.features} />
+                                  </Show>
+                                </section>
+                              </Show>
                             </div>
                           </details>
                           <section

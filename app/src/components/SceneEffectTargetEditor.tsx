@@ -35,7 +35,7 @@ export function SceneEffectTargetEditor(props: SceneEffectTargetEditorProps) {
 
   return (
     <fieldset class="sceneEffectTargetEditor" data-scene-effect-target-mode={props.mode}>
-      <legend class="sceneFxStepTitle" data-fx-step="1">Target fixtures</legend>
+      <legend class="sceneFxStepTitle">Target fixtures</legend>
       <Show when={props.readOnly}>
         <p class="sceneEffectTargetNotice">Explicit beam targets are preserved without retargeting.</p>
         <div class="sceneEffectTargetSummary">
@@ -49,10 +49,9 @@ export function SceneEffectTargetEditor(props: SceneEffectTargetEditorProps) {
           <button type="button" classList={{ active: props.mode === "selection" }} aria-pressed={props.mode === "selection"} title="Tap fixtures below to target several" onClick={() => props.onMode("selection")}>Several fixtures</button>
           <button type="button" classList={{ active: props.mode === "group" }} aria-pressed={props.mode === "group"} onClick={() => props.onMode("group")}>Groups</button>
         </div>
-        <div class="sceneEffectTargetSummary">
-          <strong data-no-localize>{props.summary}</strong>
-          <span>{props.explicitBeamCount > 0 ? `${props.explicitBeamCount} explicit beam / segment targets` : "Fixture attributes resolve through the patched profile."}</span>
-        </div>
+        <Show when={props.explicitBeamCount > 0}>
+          <p class="sceneEffectTargetNotice">{`${props.explicitBeamCount} explicit beam / segment targets`}</p>
+        </Show>
 
       <Show when={props.mode === "fixture"}>
         <label class="sceneEffectTargetFixtureSelect">

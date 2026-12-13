@@ -790,14 +790,22 @@ const exercisePopupLastTarget = async (client, selector) => evaluate(client, `(a
     ['cueAudio', '.timelineCueAudioStatusSummary'],
     ['phases', '.timelinePhaseEditorBody'],
   ].map(([name, regionSelector]) => {
+    // One section shows at a time: measure each on its tab, then put back the
+    // tab and scroll position the last-action check below is looking at.
+    const previousTab = popup.querySelector('[data-timeline-tools-tab][aria-selected="true"]');
+    const previousScroll = popup.scrollTop;
+    popup.querySelector('[data-timeline-tools-tab="' + ({ bank: 'bank', cueAudio: 'audio', phases: 'phases' })[name] + '"]')?.click();
     const region = directPerformanceEditor?.querySelector(regionSelector);
     const regionRect = region instanceof HTMLElement ? region.getBoundingClientRect() : null;
-    return {
+    const measured = {
       name,
       rect: regionRect ? rectArray(regionRect) : null,
       clientWidth: region instanceof HTMLElement ? region.clientWidth : 0,
       scrollWidth: region instanceof HTMLElement ? region.scrollWidth : 0,
     };
+    previousTab?.click();
+    popup.scrollTop = previousScroll;
+    return measured;
   });
   const layout = popup.closest('.layout') ?? document.querySelector('.layout');
   const layoutRect = layout?.getBoundingClientRect() ?? null;
@@ -895,7 +903,11 @@ const exerciseTimelineNestedRegionTargets = async (client) => evaluate(client, `
     };
   };
   const regions = [];
+  // Timeline Tools shows one section at a time, so each is checked on its tab.
+  const tabs = { bank: 'bank', cueAudio: 'audio', phases: 'phases' };
   for (const [name, detailsSelector, regionSelector] of specs) {
+    popup.querySelector('[data-timeline-tools-tab="' + tabs[name] + '"]')?.click();
+    await new Promise((resolveFrame) => requestAnimationFrame(() => requestAnimationFrame(resolveFrame)));
     const details = editor.querySelector(detailsSelector);
     const region = details?.querySelector(regionSelector);
     const controls = region instanceof HTMLElement
@@ -1174,13 +1186,13 @@ const measureBoth = (client) => evaluate(client, `(() => {
     cardCount: cards.length,
     monitorCount: monitors.length,
     masterCount: masters.length,
-    headerActionCount: panel?.querySelectorAll('[data-workspace-pane-header] [data-control-both-open]').length ?? 0,
+    domainRoutes: ['lighting', 'video'].map((domain) => visible(document.querySelector('[data-control-domain="' + domain + '"]'))),
     cueActionCount: panel?.querySelectorAll('[aria-label="Cue actions"] button').length ?? 0,
     blackoutButtons: [...(panel?.querySelectorAll('.controlBothBlackoutRow button') ?? [])].map((button) => ({
       label: button.getAttribute('aria-label'),
       pressed: button.getAttribute('aria-pressed'),
     })),
-    footer: rect(panel?.querySelector('.controlBothFooter')),
+    outputTruth: rect(panel?.querySelector('[data-workspace-pane-header] .controlBothOutputs')),
     contained: contained(rect(panel)),
     documentScroll: [document.documentElement.scrollWidth - document.documentElement.clientWidth, document.documentElement.scrollHeight - document.documentElement.clientHeight],
     appScroll: (() => { const app = document.querySelector('.app'); return app ? [app.scrollWidth - app.clientWidth, app.scrollHeight - app.clientHeight] : null; })(),
@@ -1265,11 +1277,11 @@ const measureTimeline = (client) => evaluate(client, `(() => {
     shelfOuterScroll: (shelf?.scrollHeight ?? 0) - (shelf?.clientHeight ?? 0),
     shelfBodyOverflowY: bodyStyle?.overflowY ?? '',
     shelfBodyScroll: (shelfBody?.scrollHeight ?? 0) - (shelfBody?.clientHeight ?? 0),
-    shelfCompactTopAligned: Boolean(
+    shelfFillsContextPane: Boolean(
       shelf && context &&
       shelf.getBoundingClientRect().top >= context.getBoundingClientRect().top - 1 &&
       shelf.getBoundingClientRect().bottom <= context.getBoundingClientRect().bottom + 1 &&
-      shelf.getBoundingClientRect().height < context.getBoundingClientRect().height - 4,
+      shelf.getBoundingClientRect().height >= context.getBoundingClientRect().height - 16,
     ),
     clickPlacementDisclosure: {
       present: clickPlacementDetails instanceof HTMLDetailsElement,
@@ -1561,7 +1573,9 @@ try {
     }, "Video Media Library surface");
     assert.ok(rectHeight(video.panel) >= 160 && rectHeight(video.header) >= 32, `Video library panel/header have useful geometry: ${JSON.stringify({ panel: video.panel, header: video.header, rail: video.rail, surface: video.surface, list: video.list, cardCount: video.cardCount })}`);
     const minimumTopPaneShare = viewport.highDpiLargeSurface || viewport.height > 800 ? 0.56 : 0.25;
-    const topPaneShare = rectHeight(video.topPane) / Math.max(1, rectHeight(video.panel));
+    // The share is of the rows the monitors and the clip desk divide between
+    // them, so the fixed panel header and divider do not count.
+    const topPaneShare = rectHeight(video.topPane) / Math.max(1, rectHeight(video.panel) - rectHeight(video.header) - 5);
     assert.ok(topPaneShare >= minimumTopPaneShare, `Video Preview/Program keeps the primary upper-desk share at ${viewport.width}x${viewport.height}: ${JSON.stringify({ panel: video.panel, topPane: video.topPane, topContent: video.topContent, topPaneShare, minimumTopPaneShare })}`);
     assert.equal(video.workspaceUpperRatio, 0.68, `Video uses its independent 68% workspace split at ${viewport.width}x${viewport.height}: ${JSON.stringify({ workspace: video.workspace, workspaceUpperRatio: video.workspaceUpperRatio })}`);
     assert.equal(video.workspaceStoredVideoRatio, 0.68, `Video workspace split persists independently from other desks at ${viewport.width}x${viewport.height}`);
@@ -1606,11 +1620,11 @@ try {
     assert.ok(both.panel?.[2] > 0 && both.panel?.[3] >= 160, "Both overview has useful geometry");
     assert.equal(both.monitorCount, 2, "Both keeps Preview and Program truth visible");
     assert.equal(both.masterCount, 2, "Both keeps Lighting and Video masters visible");
-    assert.equal(both.headerActionCount, 2, "Both exposes both detailed domain routes");
+    assert.deepEqual(both.domainRoutes, [true, true], "the domain tabs above Both open the detailed Lighting and Video desks");
     assert.equal(both.cueActionCount, 3, "Both exposes Back, GO, and Release");
     // Owner decision 2026-11-11: Video BO is only the top-bar VID key.
     assert.equal(both.blackoutButtons.length, 0, "Both adds no blackout keys; DMX/VID/ALL are only in the top bar");
-    assert.ok(both.footer?.[2] > 0 && both.footer?.[3] > 0, "Both output truth footer is visible");
+    assert.ok(both.outputTruth?.[2] > 0 && both.outputTruth?.[3] > 0, "Both output truth is visible in the pane header");
     assert.equal(both.contained, true, `Both overview remains inside the viewport at ${viewport.width}x${viewport.height}`);
     assert.deepEqual(both.documentScroll, [0, 0], "Both does not add document scroll");
     assert.deepEqual(both.appScroll, [0, 0], "Both does not add app scroll");
@@ -1629,7 +1643,7 @@ try {
     assert.ok(rectHeight(timeline.upper) >= 140 && rectHeight(timeline.timelineSurface) > 0, "Timeline lane surface has useful geometry");
     assert.ok(timeline.laneCount > 0 && timeline.laneRect?.[3] > 0, "Timeline mounts visible lanes");
     assert.ok(timeline.shelf && rectHeight(timeline.shelf) > 0 && rectHeight(timeline.context) > 0, "Timeline Sources shelf is rendered in the lower context pane");
-    assert.equal(timeline.shelfCompactTopAligned, true, "Sources shelf is compact and top-aligned in the lower context pane");
+    assert.equal(timeline.shelfFillsContextPane, true, "Sources shelf uses the lower context pane it was given");
     assert.ok(rectHeight(timeline.shelfHeader) >= 32 && timeline.shelfHeading?.[3] > 0, "Sources header is readable and not clipped");
     assert.ok(timeline.sourceCardCount > 0 && (timeline.shelfBodyOverflowY === "auto" || timeline.shelfBodyOverflowY === "scroll"), "Sources body owns internal scrolling and mounts source cards");
     assert.equal(timeline.shelfOverflowY, "hidden", "Sources shelf has no outer scrollport");

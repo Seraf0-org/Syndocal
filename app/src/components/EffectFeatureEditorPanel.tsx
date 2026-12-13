@@ -49,11 +49,12 @@ export function EffectFeatureEditorPanel(props: EffectFeatureEditorPanelProps) {
     props.attributeCoverage[featureKey(feature.attribute)] ?? "0 fixtures";
 
   return (
-    <fieldset class="effectFeaturesPanel" data-effect-feature-editor={props.effectLabel}>
+    <fieldset
+      class="effectFeaturesPanel"
+      data-effect-feature-editor={props.effectLabel}
+      title="One shared generator drives every assigned attribute; each Feature keeps its own range."
+    >
       <legend>Features</legend>
-      <p class="effectFeaturesHint">
-        One shared generator drives every assigned attribute; each Feature keeps its own range.
-      </p>
       <div class="effectFeatureList" role="list" aria-label={`${props.effectLabel} feature ranges`}>
         <For each={props.features}>
           {(feature, index) => (

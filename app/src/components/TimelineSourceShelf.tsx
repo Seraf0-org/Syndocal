@@ -323,10 +323,10 @@ export function TimelineSourceShelf(props: TimelineSourceShelfProps) {
       <details
         class="timelineExternalSourcePlacementDisclosure"
         data-timeline-source-click-placement={kinds.join(",")}
-        aria-label={localizedSourceText("Timeline click controls")}
+        aria-label={localizedSourceText("Lane for clicked sources")}
       >
-        <summary>{localizedSourceText("Timeline click controls")}</summary>
-        <div class="timelineExternalSourceTargets" role="group" aria-label={localizedSourceText("Timeline click controls")}>
+        <summary>{localizedSourceText("Lane for clicked sources")}</summary>
+        <div class="timelineExternalSourceTargets" role="group" aria-label={localizedSourceText("Lane for clicked sources")}>
           <For each={kinds}>{(kind) => renderTargetSelect(kind, localizedSourceText(`${kind} lane`))}</For>
         </div>
       </details>
@@ -337,14 +337,9 @@ export function TimelineSourceShelf(props: TimelineSourceShelfProps) {
     <section class="timelineExternalSourceShelf" aria-label="Timeline source shelf" data-timeline-source-shelf
       data-timeline-audio-drop={sourceContextMode() === "sources" ? "" : undefined}>
       <header class="timelineExternalSourceShelfHeader">
-        <div>
-          <h3>{localizedSourceText(sourceContextMode() === "sources" ? "Sources" : sourceContextMode() === "inspector" ? "Inspector" : "Video Preview")}</h3>
-          <Show when={sourceContextMode() === "sources"}>
-            <p>Drag a Scene, Video, or Audio source onto its matching lane.</p>
-          </Show>
-        </div>
+        <h3>{localizedSourceText(sourceContextMode() === "sources" ? "Sources" : sourceContextMode() === "inspector" ? "Inspector" : "Video Preview")}</h3>
         <div class="timelineExternalSourceShelfModes" role="tablist" aria-label="Timeline context">
-          <button type="button" id="timeline-source-context-tab-sources" role="tab" data-timeline-source-shelf-mode="sources" aria-selected={sourceContextMode() === "sources"} aria-controls="timeline-source-context-panel-sources" tabindex={sourceContextMode() === "sources" ? 0 : -1} classList={{ active: sourceContextMode() === "sources" }} onClick={() => selectSourceContextMode("sources")} onKeyDown={(event) => {
+          <button type="button" id="timeline-source-context-tab-sources" role="tab" title="Drag a Scene, Video, or Audio source onto its matching lane." data-timeline-source-shelf-mode="sources" aria-selected={sourceContextMode() === "sources"} aria-controls="timeline-source-context-panel-sources" tabindex={sourceContextMode() === "sources" ? 0 : -1} classList={{ active: sourceContextMode() === "sources" }} onClick={() => selectSourceContextMode("sources")} onKeyDown={(event) => {
             if (event.key === "ArrowRight" || event.key === "ArrowDown") { event.preventDefault(); focusSourceContextMode("sources", 1); }
             else if (event.key === "ArrowLeft" || event.key === "ArrowUp") { event.preventDefault(); focusSourceContextMode("sources", -1); }
             else if (event.key === "Home") { event.preventDefault(); focusSourceContextMode("sources", "first"); }

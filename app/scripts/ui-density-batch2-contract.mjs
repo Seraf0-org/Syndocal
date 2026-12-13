@@ -300,12 +300,17 @@ export async function exerciseBatch2DensityInPage(phase) {
   } else if (phase === "security-top" || phase === "security-advanced") {
     fullWidth(scope, "securityUsesFullWorkspaceWidth");
     const fields = all(".agentAuthorityForm input,.agentAuthorityForm select", scope);
-    check("securityFormsRetained", fields.length >= 14 && all(".agentAuthoritySection", scope).length === 5);
+    const advanced = all(":scope details.agentAuthorityAdvanced", scope);
+    check("securityFormsRetained", fields.length >= 14 && all(".agentAuthoritySection", scope).length === 3 && advanced.length === 2);
     // The localization observer translates aria-label. The sole direct header
     // action is structurally stable in both locales and stays read-only here.
     const refresh = q(":scope > .panelHeader > button", scope);
     const top = await reveal(refresh);
     check("securityRefreshReachable", reachable(top), top);
+    // Grants and consent are folded until someone opens them.
+    if (phase === "security-top") check("securityAdvancedFoldedByDefault", advanced.every((node) => !node.open));
+    for (const node of advanced) if (!node.open) { node.querySelector(":scope > summary").click(); await settle(); }
+    check("securityAdvancedOpensFromItsSummary", advanced.every((node) => node.open));
     const targets = [q(".agentAuthorityGrantForm button", scope), ...all(".agentAuthorityConsentForm button", scope), q("#agent-audit-heading", scope), q(".agentAuthoritySection:last-child", scope)?.lastElementChild];
     const reached = [];
     for (const target of targets) reached.push(await reveal(target));

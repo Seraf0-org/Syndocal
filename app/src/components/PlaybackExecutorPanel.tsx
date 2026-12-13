@@ -51,7 +51,11 @@ export function PlaybackExecutorPanel(props: PlaybackExecutorPanelProps) {
   };
 
   return (
-    <section class="playbackExecutorPanel" aria-label="Playback executors">
+    <section
+      class="playbackExecutorPanel"
+      aria-label="Playback executors"
+      title="Faders assigned to the same Bank share its Back/GO position. Their levels merge HTP; Playback Master scales all Scene-origin intensity without reducing Programmer overrides."
+    >
       <Show
         when={bankAuthority().issue === null}
         fallback={
@@ -163,7 +167,6 @@ export function PlaybackExecutorPanel(props: PlaybackExecutorPanelProps) {
           </For>
         </Show>
       </div>
-      <p class="hint">Faders assigned to the same Bank share its Back/GO position. Their levels merge HTP; Playback Master scales all Scene-origin intensity without reducing Programmer overrides.</p>
       </Show>
     </section>
   );

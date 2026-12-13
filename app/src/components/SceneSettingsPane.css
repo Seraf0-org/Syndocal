@@ -13,22 +13,6 @@
   font-weight: 700;
 }
 
-.sceneFxEditor .sceneFxStepTitle::before,
-.sceneSettingsPane [data-scene-fx-disclosure="targets"] .sceneFxStepTitle::before {
-  content: attr(data-fx-step);
-  display: inline-grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 0;
-  background: var(--theme-accent);
-  color: var(--theme-on-accent);
-  font-size: var(--fs-text);
-  font-weight: 800;
-  line-height: 1;
-}
-
 .sceneFxChannels {
   /* Contains the visually hidden legend below inside the scrolling pane. */
   position: relative;
@@ -39,14 +23,6 @@
   border-radius: var(--ui-radius-card);
   background: var(--ui-surface-panel);
   padding: 6px 8px;
-}
-
-.sceneFxChannelNote {
-  margin: 0;
-  color: var(--theme-muted);
-  font-size: var(--fs-text);
-  line-height: 1.45;
-  text-wrap: pretty;
 }
 
 /* The step title already names the section; keep the feature list's own
@@ -343,6 +319,14 @@
 
 .sceneSettingsPane .sceneFxItemBody > .sceneFxTargetsDisclosure[open] > summary::after {
   content: "Done";
+}
+
+.sceneSettingsPane .sceneFxItemBody > .sceneFxTargetsDisclosure > summary:lang(ja)::after {
+  content: "変更";
+}
+
+.sceneSettingsPane .sceneFxItemBody > .sceneFxTargetsDisclosure[open] > summary:lang(ja)::after {
+  content: "閉じる";
 }
 
 .app .sceneSettingsPane .sceneFxItemBody > .sceneFxEditor {

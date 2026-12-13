@@ -123,7 +123,7 @@ export function VideoClipSlotBankPanel(props: VideoClipSlotBankPanelProps) {
         </div>
         <span class="videoClipSlotRuntimeReadout" role="status">
           <Show when={props.runtime?.transition} fallback={
-            <Show when={props.runtime?.active_slot_id !== null && props.runtime?.active_slot_id !== undefined} fallback="No active slot">
+            <Show when={props.runtime?.active_slot_id !== null && props.runtime?.active_slot_id !== undefined} fallback={props.layer ? "No active slot" : null}>
               Active #{props.runtime?.active_slot_id} · {props.runtime?.playhead_ms ?? 0} ms
             </Show>
           }>

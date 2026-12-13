@@ -1195,8 +1195,6 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
             clipCount={snapshot().video.layers.length}
             selectedClipLabel={selectedVideoClipSlotLayer()?.label ?? null}
             recordingLabel={videoRecordingStatus().active ? "Recording" : videoRecordingStatus().state ?? "Idle"}
-            onOpenLighting={() => selectControlDomain("lighting")}
-            onOpenVideo={() => selectControlDomain("video")}
             onBack={() => void triggerPreviousCue()}
             onGo={() => void triggerNextCue()}
             onRelease={() => {

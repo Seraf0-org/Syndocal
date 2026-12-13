@@ -357,7 +357,6 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
         <header class="videoMixerPaneHeader">
           <div>
             <strong>Clips</strong>
-            <span><span data-no-localize>{props.layerCount}</span> {props.layerCount === 1 ? "layer" : "layers"}</span>
           </div>
           <div class="videoMixerPaneActions">
             <Show when={props.mixer && props.performContext?.renderEffectBrowser}>
@@ -435,7 +434,6 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
           </summary>
           <div class="videoMediaLibrarySurface">
             <div class="videoMediaLibraryActions">
-              <span>Availability is machine-local and never saved in the project.</span>
               <Show when={thumbnailableAssets().length > 0 && (!props.clipGrid.thumbnailsAuthorized || (props.mediaLibrary.thumbnailsAvailable && (props.mediaLibrary.thumbnailsBusy || thumbnailsMissing())))}>
                 <button
                   data-media-library-thumbnail-request
@@ -448,6 +446,7 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
                 </button>
               </Show>
               <button
+                title="Checks the files on this PC. The result is not saved in the project."
                 disabled={!props.mediaLibrary.backendAvailable || props.mediaLibrary.assets.length === 0}
                 onClick={() => void props.mediaLibrary.onVerify(props.mediaLibrary.assets.map((asset) => asset.id))}
               >

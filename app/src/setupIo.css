@@ -280,11 +280,13 @@
   }
 }
 
-/* Large work areas can use six columns. At owner width the four-column rail
-   balances seven connection cards as 4 + 3 instead of leaving DJ Link alone. */
-@container setup-io-deck (min-width: 1480px) {
+/* Every connection sits on one row as soon as its name and state fit. DJ Link
+   is the seventh card and only exists when it is installed. */
+@container setup-io-deck (min-width: 1140px) {
   .setupIoPanel[data-io-layout="operator"] .setupIoConnectionCards {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
   }
 }
 

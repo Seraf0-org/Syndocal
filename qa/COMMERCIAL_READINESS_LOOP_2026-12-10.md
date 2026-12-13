@@ -861,3 +861,54 @@ The four gates noted above as failing on the parent commit were diagnosed:
   - the Value hint and the Colour Mapping media note are read from the tooltip.
 - `--ui-density-batch4-only`, listed above as failing on the parent, passes:
   the Excl label no longer clips.
+- Whole-app pass for rows that say nothing new (owner: use all of Daslight as
+  the reference, not only its Colour editor):
+  - Control > Both: the header repeated the tab and offered Open Lighting /
+    Open Video beside the tabs that do the same. The output states from the
+    footer now sit in that header and the footer row is gone.
+  - Control > Timeline: one clock instead of two; the card keeps length,
+    remaining time, the seek bar and its keys.
+  - Edit > Video: the Media Library line shares the clip header, so the Clip
+    Bank's layer, Import and first slots show at 1280x752. Below 741px height
+    the fixed short-desk rows are unchanged.
+  - Edit > Timeline: the Sources explanation moved to hover. "Timeline click
+    controls" was the lane for clicked sources, and its Japanese text called it
+    metronome settings; it is now "Lane for clicked sources".
+  - Stage: with no saved selection the list is only its + key.
+  - Setup > I/O: every connection card sits on one row from 1140px of width.
+  - Scene FX targets: the summary is not repeated inside the open section, and
+    an FX with no channel to choose has no empty "Channels" box.
+  - Programmer, Palettes, Playback executors and MTC explain themselves on
+    hover.
+- Acceptance changes for that pass: the Both checks use the Lighting and Video
+  tabs instead of the removed duplicate buttons, and look for the output states
+  in the pane header instead of the footer.
+- Defects that pass uncovered, both older than it: on desks up to 1366x768
+  the open Media Library covered the line that closes it, and the closed
+  Import Media key showed through the catalog and took clicks meant for it on
+  the smallest window. The catalog now ends above its line there, and only an
+  open menu is raised.
+- Checks that had fallen behind earlier approved changes and failed on the
+  parent commit too, brought up to the current screens:
+  - I/O DMX zone: 14 controls, since Refresh status was removed.
+  - Security: three sections plus two folds. The check now also requires the
+    folds to start closed and to open from their summaries.
+  - Colour FX: pick the plain palette flow before its algorithm, which only
+    shows there.
+  - Timeline Tools: select each tab before measuring its section, and find the
+    loop keys inside Tools on narrow windows.
+  - Timeline Sources: the shelf fills the pane it is given (it used to be
+    required to stay shorter than the pane).
+  - Timeline authority: output ownership status is a known read at start-up.
+    Any other new call still fails.
+  - Edit > Video at 2560x1440: the monitor share is measured over the rows it
+    shares with the clip desk, without the fixed header and divider. The layout
+    is the same as the parent.
+  - Sync: the fixture starts with output on, so the state shown in the Enable
+    Output slot is what must be 44px high.
+  - Chaser and Move: direction and path shape are drop-downs now; the checks
+    still require every choice (5, 3 and 8) and the same toggles and inputs.
+  - Workspace split: moving a splitter changes no project data, so its reload
+    must not prompt. Five transport keys share the title-bar row, with the
+    other three in the Tools menu. The status toggle is opened on the Lighting
+    desk, where it lives, and must show its named region.

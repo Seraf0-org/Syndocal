@@ -1167,7 +1167,7 @@ try {
     // preserving all original 44px controls and fixture/Follow/Audio guards.
     const targetProof = [];
     const toolsStates = {};
-    for (const [tool, selector] of [['bank', '.timelinePerformanceEditor [data-timeline-bank]'], ['audio', '.timelinePerformanceEditor .timelineCueAudioEditor'], ['phases', '.timelinePerformanceEditor .timelinePhaseEditor'], [null, '.timelineOperatorBar > .timelineLoopControls']]) {
+    for (const [tool, selector] of [['bank', '.timelinePerformanceEditor [data-timeline-bank]'], ['audio', '.timelinePerformanceEditor .timelineCueAudioEditor'], ['phases', '.timelinePerformanceEditor .timelinePhaseEditor'], [null, ':is(.timelineOperatorBar, .timelineToolsDisclosurePanel) > .timelineLoopControls']]) {
       diagnosticPhase("Tools " + (tool ?? "loop") + " selection");
       if (tool) {
         assert.equal(await click(client, '[data-timeline-tools-tab="' + tool + '"]'), true, 'Select Timeline Tools ' + tool);

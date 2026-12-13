@@ -564,6 +564,19 @@
   grid-template-columns: auto minmax(0, 1fr);
 }
 
+/* "HSV shortest" is the long one of the two. */
+.app .sceneSettingsPane .sceneFxEditor .colorEffectModeGrid.colorEffectFlowRow > label + label:has(> select) {
+  flex-basis: calc(56% - 8px);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorEffectModeGrid.colorEffectFlowRow > label:has(+ label) {
+  flex-basis: calc(44% - 8px);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorEffectModeGrid.colorEffectFlowRow > label:not(:only-child) > select {
+  padding-inline-start: 8px;
+}
+
 .app .sceneSettingsPane .sceneFxEditor .colorEffectModeGrid.colorEffectFlowRow > label:only-child:has(> select) {
   grid-template-columns: minmax(0, 1fr) minmax(0, 58%);
 }

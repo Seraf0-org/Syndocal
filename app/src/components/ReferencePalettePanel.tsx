@@ -25,7 +25,10 @@ export function ReferencePalettePanel(props: ReferencePalettePanelProps) {
         <span>{props.palettes.length} reference palette(s)</span>
         <span class="status">LIVE LINK</span>
       </div>
-      <div class="referencePaletteCreate">
+      <div
+        class="referencePaletteCreate"
+        title={`Capture reads the current values from ${props.captureFixtureLabel ?? "the selected fixture"}. Apply targets ${props.targetLabel} (${props.targetFixtureCount} fixture(s)). Cue references resolve the latest palette value on every GO.`}
+      >
         <label>
           Label
           <input
@@ -48,9 +51,6 @@ export function ReferencePalettePanel(props: ReferencePalettePanelProps) {
           Capture
         </button>
       </div>
-      <p class="hint">
-        Capture reads the current values from {props.captureFixtureLabel ?? "the selected fixture"}. Apply targets {props.targetLabel} ({props.targetFixtureCount} fixture(s)). Cue references resolve the latest palette value on every GO.
-      </p>
       <div class="referencePaletteList">
         <Show when={props.palettes.length === 0}>
           <p class="empty">No palettes. Select a fixture, choose a kind, then Capture.</p>

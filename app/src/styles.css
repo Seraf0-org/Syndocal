@@ -2380,7 +2380,7 @@ h3 {
 
 .controlBothPanel {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
 }
@@ -2421,8 +2421,7 @@ h3 {
 .controlBothCardHeader,
 .controlBothMonitorReadout,
 .controlBothCueReadout,
-.controlBothVideoTruth,
-.controlBothFooter {
+.controlBothVideoTruth {
   display: grid;
   gap: 8px;
 }
@@ -2435,7 +2434,7 @@ h3 {
 .controlBothTransportState,
 .controlBothMonitorReadout span,
 .controlBothVideoTruth span,
-.controlBothFooter {
+.controlBothOutputs {
   color: var(--muted, var(--theme-dim));
   font-size: var(--fs-text);
 }
@@ -2513,14 +2512,13 @@ h3 {
   font-size: var(--fs-text);
 }
 
-.controlBothFooter {
+.controlBothOutputs {
   display: flex;
   flex-wrap: wrap;
-  column-gap: 16px;
+  gap: 2px 16px;
   align-items: center;
-  min-height: 34px;
-  padding: 6px 12px;
-  border-top: 1px solid var(--theme-line-strong);
+  justify-content: flex-end;
+  padding: 4px 8px;
 }
 
 @media (max-width: 900px) {
@@ -27544,6 +27542,26 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   grid-row: 2;
 }
 
+/* Nothing saved yet: the list is only its + key, and the stage gets the width. */
+.mappingPersistentStage > .mappingStageViewport.controlStageViewport:has(> .controlStageSelections[data-selection-count="0"]) {
+  grid-template-columns: 30px minmax(0, 1fr) 30px;
+}
+
+.controlStageSelections[data-selection-count="0"] {
+  border: 0;
+  background: none;
+}
+
+.controlStageSelections[data-selection-count="0"] .controlStageSelectionsHeader {
+  justify-content: center;
+  border-bottom: 0;
+  padding: 0;
+}
+
+.controlStageSelections[data-selection-count="0"] :is(.controlStageSelectionsHeader strong, .controlStageSelectionNames) {
+  display: none;
+}
+
 .controlStagePickTools {
   display: flex;
   flex-direction: column;
@@ -35857,7 +35875,6 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
 }
 
 .sceneEffectTargetSummary span,
-.effectFeaturesHint,
 .sceneEffectTargetNotice {
   margin: 0;
   color: var(--theme-dim);
@@ -37058,6 +37075,12 @@ a[href]:focus-visible,
   min-width: 0;
 }
 
+/* Only an open menu sits above the rest; a closed one must not poke through
+   the Media Library catalog. */
+.videoControlPanelMixer .videoMixerClipPane .videoMixerPaneHeader .videoMixerSourceDisclosure:not([open]) {
+  z-index: auto;
+}
+
 .videoControlPanelMixer .videoMixerClipPane .videoMixerPaneHeader .videoMixerSourceDisclosure > summary {
   display: flex;
   align-items: center;
@@ -37721,6 +37744,38 @@ html .app .layoutSharedWorkspace.layoutControl.controlModeMixer
   min-width: 0;
   border-bottom: 1px solid var(--ray-border);
   background: var(--theme-panel);
+}
+
+/* The library opens as its own popup, so its closed line shares the pane's
+   header with the clip actions instead of taking a second one. Media work in
+   progress sits between the two and keeps the separate line, and so does the
+   short desk, whose rows are fixed below 741px. */
+@media (min-height: 741px) {
+  .videoControlPanelMixer .videoMixerClipPane > .videoMixerPaneHeader:has(+ .videoMediaLibraryRail) {
+    height: 48px;
+    min-height: 48px;
+    padding-block: 1px;
+  }
+
+  .videoControlPanelMixer .videoMixerClipPane > .videoMixerPaneHeader:has(+ .videoMediaLibraryRail) > :first-child {
+    visibility: hidden;
+  }
+
+  .videoControlPanelMixer .videoMixerClipPane > .videoMixerPaneHeader + .videoMediaLibraryRail {
+    margin-top: -47px;
+    border-bottom: 0;
+    background: transparent;
+    pointer-events: none;
+  }
+
+  .videoControlPanelMixer .videoMixerClipPane > .videoMixerPaneHeader + .videoMediaLibraryRail > * {
+    pointer-events: auto;
+  }
+
+  .videoControlPanelMixer .videoMixerClipPane > .videoMixerPaneHeader + .videoMediaLibraryRail > summary {
+    width: fit-content;
+    max-width: 45%;
+  }
 }
 
 .videoMediaLibraryRail > summary {
@@ -38863,27 +38918,8 @@ html .app .layoutSharedWorkspace.layoutControl.controlModeMixer
   min-height: 44px;
 }
 
-@media (max-width: 900px) {
-  .layoutSharedWorkspace.layoutControl.controlModeLive
-    .controlContextPane
-    > .timelineExternalSourceShelf
-    > .timelineExternalSourceShelfHeader
-    p {
-    display: none;
-  }
-}
-
-.timelineExternalSourceShelfHeader h3,
-.timelineExternalSourceShelfHeader p {
-  margin: 0;
-}
-
 .timelineExternalSourceShelfHeader h3 {
-  font-size: var(--fs-text);
-}
-
-.timelineExternalSourceShelfHeader p {
-  color: var(--theme-muted);
+  margin: 0;
   font-size: var(--fs-text);
 }
 
@@ -39796,6 +39832,16 @@ button.timelineExternalSourceCard:active,
   max-height: min(340px, calc(100% - 100px));
 }
 
+/* On a low desk the open catalog would cover the line that closes it, so it
+   ends above the clip header there. */
+@media (min-height: 641px) and (max-height: 900px) {
+  .app:not(.paneWindow-mixer) .layoutSharedWorkspace.layoutControl.controlModeMixer
+    > .videoControlPanelMixer .videoMediaLibrarySurface {
+    top: 8px;
+    max-height: min(340px, calc(61% - 14px));
+  }
+}
+
 .app:not(.paneWindow-mixer) .layoutSharedWorkspace.layoutControl.controlModeMixer
   > .videoControlPanelMixer .videoMediaLibraryRail > summary,
 .app:not(.paneWindow-mixer) .layoutSharedWorkspace.layoutControl.controlModeMixer
@@ -39845,8 +39891,9 @@ button.timelineExternalSourceCard:active,
 }
 
 .videoClipSlotBankHeader > div {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
 }
 

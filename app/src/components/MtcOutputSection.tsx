@@ -86,9 +86,8 @@ export function MtcOutputSection(props: MtcOutputSectionProps) {
 
   return (
     <details class="ioDisclosure mtcOutputSection" data-io-disclosure="mtc-output">
-      <summary>MTC output (optional)</summary>
+      <summary title="Sends MIDI Time Code that follows the Timeline to another device. Only a PC whose output is armed sends.">MTC output (optional)</summary>
       <div class="ioDisclosureBody">
-        <p class="hint">Sends MIDI Time Code that follows the Timeline to another device. Only a PC whose output is armed sends.</p>
         <div class="mtcOutputControls">
           <label>
             MIDI output

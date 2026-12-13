@@ -152,8 +152,6 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
       <div>
         <h2>DMX universes
         </h2>
-        <span>USB-DMX · Art-Net · sACN
-        </span>
       </div>
     </header>
     <div
@@ -385,9 +383,7 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
             <td>
               <Show
                 when={transport() === "Usb"}
-                fallback={
-                  <span>Edit the destination in the new row, then Apply.
-                  </span>}>
+                >
                 <select
                   data-usb-dmx-cable-device
                   aria-label="USB-DMX device"
@@ -414,6 +410,7 @@ export function DmxOutputConfigPanel(props: DmxOutputConfigPanelProps) {
                 <button
                   class="primary"
                   data-dmx-universe-add-button
+                  title={transport() === "Usb" ? undefined : "Edit the destination in the new row, then Apply."}
                   disabled={busy() || (transport() === "Usb" ? (!selectedPort() || usb().length >= 4 || !props.usbDmxUniverses || props.usbDmxUniversesStale) : network().length >= 256)}
                   onClick={add}>Add
                 </button>

@@ -62,22 +62,25 @@
 
 /* Prefixed to outrank the generic .sceneFxEditor dock grid in styles.css,
    which loads after component stylesheets. */
-.sceneSettingsPane .sceneFxEditor .effectActionDock {
+.sceneSettingsPane .sceneFxEditor .effectSubmitActions {
   position: sticky;
   z-index: 3;
   bottom: 0;
+}
+
+.sceneSettingsPane .sceneFxEditor .effectActionDock {
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 4px;
   padding: 5px 7px;
 }
 
 /* One row: what is being edited, Save, Cancel. */
-.sceneSettingsPane .sceneFxEditor .effectActionDock .effectSubmitActions {
+.sceneSettingsPane .sceneFxEditor .effectSubmitActions {
   grid-template-columns: minmax(0, 1fr) minmax(120px, auto) minmax(90px, auto);
   align-items: center;
 }
 
-.sceneSettingsPane .sceneFxEditor .effectActionDock .effectEditBadge {
+.sceneSettingsPane .sceneFxEditor .effectSubmitActions .effectEditBadge {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -136,9 +139,9 @@
 }
 
 /* On short desks the Scene Settings column is only ~220 px tall; a pinned
-   dock would cover half of it, so it returns to the end of the form there. */
-@media (max-height: 860px) {
-  .sceneSettingsPane .sceneFxEditor .effectActionDock {
+   save bar would cover too much, so it returns to the end of the form there. */
+@media (max-height: 700px) {
+  .sceneSettingsPane .sceneFxEditor .effectSubmitActions {
     position: static;
   }
 }
@@ -163,7 +166,7 @@
   color: var(--theme-on-preview);
 }
 
-.sceneSettingsPane .sceneFxEditor .effectActionDock .effectSubmitActions:has(> .effectOutputModeBadge) {
+.sceneSettingsPane .sceneFxEditor .effectSubmitActions:has(> .effectOutputModeBadge) {
   grid-template-columns: auto minmax(0, 1fr) minmax(120px, auto) minmax(90px, auto);
 }
 
@@ -251,104 +254,6 @@
   overflow: visible;
   overflow-wrap: anywhere;
   white-space: normal;
-}
-
-/* Point lists belong to the Scene Settings scrollport, including MOVE's
-   formerly height-limited inspector and VALUE/CURVE's 168px lists. */
-.sceneSettingsPane .sceneFxEditor .moveEffectEditorPanel {
-  grid-template-rows: auto auto;
-  height: auto;
-  overflow: visible;
-}
-
-.sceneSettingsPane .sceneFxEditor .moveEffectEditorSurface,
-.sceneSettingsPane .sceneFxEditor .moveEffectInspector,
-.sceneSettingsPane .sceneFxEditor .moveEffectPointPanel {
-  overflow: visible;
-}
-
-.sceneSettingsPane .sceneFxEditor .moveEffectInspector,
-.sceneSettingsPane .sceneFxEditor .moveEffectPointPanel {
-  grid-template-rows: none;
-  grid-auto-rows: max-content;
-}
-
-.sceneSettingsPane .sceneFxEditor .moveEffectPointList {
-  max-height: none;
-  overflow: visible;
-}
-
-/* A 29px action track cannot contain the pane's existing 40px buttons.
-   Keep those targets and put numerical fields on the following row. */
-.sceneSettingsPane .sceneFxEditor .valueEffectPointPanel .moveEffectPointRow {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.sceneSettingsPane .sceneFxEditor .valueEffectPointPanel .moveEffectPointRow > .moveEffectPointSelect {
-  grid-column: 1;
-  grid-row: 1;
-}
-
-.sceneSettingsPane .sceneFxEditor .valueEffectPointPanel .moveEffectPointRow > .moveEffectPointAction {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: end;
-}
-
-.sceneSettingsPane .sceneFxEditor .moveEffectPointPanel .moveEffectPointRow {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-}
-
-.sceneSettingsPane .sceneFxEditor .moveEffectPointPanel .moveEffectPointRow > .moveEffectPointSelect {
-  grid-column: 1 / span 3;
-  grid-row: 1;
-}
-
-.sceneSettingsPane .sceneFxEditor .moveEffectPointPanel .moveEffectPointRow > label {
-  grid-column: span 3;
-}
-
-.sceneSettingsPane .sceneFxEditor .moveEffectPointPanel .moveEffectPointRow > .moveEffectPointAction {
-  grid-row: 1;
-  justify-self: end;
-}
-
-/* Keep colour and hex first; position needs a readable numerical field rather
-   than sharing the 40px action columns on a narrow Scene Settings pane. */
-.sceneSettingsPane .sceneFxEditor .colorEffectStopRow {
-  grid-template-columns: 16px 40px minmax(0, 1fr) repeat(3, 40px);
-}
-
-.sceneSettingsPane .sceneFxEditor .colorEffectStopNumber {
-  grid-column: 1;
-  grid-row: 1;
-}
-
-.sceneSettingsPane .sceneFxEditor .colorEffectStopPicker {
-  grid-column: 2;
-  grid-row: 1;
-}
-
-.sceneSettingsPane .sceneFxEditor .colorEffectStopHex {
-  grid-column: 3 / -1;
-  grid-row: 1;
-}
-
-.sceneSettingsPane .sceneFxEditor .colorEffectStopPosition {
-  grid-column: 1 / span 3;
-  grid-row: 2;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
-}
-
-.sceneSettingsPane .sceneFxEditor .colorEffectStopPosition > span {
-  overflow: visible;
-  white-space: normal;
-}
-
-.sceneSettingsPane .sceneFxEditor .colorEffectStopAction {
-  grid-row: 2;
 }
 
 /* The scroller and the FX toolbar share the main column; the toolbar never
@@ -654,7 +559,7 @@
 .app .sceneSettingsPane .sceneFxAddMenuBody .effectFamilyChooser button[aria-pressed="true"] {
   grid-template-columns: minmax(0, 1fr);
   justify-items: start;
-  min-height: 40px;
+  min-height: 40px !important;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -690,9 +595,8 @@
   display: none;
 }
 
-/* Scene, Props and Cue surfaces follow Daslight's calm flat setting list:
-   one setting per row (label left, compact control right), separated only by
-   thin horizontal lines between groups, with no card boxes or header bands. */
+/* Scene, Props and Cue rows: label left, compact control right. The titled
+   panels that group them are in PaneSection.css. */
 .app .sceneSettingsPane[data-scene-settings-surface="contents"] .sceneSettingsScroller,
 .app .sceneSettingsPane[data-scene-settings-surface="settings"] .sceneSettingsScroller,
 .app .sceneSettingsPane[data-scene-settings-surface="details"] .sceneSettingsScroller {
@@ -712,21 +616,6 @@
   padding: 0;
 }
 
-.sceneSettingsPane .scenePropGroup {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  padding: 6px 10px;
-}
-
-.sceneSettingsPane .scenePropGroup + .scenePropGroup {
-  border-top: 1px solid var(--ui-border);
-}
-
-.sceneSettingsPane .scenePropGroupFlush {
-  padding: 0;
-}
-
 .app .sceneSettingsPane .scenePropRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(108px, 144px);
@@ -737,23 +626,9 @@
   color: var(--theme-text);
 }
 
-/* Two short fields per row; each half keeps label-left, value-right. */
-.app .sceneSettingsPane .scenePropPair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 12px;
-  min-width: 0;
-}
-
-.app .sceneSettingsPane .scenePropPair > .scenePropRow {
-  grid-template-columns: minmax(0, 1fr) minmax(64px, 96px);
-}
-
-.app .sceneSettingsPane .scenePropToggleStrip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
-  gap: 2px 12px;
-  min-width: 0;
+/* Names need more room than numbers. */
+.app .sceneSettingsPane .scenePropRow:has(> select) {
+  grid-template-columns: minmax(0, 1fr) minmax(108px, 62%);
 }
 
 .app .sceneSettingsPane .scenePropRow > span:first-child {
@@ -795,25 +670,6 @@
 .app .sceneSettingsPane .sceneDetailsSurface textarea:focus-visible {
   border-color: var(--theme-focus);
   outline: none;
-}
-
-.app .sceneSettingsPane .scenePropColorControl {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.app .sceneSettingsPane .scenePropColorControl > input[type="color"] {
-  width: 44px;
-  min-width: 44px;
-  height: 32px;
-  padding: 3px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-control);
-  cursor: pointer;
 }
 
 .app .sceneSettingsPane .scenePropGhostButton {
@@ -949,20 +805,6 @@
   border-top: 1px solid var(--ui-border);
   padding: 8px 10px 10px;
   gap: 6px;
-}
-
-.app .sceneSettingsPane .sceneRuntimeHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--theme-muted);
-}
-
-.app .sceneSettingsPane .sceneRuntimeLiveTag {
-  color: var(--cue-identity-text);
-  font-weight: 700;
-  letter-spacing: 0.04em;
 }
 
 /* Cue surface: flat disclosures separated by thin horizontal lines, no card boxes. */
@@ -1162,4 +1004,18 @@
 .app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings button:disabled {
   color: var(--theme-dim);
   opacity: 0.45;
+}
+
+/* Runtime controls use the same 32px lines as the rest of the pane. */
+.app .sceneSettingsPane .cueLiveModifierModeRow {
+  grid-template-columns: 48px repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.app .sceneSettingsPane .cueLiveModifierModeRow > select {
+  grid-column: auto;
+  width: 100%;
+  min-height: 32px;
+  border: 0;
+  background-color: var(--ui-surface-control);
 }

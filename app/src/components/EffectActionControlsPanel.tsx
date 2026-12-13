@@ -30,7 +30,9 @@ interface EffectActionControlsPanelProps {
 
 export function EffectActionControlsPanel(props: EffectActionControlsPanelProps) {
   return (
+    <>
     <div class="effectActionDock">
+      <h4>Output</h4>
       <Show when={props.showLightRange}>
         <div class="split">
           <label>
@@ -83,6 +85,8 @@ export function EffectActionControlsPanel(props: EffectActionControlsPanelProps)
           <option value="Multiply">Multiply</option>
         </select>
       </label>
+    </div>
+      {/* Stays in view while the settings above scroll. */}
       <div class="effectSubmitActions" data-effect-dirty={props.dirty ? "true" : undefined}>
         <Show when={props.outputMode}>
           {(mode) => (
@@ -97,16 +101,12 @@ export function EffectActionControlsPanel(props: EffectActionControlsPanelProps)
             </span>
           )}
         </Show>
-        <Show when={props.editingLabel}>
-          {(label) => (
-            <span class="effectEditBadge" title={`Editing ${label()}`}>
-              <Show when={props.dirty}>
-                <span class="effectUnsavedMark" data-effect-unsaved title="Unsaved changes">Unsaved</span>{" "}
-              </Show>
-              Editing {label()}
-            </span>
-          )}
-        </Show>
+        {/* The open FX's header already names what is being edited. */}
+        <span class="effectEditBadge" title={props.editingLabel ? `Editing ${props.editingLabel}` : undefined}>
+          <Show when={props.dirty}>
+            <span class="effectUnsavedMark" data-effect-unsaved title="Unsaved changes">Unsaved</span>
+          </Show>
+        </span>
         <button class="primary" onClick={() => void props.onSubmitEffect()} disabled={props.addDisabled}>
           {props.submitLabel}
         </button>
@@ -114,6 +114,6 @@ export function EffectActionControlsPanel(props: EffectActionControlsPanelProps)
           <button onClick={props.onCancelEdit} disabled={props.dirty === false} title={props.dirty === false ? "No unsaved changes" : undefined}>Cancel Edit</button>
         </Show>
       </div>
-    </div>
+    </>
   );
 }

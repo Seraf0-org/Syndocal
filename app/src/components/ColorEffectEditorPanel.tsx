@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { buildColorGradient } from "../effectVisualization";
 import { DASLIGHT_FX_PALETTE_MAX_STOPS, DASLIGHT_FX_PALETTE_MIN_STOPS } from "../fxColorPalettes";
 import type {
@@ -10,8 +10,11 @@ import type {
   ColorEffectStop,
 } from "../types";
 import { defaultSpatialRecipe } from "../spatialRecipeCompatibility";
+import { FxClockSelect, FxFold } from "./FxEditorControls";
 
 export interface ColorEffectEditorPanelProps {
+  /** Saved palettes, shown under the swatches they load into. */
+  library?: JSX.Element;
   stops: ColorEffectStop[];
   algorithm: ColorEffectAlgorithm;
   interpolation: ColorEffectInterpolation;
@@ -211,9 +214,6 @@ const mixColor = (first: ColorEffectColor, second: ColorEffectColor): ColorEffec
   blue: Math.round((first.blue + second.blue) / 2),
 });
 
-const nearlyEqual = (first: number | null, second: number | null) =>
-  first === null || second === null ? first === second : Math.abs(first - second) < 0.001;
-
 export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
   const orderedStops = createMemo(() =>
     props.stops
@@ -351,17 +351,6 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
   const gradientCss = createMemo(() => buildColorGradient(orderedStops(), props.interpolation));
 
   const spreadPercent = createMemo(() => Math.round(clampSpread(props.fixtureSpread) * 100));
-  const clockSummary = createMemo(() =>
-    props.clockSyncBeats === null
-      ? `${Math.max(10, Math.round(props.periodMs))} ms free`
-      : `${props.clockSyncBeats} beat sync`,
-  );
-
-  const beatPeriodMs = (beats: number) => {
-    const bpm = Number.isFinite(props.bpm) && props.bpm > 0 ? props.bpm : 120;
-    return Math.max(10, Math.round((60_000 / bpm) * beats));
-  };
-
   const publishStops = (stops: ColorEffectStop[]) => {
     props.onStops(stops.map(normalizedStop).sort((first, second) => first.position - second.position));
   };
@@ -435,6 +424,34 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
 
   return (
     <section class="colorEffectEditor" aria-label="Color effect editor">
+      {/* Daslight's order: what kind of FX, how it looks, then its settings. */}
+      <div class="colorEffectModeGrid">
+        <label>
+          Beam-space pattern
+          <select
+            data-color-spatial-select
+            value={spatialKind()}
+            aria-label="Color beam-space pattern"
+            onInput={(event) => selectSpatialKind(event.currentTarget.value as ColorSpatialKind)}
+          >
+            <option value="PaletteFlow">Palette flow</option>
+            <option value="KnightRider">Knight Rider</option>
+            <option value="Burst">Burst</option>
+            <option value="Sweep">Sweep</option>
+            <option value="RandomFill">Random fill</option>
+            <option value="Sparkle">Sparkle</option>
+            <option value="Spiral">Spiral mapping</option>
+            <option value="Butterfly">Butterfly mapping</option>
+            <option value="Plasma">Plasma</option>
+            <option value="ColorRainbow">Rainbow strip</option>
+            <option value="Rainbow">Rainbow mapping</option>
+            <option value="Grid" disabled={spatialKindUnavailable("Grid")}>Grid mapping</option>
+            <option value="Lines" disabled={spatialKindUnavailable("Lines")}>Lines mapping</option>
+            <option value="Graph" disabled={spatialKindUnavailable("Graph")}>Graph mapping</option>
+            <option value="Perlin">Perlin mapping</option>
+          </select>
+        </label>
+      </div>
       <fieldset class="colorEffectPalettePanel">
         <legend>Palette stops</legend>
         <div
@@ -552,44 +569,14 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
         <Show when={stopError()}>
           {(error) => <p class="fieldError textPretty" role="alert">{error()}</p>}
         </Show>
+        {props.library}
       </fieldset>
 
       <fieldset class="colorEffectMotionPanel">
         <legend>Color flow</legend>
-        <div class="colorEffectModeGrid">
-          <label>
-            Beam-space pattern
-            <select
-              data-color-spatial-select
-              value={spatialKind()}
-              aria-label="Color beam-space pattern"
-              onInput={(event) => selectSpatialKind(event.currentTarget.value as ColorSpatialKind)}
-            >
-              <option value="PaletteFlow">Palette flow</option>
-              <option value="KnightRider">Knight Rider</option>
-              <option value="Burst">Burst</option>
-              <option value="Sweep">Sweep</option>
-              <option value="RandomFill">Random fill</option>
-              <option value="Sparkle">Sparkle</option>
-              <option value="Spiral">Spiral mapping</option>
-              <option value="Butterfly">Butterfly mapping</option>
-              <option value="Plasma">Plasma</option>
-              <option value="ColorRainbow">Rainbow strip</option>
-              <option value="Rainbow">Rainbow mapping</option>
-              <option value="Grid" disabled={spatialKindUnavailable("Grid")}>Grid mapping</option>
-              <option value="Lines" disabled={spatialKindUnavailable("Lines")}>Lines mapping</option>
-              <option value="Graph" disabled={spatialKindUnavailable("Graph")}>Graph mapping</option>
-              <option value="Perlin">Perlin mapping</option>
-            </select>
-          </label>
-          <Show when={props.spatialPattern}>
-            <div class="effectFormHint textPretty">
-              {props.spatialPattern?.beam_targets?.length
-                ? `${props.spatialPattern.beam_targets.length} imported beam targets`
-                : "Beam targets follow fixture profile channel order."}
-            </div>
-          </Show>
-        </div>
+        <Show when={props.spatialPattern?.beam_targets?.length}>
+          {(count) => <div class="effectFormHint textPretty">{`${count()} imported beam targets`}</div>}
+        </Show>
         <Show when={placedSharedRaster()}>
           <div class="colorEffectModeGrid" data-color-mapping-placement-controls>
             <label>Mapping transform<select value={placementTransform()} onInput={(event) => patchPlacementValues({ vertical_symmetry: event.currentTarget.value === "vertical", horizontal_symmetry: event.currentTarget.value === "horizontal" })}><option value="none">None</option><option value="vertical">Vertical symmetry</option><option value="horizontal">Horizontal symmetry</option></select></label>
@@ -754,10 +741,17 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
             </select>
           </label>
         </div>
-        <div class="colorEffectClockHeader">
-          <strong>Clock</strong>
-          <span class="tabularNums">{clockSummary()}</span>
-        </div>
+        <div class="colorEffectModeGrid">
+        <label class="colorEffectClockSelect">
+          Beat sync
+          <FxClockSelect
+            label="Color effect clock sync presets"
+            presets={clockSyncBeatPresets}
+            beats={props.clockSyncBeats}
+            bpm={props.bpm}
+            onBeats={props.onClockSyncBeats}
+          />
+        </label>
         <label class="colorEffectPeriodInput">
           Period ms
           <input
@@ -772,37 +766,9 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
             }}
           />
         </label>
-        <div class="colorEffectClockPresets" aria-label="Color effect clock sync presets">
-          <For each={clockSyncBeatPresets}>
-            {(preset) => (
-              <button
-                type="button"
-                class={nearlyEqual(props.clockSyncBeats, preset.beats) ? "active" : ""}
-                aria-pressed={nearlyEqual(props.clockSyncBeats, preset.beats)}
-                onClick={() => props.onClockSyncBeats(preset.beats)}
-              >
-                <strong>{preset.label}</strong>
-                <span class="tabularNums">{preset.beats === null ? "manual" : `${beatPeriodMs(preset.beats)} ms`}</span>
-              </button>
-            )}
-          </For>
-        </div>
-        <div class="moveEffectClockPresets" aria-label="Color quick looks" data-color-quick-looks>
-          <For each={colorQuickLooks}>
-            {(look) => (
-              <button
-                type="button"
-                data-color-quick-look={look.label}
-                title={look.beats === null ? `${look.label}: free-running` : `${look.label}: ${look.beats} beat${look.beats === 1 ? "" : "s"}`}
-                onClick={() => applyQuickLook(look)}
-              >
-                {look.label}
-              </button>
-            )}
-          </For>
         </div>
         <label class="colorEffectSpreadControl">
-          <span>Fixture spread</span>
+          <span>Fixture spread %</span>
           <input
             type="range"
             min="0"
@@ -822,8 +788,23 @@ export function ColorEffectEditorPanel(props: ColorEffectEditorPanelProps) {
             aria-label="Fixture color phase spread percent"
             onChange={(event) => props.onFixtureSpread(clampSpread(Number(event.currentTarget.value) / 100))}
           />
-          <strong aria-hidden="true">%</strong>
         </label>
+        <FxFold name="presets" label="Presets">
+          <div class="fxPresetList" aria-label="Color quick looks" data-color-quick-looks>
+            <For each={colorQuickLooks}>
+              {(look) => (
+                <button
+                  type="button"
+                  data-color-quick-look={look.label}
+                  title={look.beats === null ? `${look.label}: free-running` : `${look.label}: ${look.beats} beat${look.beats === 1 ? "" : "s"}`}
+                  onClick={() => applyQuickLook(look)}
+                >
+                  {look.label}
+                </button>
+              )}
+            </For>
+          </div>
+        </FxFold>
       </fieldset>
     </section>
   );

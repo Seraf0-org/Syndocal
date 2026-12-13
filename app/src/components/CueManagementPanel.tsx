@@ -28,6 +28,7 @@ import type { TimelineCueDragPoint } from "../timelineCueDrag";
 import { CueCapturePreviewPanel, type CueCapturePreviewModel } from "./CueCapturePreviewPanel";
 import { CueEffectRecallEditor } from "./CueEffectRecallEditor";
 import { CueStepEditor } from "./CueStepEditor";
+import { PaneSection } from "./PaneSection";
 
 export type CueCaptureScopeMode = "all" | "lighting" | "effects" | "selectedFixture" | "selectedGroup" | "video";
 
@@ -123,6 +124,19 @@ interface CueManagementPanelProps {
   onMoveTimelineCueDrag: (point: TimelineCueDragPoint) => void;
   onEndTimelineCueDrag: (point: TimelineCueDragPoint, moved: boolean, canceled: boolean) => void;
 }
+
+/** What a scene stores, in words, leaving out everything it has none of. */
+const cueContents = (cue: CueSummary): string[] => {
+  const counted = (count: number, one: string, many: string) =>
+    count > 0 ? [`${count} ${count === 1 ? one : many}`] : [];
+  return [
+    ...counted(cue.targets.length, "fixture", "fixtures"),
+    ...counted((cue.effect_targets ?? []).length, "FX", "FX"),
+    ...counted((cue.steps ?? []).length, "step", "steps"),
+    ...counted(cue.video_targets.length, "video layer", "video layers"),
+    ...counted(cue.video_output_targets.length, "video output", "video outputs"),
+  ];
+};
 
 export function CueManagementPanel(props: CueManagementPanelProps) {
   const [cuePage, setCuePage] = createSignal(0);
@@ -460,11 +474,8 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
       </Show>
       </Show>
       <Show when={props.mode === "scene-settings"}>
-        <details class="cueUpdateSourceTools cueEditOnly" data-cue-update-source-tools>
-          <summary>
-            <span>Update Look source</span>
-            <small>{cueCaptureScopeLabel(props.cueCaptureScope)}</small>
-          </summary>
+        <PaneSection name="look" title="Store from stage">
+          <p class="paneSectionNote">Replaces this scene's look with what is on stage now.</p>
           <div class="cueUpdateSourceForm" data-cue-update-source-form>
             <label>
               Scope
@@ -480,10 +491,29 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                 <option value="video">Video Only</option>
               </select>
             </label>
+            <button
+              type="button"
+              class="cueEditOnly cueUpdateLook"
+              onClick={() => {
+                const cue = stableCues[0];
+                if (cue) void props.onUpdateCue(cue.id, props.cueMetadataDraft(cue).label, props.cueMetadataDraft(cue).fade_ms);
+              }}
+              disabled={
+                stableCues.length === 0
+                || (!props.hasCueSources && props.cueEffectCaptureTargets.length === 0)
+                || Boolean(props.cueCaptureScopeError)
+              }
+            >
+              Update Look
+            </button>
             <Show when={props.cueCaptureScopeError}>
               {(error) => <span class="cueScopeHint invalid">{error()}</span>}
             </Show>
           </div>
+          <details class="cueUpdateSourceTools cueEditOnly" data-cue-update-source-tools>
+            <summary>
+              <span>What will be stored</span>
+            </summary>
           <CueEffectRecallEditor
             id="cue-effect-capture-editor"
             effects={props.cueCaptureEffects}
@@ -502,7 +532,8 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
             selectedFixtureId={props.selectedFixtureId}
             onSelectFixture={props.onSelectFixture}
           />
-        </details>
+          </details>
+        </PaneSection>
       </Show>
       <Show when={cuePageCount() > 1}>
         <nav class="cuePager" aria-label="Cue Page">
@@ -609,6 +640,11 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                 mib_fixture_ids: enabled ? [...fixtureIds, fixtureId] : fixtureIds,
               });
             };
+            const advancedInUse = () =>
+              draft().mib_fixture_ids.length > 0
+              || draft().parts.length > 0
+              || cue.palette_targets.length > 0
+              || Object.values(draft().ifcb_timing).some((value) => value !== null && value !== 0);
             const cueIsActive = () =>
               cue.id === props.activeCueId
               || props.bankAuthority.cueLists.some(
@@ -650,10 +686,25 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                       <span aria-hidden="true" data-no-localize>⠿</span>
                     </button>
                     </Show>
+                    <Show when={props.mode === "scene-settings"}>
+                      <button type="button" class="cueEditOnly" onClick={() => void props.onDuplicateCue(cue)}>Copy</button>
+                      <button type="button" class="cueEditOnly" onClick={() => void props.onRemoveCue(cue.id)}>Remove</button>
+                    </Show>
                   </div>
+                  <Show
+                    when={props.mode === "scene-settings"}
+                    fallback={
                   <span>
                     {`${cue.targets.length} fixture(s) / ${(cue.steps ?? []).length} step(s) / ${cue.video_targets.length} video / ${cue.video_output_targets.length} video output(s) / ${(cue.effect_targets ?? []).length} effect(s) / ${displayNumber(cue.fade_ms, 0)}ms / ${cue.tracking ? "Track" : "Block"}${cue.mark ? " / MIB" : ""}`}
                   </span>
+                    }
+                  >
+                    <span class="cueContentsChips tabularNums" aria-label="Scene contents">
+                      <For each={cueContents(cue)} fallback={<span>Empty scene</span>}>
+                        {(entry) => <span>{entry}</span>}
+                      </For>
+                    </span>
+                  </Show>
                 </div>
                 <Show when={props.mode !== "scene-settings"}>
                 <div class="cueEditRow">
@@ -928,6 +979,17 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   onSave={props.onSetCueSteps}
                   onUseAuthoredBeats={(authored_beats) => commitCueMetadata({ authored_beats })}
                 />
+                {/* Rarely needed: 151 scenes of a real show used none of these
+                    except Effect Recall, which the FX tab already covers. */}
+                <details
+                  class="cueAdvancedGroup"
+                  data-cue-advanced
+                  open={props.mode !== "scene-settings"}
+                >
+                <summary>
+                  <span>Advanced</span>
+                  <small>{advancedInUse() ? "In use" : "Not used"}</small>
+                </summary>
                 <details class="cueMibEditor cueEditOnly">
                   <summary>
                     <span>MIB targets</span>
@@ -1168,6 +1230,10 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   >
                     Save Recall
                   </button>
+                </div>
+                </details>
+                <Show when={props.mode !== "scene-settings"}>
+                <div class="cueActionRow">
                   <button class="cueEditOnly" onClick={() => void props.onDuplicateCue(cue)}>
                     Copy
                   </button>
@@ -1182,7 +1248,6 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   >
                     Update Look
                   </button>
-                  <Show when={props.mode !== "scene-settings"}>
                   <button class="cueLiveGo" onClick={() => void props.onTriggerCue(cue.id)}>GO</button>
                   <button
                     class="cueEditOnly"
@@ -1191,9 +1256,9 @@ export function CueManagementPanel(props: CueManagementPanelProps) {
                   >
                     Block @ Playhead
                   </button>
-                  </Show>
                   <button class="cueEditOnly" onClick={() => void props.onRemoveCue(cue.id)}>Remove</button>
                 </div>
+                </Show>
                 <Show when={props.mode !== "scene-settings"}>
                 <Show when={placements().length > 0}>
                   <div class="cueTimelinePlacements">

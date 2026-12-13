@@ -10,6 +10,7 @@ import {
   type FxColorPaletteDefinition,
 } from "../fxColorPalettes";
 import type { ColorEffectStop, EffectKind, ReferencePaletteSummary } from "../types";
+import { FxFold } from "./FxEditorControls";
 
 export interface FxColorPaletteLibraryPanelProps {
   effectType: EffectKind;
@@ -142,7 +143,11 @@ export function FxColorPaletteLibraryPanel(props: FxColorPaletteLibraryPanelProp
     setStatus(`Removed custom palette ${paletteId}.`);
   });
 
-  return (
+  // Colour FX use the library directly. Other families only use it to add a
+  // separate Colour layer, so it stays one folded row there.
+  const ownsPalette = () => props.effectType === "Color" || props.effectType === "ColorMapping";
+
+  const library = () => (
     <section
       class="fxColorPaletteLibrary"
       aria-label={`Color palettes for ${props.effectType} FX`}
@@ -150,15 +155,6 @@ export function FxColorPaletteLibraryPanel(props: FxColorPaletteLibraryPanelProp
       data-built-in-palette-count={builtinFxColorPalettes.length}
     >
       <header>
-        <div>
-          <strong class="uiMicroLabel">Colour Palette</strong>
-          <span>{builtinFxColorPalettes.length} built-in · {customFxColorPalettes(props.palettes).length} custom</span>
-        </div>
-        <button type="button" class="primary" disabled={busy()} onClick={() => void applyPalette()}>
-          {applyLabel()}
-        </button>
-      </header>
-      <div class="fxColorPalettePickerRow">
         <label>
           Palette
           <select
@@ -183,17 +179,20 @@ export function FxColorPaletteLibraryPanel(props: FxColorPaletteLibraryPanelProp
             </Show>
           </select>
         </label>
-        <div class="fxColorPaletteSwatches" aria-label={`${selectedPalette()?.label ?? "Palette"} colors`}>
-          <For each={selectedPalette()?.stops ?? []}>
-            {(stop, index) => (
-              <span
-                style={{ background: fxPaletteColorToHex(stop.color) }}
-                title={`${Math.round(stop.position * 100)}% ${fxPaletteColorToHex(stop.color)}`}
-                aria-label={`Color ${index() + 1}: ${fxPaletteColorToHex(stop.color)}`}
-              />
-            )}
-          </For>
-        </div>
+        <button type="button" disabled={busy()} onClick={() => void applyPalette()}>
+          {applyLabel()}
+        </button>
+      </header>
+      <div class="fxColorPaletteSwatches" aria-label={`${selectedPalette()?.label ?? "Palette"} colors`}>
+        <For each={selectedPalette()?.stops ?? []}>
+          {(stop, index) => (
+            <span
+              style={{ background: fxPaletteColorToHex(stop.color) }}
+              title={`${Math.round(stop.position * 100)}% ${fxPaletteColorToHex(stop.color)}`}
+              aria-label={`Color ${index() + 1}: ${fxPaletteColorToHex(stop.color)}`}
+            />
+          )}
+        </For>
       </div>
       <details class="fxColorPaletteEditorDisclosure">
         <summary>Edit / create palette</summary>
@@ -277,5 +276,14 @@ export function FxColorPaletteLibraryPanel(props: FxColorPaletteLibraryPanelProp
         </div>
       </details>
     </section>
+  );
+
+  return (
+    <Show
+      when={ownsPalette()}
+      fallback={<FxFold name="colour-layer" label="Add Colour layer">{library()}</FxFold>}
+    >
+      {library()}
+    </Show>
   );
 }

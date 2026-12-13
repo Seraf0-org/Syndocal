@@ -111,6 +111,7 @@ export function CueLiveModifierStrip(props: CueLiveModifierStripProps) {
         <select
           value={effective().direction ?? "Authored"}
           data-cue-live-modifier-direction={props.cue.id}
+          title="Play direction"
           aria-label={`Live direction for Cue ${props.cue.label}`}
           onInput={(event) => apply({ direction: event.currentTarget.value as CueLiveDirection })}
         >
@@ -123,6 +124,7 @@ export function CueLiveModifierStrip(props: CueLiveModifierStripProps) {
           value={effective().segment ?? 0}
           disabled={(props.cue.steps?.length ?? 0) < 2}
           data-cue-live-modifier-segment={props.cue.id}
+          title="Play step"
           aria-label={`Live segment for Cue ${props.cue.label}`}
           onInput={(event) => apply({ segment: Number(event.currentTarget.value) })}
         >

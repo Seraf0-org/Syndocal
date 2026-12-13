@@ -26646,6 +26646,18 @@ function createAppView() {
       onWrapMode: setColorMappingWrapMode,
       onSampling: setColorMappingSampling,
     },
+    lfo: lfoImportedBase() || lfoDaslightCurveSource() || lfoDaslightCustomCurveSource()
+      ? null
+      : {
+          shape: effectShape(),
+          periodMs: effectPeriod(),
+          bpm: snapshot().clock.bpm,
+          clockSyncBeats: effectClockSyncBeats(),
+          phase: effectPhase(),
+          onShape: setEffectShape,
+          onPeriodMs: setEffectPeriod,
+          onClockSyncBeats: setEffectClockSyncPreset,
+        },
     daslightCustomCurve: {
       source: lfoDaslightCustomCurveSource(),
     },
@@ -27445,6 +27457,7 @@ function createAppView() {
           onEndTimelineCueDrag={(point, moved, canceled) => void endTimelineCueDrag(point, moved, canceled)}
         />
       }
+      bpm={snapshot().clock.bpm}
       onSurface={setSceneSettingsSurface}
       onDraft={(patch) => updateCueMetadataDraft(cue(), patch)}
       onSaveMetadata={async () => { await setCueMetadata(cue()); }}

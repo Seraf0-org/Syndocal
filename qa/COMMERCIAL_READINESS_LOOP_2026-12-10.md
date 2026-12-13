@@ -800,5 +800,37 @@ The four gates noted above as failing on the parent commit were diagnosed:
   the page must now leave without a beforeunload prompt (it expected one).
   The old value was only reached because Undo had failed, leaving the move
   unsaved; with the move undone there is nothing to lose.
-- Still failing on the parent with identical failed checks:
-  `--scene-settings-only` (six settings-desk checks).
+- Scene settings pane (Scene, FX, Props, Cue): owner feedback was that the
+  pane read as flat, unorganized HTML, that the Cue tab showed information
+  nobody needs, and that the lower half of the FX editors was weak, with
+  Daslight as the reference. Every tab is now a stack of titled panels.
+  - FX: one setting per 32px line, two short numbers may share a line, beat
+    sync is a dropdown beside the period, and presets, points and orders fold
+    into one line each. The Colour palette library sits under the swatches it
+    loads into. Level, phase and blend form an Output panel; only the Save bar
+    stays pinned, instead of the whole dock covering the form. A plain LFO now
+    has an editor (shape, beat sync, period); it had none.
+  - Scene: the runtime controls come first while the scene plays, a bar drawn
+    to scale shows wait, fade and hold over its four fields, and the identity
+    colour has one-press swatches.
+  - Props: Playback, Location and Notes. Tracking, Mark and Flash each say
+    what they do.
+  - Cue: what the scene stores is listed without its zero counts, storing from
+    the stage says what it does, and MIB, IFCB, Parts, Reference Palettes and
+    Effect Recall share one closed Advanced fold. VL2027 uses the first four
+    in none of its 151 scenes.
+- `--scene-settings-only` (six checks failing on the parent) passes.
+  Acceptance changes, all following the layout above:
+  - the pane's row floor is 32px (owner decision 2026-12-12); the family menu
+    and the Save bar keep their 40px floor;
+  - the Cue checks open the Advanced fold by its summary, after asserting it
+    starts closed, before they measure IFCB and Effect Recall;
+  - Update Look and Save Recall are in different panels, so each is scrolled
+    to and then must be fully visible; before, both were measured at one
+    scroll position;
+  - `check-fx-scroll-browser` opens the Points fold, after asserting it
+    starts closed; its measurements are unchanged.
+- Failing on the parent with the same result, not touched here:
+  `--scene-block-only` (the 500-block Timeline overview has 4242 nodes
+  against a 3500 budget) and `--ui-density-batch4-only` (the "Excl" badge on
+  an Edit matrix card is squeezed to 17px and clips).

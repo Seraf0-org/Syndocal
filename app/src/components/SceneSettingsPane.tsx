@@ -28,6 +28,7 @@ import { DaslightCustomCurvePanel } from "./DaslightCustomCurvePanel";
 import { EffectActionControlsPanel } from "./EffectActionControlsPanel";
 import { EffectFeatureEditorPanel } from "./EffectFeatureEditorPanel";
 import { FxColorPaletteLibraryPanel } from "./FxColorPaletteLibraryPanel";
+import { LfoEffectEditorPanel } from "./LfoEffectEditorPanel";
 import { MappingEffectEditorPanel } from "./MappingEffectEditorPanel";
 import { MoveEffectEditorPanel } from "./MoveEffectEditorPanel";
 import { SceneEffectTargetEditor } from "./SceneEffectTargetEditor";
@@ -37,6 +38,10 @@ import {
 } from "./EffectFamilyChooser";
 import { ValueEffectEditorPanel } from "./ValueEffectEditorPanel";
 import "./SceneSettingsPane.css";
+import "./FxEditor.css";
+import "./PaneSection.css";
+import { PaneSection } from "./PaneSection";
+import { SceneTimingBar } from "./SceneTimingBar";
 
 export type SceneSettingsSurface = "contents" | "fx" | "settings" | "details";
 
@@ -52,6 +57,8 @@ export interface SceneEffectEditorModel {
   curve: ComponentProps<typeof CurveEffectEditorPanel>;
   mapping: ComponentProps<typeof MappingEffectEditorPanel>;
   colorMapping: ComponentProps<typeof ColorMappingEffectEditorPanel>;
+  /** Null for imported LFOs, whose stored waveform must be kept as it is. */
+  lfo: ComponentProps<typeof LfoEffectEditorPanel> | null;
   daslightCustomCurve: {
     source: DaslightCustomCurveSource | null;
   };
@@ -73,6 +80,7 @@ interface SceneSettingsPaneProps {
   activeSurface: SceneSettingsSurface;
   moveFxEnabled: boolean;
   running: boolean;
+  bpm: number;
   liveStates?: CueLiveModifierState[];
   editor: SceneEffectEditorModel;
   details: JSX.Element;
@@ -103,6 +111,10 @@ interface SceneSettingsPaneProps {
   onMoveEffect: (effectId: number, delta: -1 | 1) => void | Promise<void>;
   onRemoveEffect: (effectId: number) => void | Promise<void>;
 }
+
+const sceneColorPresets = [
+  "#ef4444", "#f97316", "#f59e0b", "#84cc16", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899",
+] as const;
 
 const optionalNumber = (value: string) => {
   const trimmed = value.trim();
@@ -394,142 +406,152 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
           data-wheel-scroll-surface="scene-settings"
         >
           <Show when={props.activeSurface === "contents"}>
-            <section class="sceneSettingsSection sceneContentsSurface" data-scene-contents>
-              <div class="scenePropGroup">
-                <label class="scenePropRow scenePropColorRow">
-                  <span>Identity color</span>
-                  <span class="scenePropColorControl">
-                    <input
-                      type="color"
-                      value={props.cue.color ?? "#6d7880"}
-                      data-cue-color-input={props.cue.id}
-                      aria-label="Scene identity color"
-                      onChange={(event) => void props.onSetColor(event.currentTarget.value)}
+            <Show when={props.running}>
+              <section class="sceneSettingsSection sceneContentsSurface sceneRuntimeSurface">
+                <PaneSection name="live" title="Runtime controls">
+                  <div class="sceneRuntimeControls" data-scene-settings-live-controls>
+                    <CueLiveModifierStrip
+                      cue={props.cue}
+                      liveStates={props.liveStates}
+                      onSetCueLiveModifier={props.onSetLiveModifier}
+                      onClearCueLiveModifier={props.onClearLiveModifier}
                     />
-                    <button
-                      type="button"
-                      class="scenePropGhostButton"
-                      disabled={!props.cue.color}
-                      aria-label="Clear color"
-                      title="Clear color"
-                      onClick={() => void props.onSetColor(null)}
-                    >
-                      Clear
-                    </button>
-                  </span>
-                </label>
-              </div>
-              <div class="scenePropGroup">
-                {/* Short numeric fields share a row (owner 2026-12-12: the pane
-                    spent a full row on each). */}
-                <div class="scenePropPair">
-                <label class="scenePropRow">
-                  <span title="Fade in / out (ms)">Fade ms</span>
-                  <input
-                    type="number"
-                    class="tabularNums"
-                    data-scene-property="fade-ms"
-                    min="0"
-                    step="10"
-                    value={displayNumber(props.draft.fade_ms, 0)}
-                    onInput={(event) => props.onDraft({ fade_ms: Number(event.currentTarget.value) })}
-                    onChange={() => commitMetadata()}
-                    onKeyDown={commitOnEnter}
-                    onBlur={(event) => {
-                      event.currentTarget.value = displayNumber(props.draft.fade_ms, 0);
-                      commitMetadata();
-                    }}
-                  />
-                </label>
-                <label class="scenePropRow">
-                  <span title="Duration (beats)">Beats</span>
-                  <input
-                    type="number"
-                    class="tabularNums"
-                    data-scene-property="authored-beats"
-                    min="0.25"
-                    max="1024"
-                    step="0.25"
-                    placeholder="Auto"
-                    aria-invalid={authoredBeatsInvalid()}
-                    value={displayNumber(props.draft.authored_beats, 3)}
-                    onInput={(event) => props.onDraft({
-                      authored_beats: optionalNumber(event.currentTarget.value),
-                    })}
-                    onChange={() => commitMetadata()}
-                    onKeyDown={commitOnEnter}
-                    onBlur={(event) => {
-                      event.currentTarget.value = displayNumber(props.draft.authored_beats, 3);
-                      commitMetadata();
-                    }}
-                  />
-                </label>
+                  </div>
+                </PaneSection>
+              </section>
+            </Show>
+            <section class="sceneSettingsSection sceneContentsSurface" data-scene-contents>
+              <PaneSection name="timing" title="Timing">
+                <SceneTimingBar
+                  preWaitMs={props.draft.pre_wait_ms}
+                  fadeMs={props.draft.fade_ms}
+                  beats={authoredBeatsInvalid() ? null : props.draft.authored_beats}
+                  bpm={props.bpm}
+                />
+                {/* In playing order, under the bar that draws them. */}
+                <div class="sceneTimingFields">
+                  <label class="sceneTimingField">
+                    <span title="Time before the fade starts">Wait ms</span>
+                    <input
+                      type="number"
+                      class="tabularNums"
+                      data-scene-property="pre-wait-ms"
+                      min="0"
+                      step="10"
+                      value={displayNumber(props.draft.pre_wait_ms, 0)}
+                      onInput={(event) => props.onDraft({
+                        pre_wait_ms: Number(event.currentTarget.value),
+                      })}
+                      onChange={() => commitMetadata()}
+                      onKeyDown={commitOnEnter}
+                      onBlur={(event) => {
+                        event.currentTarget.value = displayNumber(props.draft.pre_wait_ms, 0);
+                        commitMetadata();
+                      }}
+                    />
+                  </label>
+                  <label class="sceneTimingField">
+                    <span title="Fade in / out (ms)">Fade ms</span>
+                    <input
+                      type="number"
+                      class="tabularNums"
+                      data-scene-property="fade-ms"
+                      min="0"
+                      step="10"
+                      value={displayNumber(props.draft.fade_ms, 0)}
+                      onInput={(event) => props.onDraft({ fade_ms: Number(event.currentTarget.value) })}
+                      onChange={() => commitMetadata()}
+                      onKeyDown={commitOnEnter}
+                      onBlur={(event) => {
+                        event.currentTarget.value = displayNumber(props.draft.fade_ms, 0);
+                        commitMetadata();
+                      }}
+                    />
+                  </label>
+                  <label class="sceneTimingField">
+                    <span title="Duration (beats)">Beats</span>
+                    <input
+                      type="number"
+                      class="tabularNums"
+                      data-scene-property="authored-beats"
+                      min="0.25"
+                      max="1024"
+                      step="0.25"
+                      placeholder="Auto"
+                      aria-invalid={authoredBeatsInvalid()}
+                      value={displayNumber(props.draft.authored_beats, 3)}
+                      onInput={(event) => props.onDraft({
+                        authored_beats: optionalNumber(event.currentTarget.value),
+                      })}
+                      onChange={() => commitMetadata()}
+                      onKeyDown={commitOnEnter}
+                      onBlur={(event) => {
+                        event.currentTarget.value = displayNumber(props.draft.authored_beats, 3);
+                        commitMetadata();
+                      }}
+                    />
+                  </label>
+                  <label class="sceneTimingField">
+                    <span title="Play the next scene after this time">Follow ms</span>
+                    <input
+                      type="number"
+                      class="tabularNums"
+                      data-scene-property="follow-ms"
+                      min="0"
+                      step="10"
+                      placeholder="No follow"
+                      value={displayNumber(props.draft.follow_ms, 0)}
+                      onInput={(event) => props.onDraft({
+                        follow_ms: optionalNumber(event.currentTarget.value),
+                      })}
+                      onChange={() => commitMetadata()}
+                      onKeyDown={commitOnEnter}
+                      onBlur={(event) => {
+                        event.currentTarget.value = displayNumber(props.draft.follow_ms, 0);
+                        commitMetadata();
+                      }}
+                    />
+                  </label>
                 </div>
                 <Show when={authoredBeatsInvalid()}>
                   <small class="scenePropError">Use 0.25 to 1024.</small>
                 </Show>
-                <div class="scenePropPair">
-                <label class="scenePropRow">
-                  <span>Pre-wait ms</span>
+              </PaneSection>
+              <PaneSection name="color" title="Identity color">
+                <div class="sceneColorRow">
+                  <For each={sceneColorPresets}>
+                    {(color) => (
+                      <button
+                        type="button"
+                        class="sceneColorPreset"
+                        style={{ "--preset": color }}
+                        aria-label={`Set scene color ${color}`}
+                        aria-pressed={props.cue.color?.toLowerCase() === color}
+                        onClick={() => void props.onSetColor(color)}
+                      />
+                    )}
+                  </For>
                   <input
-                    type="number"
-                    class="tabularNums"
-                    data-scene-property="pre-wait-ms"
-                    min="0"
-                    step="10"
-                    value={displayNumber(props.draft.pre_wait_ms, 0)}
-                    onInput={(event) => props.onDraft({
-                      pre_wait_ms: Number(event.currentTarget.value),
-                    })}
-                    onChange={() => commitMetadata()}
-                    onKeyDown={commitOnEnter}
-                    onBlur={(event) => {
-                      event.currentTarget.value = displayNumber(props.draft.pre_wait_ms, 0);
-                      commitMetadata();
-                    }}
+                    type="color"
+                    value={props.cue.color ?? "#6d7880"}
+                    data-cue-color-input={props.cue.id}
+                    aria-label="Scene identity color"
+                    title="Other color"
+                    onChange={(event) => void props.onSetColor(event.currentTarget.value)}
                   />
-                </label>
-                <label class="scenePropRow">
-                  <span>Follow ms</span>
-                  <input
-                    type="number"
-                    class="tabularNums"
-                    data-scene-property="follow-ms"
-                    min="0"
-                    step="10"
-                    placeholder="No follow"
-                    value={displayNumber(props.draft.follow_ms, 0)}
-                    onInput={(event) => props.onDraft({
-                      follow_ms: optionalNumber(event.currentTarget.value),
-                    })}
-                    onChange={() => commitMetadata()}
-                    onKeyDown={commitOnEnter}
-                    onBlur={(event) => {
-                      event.currentTarget.value = displayNumber(props.draft.follow_ms, 0);
-                      commitMetadata();
-                    }}
-                  />
-                </label>
+                  <button
+                    type="button"
+                    class="scenePropGhostButton"
+                    disabled={!props.cue.color}
+                    aria-label="Clear color"
+                    title="Clear color"
+                    onClick={() => void props.onSetColor(null)}
+                  >
+                    <span aria-hidden="true" data-no-localize>×</span>
+                  </button>
                 </div>
-              </div>
+              </PaneSection>
             </section>
-            <Show when={props.running}>
-              <section
-                class="sceneSettingsSection sceneRuntimeControls"
-                data-scene-settings-live-controls
-              >
-                <div class="sceneRuntimeHeader">
-                  <span>Runtime controls</span>
-                  <span class="sceneRuntimeLiveTag" data-no-localize>LIVE</span>
-                </div>
-                <CueLiveModifierStrip
-                  cue={props.cue}
-                  liveStates={props.liveStates}
-                  onSetCueLiveModifier={props.onSetLiveModifier}
-                  onClearCueLiveModifier={props.onClearLiveModifier}
-                />
-              </section>
-            </Show>
           </Show>
 
           <Show when={props.activeSurface === "fx"}>
@@ -640,8 +662,14 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                             <Show when={props.editor.effectType === "Lfo" && props.editor.daslightCustomCurve.source}>
                               <DaslightCustomCurvePanel {...props.editor.daslightCustomCurve} />
                             </Show>
+                            <Show when={props.editor.effectType === "Lfo" && props.editor.lfo}>
+                              {(lfo) => <LfoEffectEditorPanel {...lfo()} />}
+                            </Show>
                             <Show when={props.editor.effectType === "Color"}>
-                              <ColorEffectEditorPanel {...props.editor.color} />
+                              <ColorEffectEditorPanel
+                                {...props.editor.color}
+                                library={<FxColorPaletteLibraryPanel {...props.editor.palette} />}
+                              />
                             </Show>
                             <Show when={props.editor.effectType === "Chaser"}>
                               <ChaserEffectEditorPanel {...props.editor.chaser} />
@@ -661,7 +689,9 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                             <Show when={props.editor.effectType === "ColorMapping"}>
                               <ColorMappingEffectEditorPanel {...props.editor.colorMapping} />
                             </Show>
-                            <FxColorPaletteLibraryPanel {...props.editor.palette} />
+                            <Show when={props.editor.palette.effectType !== "Color"}>
+                              <FxColorPaletteLibraryPanel {...props.editor.palette} />
+                            </Show>
                             <EffectActionControlsPanel {...props.editor.action} />
                           </section>
                         </div>
@@ -678,50 +708,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
 
           <Show when={props.activeSurface === "settings"}>
             <section class="sceneSettingsSection sceneAdvancedSurface" data-scene-advanced-settings>
-              <div class="scenePropGroup">
-                <div class="scenePropPair">
-                <label class="scenePropRow">
-                  <span>Cue number</span>
-                  <input
-                    class="tabularNums"
-                    value={props.draft.cue_number}
-                    onInput={(event) => props.onDraft({ cue_number: event.currentTarget.value })}
-                    onChange={() => commitMetadata()}
-                    onKeyDown={commitOnEnter}
-                    onBlur={() => commitMetadata()}
-                  />
-                </label>
-                <label class="scenePropRow">
-                  <span>Bank</span>
-                  <select
-                    value={props.cue.cue_list_id}
-                    onInput={(event) => void props.onSetCueList(Number(event.currentTarget.value))}
-                  >
-                    <For each={stableCueLists}>
-                      {(cueList) => <option data-no-localize value={cueList.id}>{cueList.label}</option>}
-                    </For>
-                  </select>
-                </label>
-                </div>
-                <label class="scenePropRow">
-                  <span>Group</span>
-                  <select
-                    value={props.draft.group_id ?? ""}
-                    onInput={(event) => commitMetadata({
-                      group_id: event.currentTarget.value || null,
-                    })}
-                  >
-                    <option value="">Show (ungrouped)</option>
-                    <Show when={props.draft.group_id && !props.groupIds.includes(props.draft.group_id!)}>
-                      <option data-no-localize value={props.draft.group_id!}>{props.draft.group_id}</option>
-                    </Show>
-                    <For each={props.groupIds}>
-                      {(groupId) => <option data-no-localize value={groupId}>{groupId}</option>}
-                    </For>
-                  </select>
-                </label>
-              </div>
-              <div class="scenePropGroup">
+              <PaneSection name="playback" title="Playback">
                 <label class="scenePropRow">
                   <span>Recall mode</span>
                   <select
@@ -734,9 +721,8 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     <option value="ReplaceGroup">Replace group</option>
                   </select>
                 </label>
-                <div class="scenePropToggleStrip">
                 <label class="scenePropToggleRow">
-                  <span>Tracking</span>
+                  <span>Tracking<small>Values stay until a later scene changes them</small></span>
                   <input
                     type="checkbox"
                     checked={props.draft.tracking}
@@ -744,7 +730,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                   />
                 </label>
                 <label class="scenePropToggleRow">
-                  <span>Mark</span>
+                  <span>Mark<small>Move fixtures into place while they are dark</small></span>
                   <input
                     type="checkbox"
                     checked={props.draft.mark}
@@ -752,7 +738,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                   />
                 </label>
                 <label class="scenePropToggleRow">
-                  <span>Flash mode</span>
+                  <span>Flash mode<small>Plays only while its button is held</small></span>
                   <input
                     type="checkbox"
                     checked={props.cue.live_modifiers?.flash ?? false}
@@ -760,9 +746,6 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     onChange={(event) => setLiveModifierDefault({ flash: event.currentTarget.checked })}
                   />
                 </label>
-                </div>
-              </div>
-              <div class="scenePropGroup scenePropGroupFlush">
                 <details class="scenePropDisclosure" data-cue-live-defaults={props.cue.id}>
                   <summary>
                     <span>Live modifier defaults</span>
@@ -860,10 +843,51 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     </div>
                   </div>
                 </details>
-              </div>
-              <div class="scenePropGroup">
+              </PaneSection>
+              <PaneSection name="place" title="Location">
+                <label class="scenePropRow">
+                  <span>Bank</span>
+                  <select
+                    value={props.cue.cue_list_id}
+                    onInput={(event) => void props.onSetCueList(Number(event.currentTarget.value))}
+                  >
+                    <For each={stableCueLists}>
+                      {(cueList) => <option data-no-localize value={cueList.id}>{cueList.label}</option>}
+                    </For>
+                  </select>
+                </label>
+                <label class="scenePropRow">
+                  <span>Group</span>
+                  <select
+                    value={props.draft.group_id ?? ""}
+                    onInput={(event) => commitMetadata({
+                      group_id: event.currentTarget.value || null,
+                    })}
+                  >
+                    <option value="">Show (ungrouped)</option>
+                    <Show when={props.draft.group_id && !props.groupIds.includes(props.draft.group_id!)}>
+                      <option data-no-localize value={props.draft.group_id!}>{props.draft.group_id}</option>
+                    </Show>
+                    <For each={props.groupIds}>
+                      {(groupId) => <option data-no-localize value={groupId}>{groupId}</option>}
+                    </For>
+                  </select>
+                </label>
+                <label class="scenePropRow">
+                  <span>Cue number</span>
+                  <input
+                    class="tabularNums"
+                    value={props.draft.cue_number}
+                    onInput={(event) => props.onDraft({ cue_number: event.currentTarget.value })}
+                    onChange={() => commitMetadata()}
+                    onKeyDown={commitOnEnter}
+                    onBlur={() => commitMetadata()}
+                  />
+                </label>
+              </PaneSection>
+              <PaneSection name="notes" title="Notes">
                 <label class="scenePropNotesRow">
-                  <span>Notes</span>
+                  <span class="srOnly">Notes</span>
                   <textarea
                     rows="3"
                     maxlength="500"
@@ -873,7 +897,7 @@ export function SceneSettingsPane(props: SceneSettingsPaneProps) {
                     onBlur={() => commitMetadata()}
                   />
                 </label>
-              </div>
+              </PaneSection>
             </section>
           </Show>
 

@@ -1,0 +1,891 @@
+/* Scene FX editors follow Daslight: one preview, then one setting per 32px
+   line with the name on the left and its control on the right. Two short
+   numbers may share a line; rarely used parts fold into a single line.
+   Selectors carry the pane prefix because styles.css loads after this file. */
+.app .sceneSettingsPane .sceneFxEditor :is(
+  .colorEffectEditor,
+  .chaserEffectEditor,
+  .moveEffectEditorPanel,
+  .valueEffectEditor,
+  .colorMappingEffectEditor,
+  .moveEffectInspector
+) {
+  display: grid;
+  grid-template-rows: none;
+  grid-auto-rows: max-content;
+  gap: 4px;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+/* Groups are told apart by spacing and a hairline, not by boxes. */
+.app .sceneSettingsPane .sceneFxEditor fieldset:is(
+  .colorEffectPalettePanel,
+  .colorEffectMotionPanel,
+  .chaserPreviewPanel,
+  .chaserFlowPanel
+) {
+  border-top: 0;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor fieldset:is(
+  .colorEffectPalettePanel,
+  .colorEffectMotionPanel,
+  .chaserPreviewPanel,
+  .chaserFlowPanel
+) > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(
+  .colorEffectPalettePanel,
+  .colorEffectMotionPanel,
+  .chaserPreviewPanel,
+  .chaserFlowPanel,
+  .chaserStepsPanel
+) {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+/* ---- Setting rows */
+.app .sceneSettingsPane .sceneFxEditor :is(
+  .fxRows,
+  .colorEffectModeGrid,
+  .chaserParameterGrid,
+  .colorMappingControlGrid,
+  .valueEffectTransportRow,
+  .mappingEffectShapeRow,
+  .effectActionDock
+) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 16px;
+  min-width: 0;
+}
+
+/* Two numbers share a line; one left over takes the line so that its control
+   still ends at the right edge. Everything else is a full line. */
+.app .sceneSettingsPane .sceneFxEditor :is(
+  .fxRows,
+  .colorEffectModeGrid,
+  .chaserParameterGrid,
+  .colorMappingControlGrid,
+  .valueEffectTransportRow,
+  .mappingEffectShapeRow,
+  .effectActionDock
+) > * {
+  flex: 1 1 100%;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(
+  .fxRows,
+  .colorEffectModeGrid,
+  .chaserParameterGrid,
+  .colorMappingControlGrid,
+  .valueEffectTransportRow,
+  .mappingEffectShapeRow,
+  .moveEffectTransformGrid,
+  .effectActionDock
+) > label {
+  display: grid;
+  flex: 1 1 calc(50% - 8px);
+  grid-template-columns: minmax(0, 1fr) 92px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  color: var(--theme-text);
+  line-height: 1.15;
+}
+
+.app .sceneSettingsPane .sceneFxEditor label > :is(input[type="number"], select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 6px 0 10px;
+}
+
+/* A dropdown holds words, so it takes the whole line. */
+.app .sceneSettingsPane .sceneFxEditor :is(
+  .fxRows,
+  .colorEffectModeGrid,
+  .chaserParameterGrid,
+  .colorMappingControlGrid,
+  .valueEffectTransportRow,
+  .mappingEffectShapeRow,
+  .effectActionDock
+) > label:has(> select:not([data-fx-clock])) {
+  flex-basis: 100%;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 58%);
+}
+
+/* On/off settings read as switches, like the Props tab. */
+.app .sceneSettingsPane .sceneFxEditor label:has(> input[type="checkbox"]) {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectTransformGrid > label:has(> input[type="checkbox"]) {
+  flex-direction: row;
+}
+
+.app .sceneSettingsPane .sceneFxEditor label > input[type="checkbox"],
+.app .sceneSettingsPane .sceneFxEditor .moveEffectSymmetryToggle > i {
+  appearance: none;
+  position: relative;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 38px;
+  min-width: 38px;
+  height: 22px;
+  min-height: 22px !important;
+  margin: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  background: var(--ui-surface-control);
+}
+
+.app .sceneSettingsPane .sceneFxEditor label > input[type="checkbox"]::before,
+.app .sceneSettingsPane .sceneFxEditor .moveEffectSymmetryToggle > i::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--theme-muted);
+}
+
+.app .sceneSettingsPane .sceneFxEditor label > input[type="checkbox"]:checked,
+.app .sceneSettingsPane .sceneFxEditor .moveEffectSymmetryToggle[aria-pressed="true"] > i {
+  border-color: var(--cue-identity);
+  background: color-mix(in srgb, var(--cue-identity) 28%, var(--ui-surface-control));
+}
+
+.app .sceneSettingsPane .sceneFxEditor label > input[type="checkbox"]:checked::before,
+.app .sceneSettingsPane .sceneFxEditor .moveEffectSymmetryToggle[aria-pressed="true"] > i::before {
+  transform: translateX(16px);
+  background: var(--theme-text);
+}
+
+.app .sceneSettingsPane .sceneFxEditor label > input[type="checkbox"]:disabled {
+  opacity: 0.45;
+}
+
+/* Keeps the beat and its period together on the next line. */
+.app .sceneSettingsPane .sceneFxEditor .chaserParameterGrid > .chaserFadingToggle {
+  flex-basis: 100%;
+}
+
+/* Slider lines: name, slider, value. */
+.app .sceneSettingsPane .sceneFxEditor :is(.valueEffectPhaseGrid, .moveEffectPhaseGrid) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(
+  .chaserPercentControl,
+  .colorEffectSpreadControl,
+  .valueEffectPhaseGrid > label,
+  .moveEffectPhaseGrid > label
+) {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: minmax(96px, 30%) minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  border: 0;
+  padding: 0;
+  color: var(--theme-text);
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(
+  .chaserPercentControl,
+  .colorEffectSpreadControl,
+  .valueEffectPhaseGrid > label,
+  .moveEffectPhaseGrid > label
+) > span {
+  overflow: visible;
+  color: var(--theme-text);
+  white-space: normal;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .chaserPercentControl > output {
+  color: var(--theme-text);
+  font-size: var(--fs-control);
+  text-align: right;
+}
+
+/* Two or three fixed choices stay visible as joined buttons. */
+.app .sceneSettingsPane .sceneFxEditor :is(.valueEffectModeRow, .mappingEffectShapeRow) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  border: 0;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(
+  .valueEffectModeGroup,
+  .moveEffectModeGroup,
+  .colorMappingOutputMode
+) {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 72%);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(
+  .valueEffectModeGroup,
+  .moveEffectModeGroup,
+  .colorMappingOutputMode
+) > span {
+  color: var(--theme-text);
+  font-size: var(--fs-text);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorMappingOutputMode > small {
+  grid-column: 1 / -1;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.moveEffectSegmented, .moveEffectDirectionGrid) {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-columns: none;
+  gap: 1px;
+  min-width: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .valueEffectTransportRow > .moveEffectDirectionGrid {
+  grid-column: 1 / -1;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.moveEffectSegmented, .moveEffectDirectionGrid) > button {
+  min-width: 0;
+  min-height: 32px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ui-surface-control);
+  box-shadow: none;
+  padding: 0 4px;
+  color: var(--theme-muted);
+  font-size: var(--fs-text);
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.moveEffectSegmented, .moveEffectDirectionGrid) > button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--cue-identity) 28%, var(--ui-surface-control));
+  color: var(--theme-text);
+}
+
+/* ---- Folded groups */
+.app .sceneSettingsPane .fxFold {
+  grid-column: 1 / -1;
+  display: block;
+  min-width: 0;
+  border-top: 1px solid var(--ui-border);
+}
+
+.app .sceneSettingsPane .fxFold > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--theme-text);
+  list-style: none;
+  cursor: pointer;
+}
+
+.app .sceneSettingsPane .fxFold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.app .sceneSettingsPane .fxFold > summary::before {
+  content: "▸";
+  width: 12px;
+  color: var(--theme-muted);
+}
+
+.app .sceneSettingsPane .fxFold[open] > summary::before {
+  content: "▾";
+}
+
+.app .sceneSettingsPane .fxFold > summary:hover {
+  background: var(--ui-surface-control);
+}
+
+.app .sceneSettingsPane .fxFold > summary > small {
+  margin-left: auto;
+  color: var(--theme-muted);
+  font-size: var(--fs-text);
+}
+
+.app .sceneSettingsPane .fxFoldBody {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 0 8px;
+}
+
+.app .sceneSettingsPane .fxPresetList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 4px;
+}
+
+.app .sceneSettingsPane .fxPresetList > button {
+  min-width: 0;
+  min-height: 32px;
+  border: 0;
+  background: var(--ui-surface-control);
+  box-shadow: none;
+  padding: 0 8px;
+  font-size: var(--fs-text);
+}
+
+/* ---- Colour */
+/* One stop, one line: swatch, hex, position, remove. */
+.app .sceneSettingsPane .sceneFxEditor .colorEffectStopRow {
+  display: grid;
+  grid-template-columns: 16px 40px minmax(76px, 1fr) minmax(132px, 1fr) 32px;
+  align-items: center;
+  gap: 4px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorEffectStopRow > :nth-child(n) {
+  grid-column: auto;
+  grid-row: 1;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorEffectStopPosition {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding-left: 4px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorEffectStopAction {
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .effectFormHint {
+  flex: 1 1 100%;
+  width: auto;
+  max-width: none;
+  padding: 2px 0;
+  color: var(--theme-muted);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorEffectGradientPreview {
+  height: 24px;
+  margin-block: 2px 8px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorEffectPalettePanel {
+  gap: 4px;
+  padding-bottom: 4px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.colorEffectSwatch, .colorEffectSwatchAdd) {
+  width: 32px;
+  height: 32px;
+  min-height: 32px !important;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteLibrary {
+  display: grid;
+  gap: 4px;
+  border: 0;
+  border-top: 1px solid var(--ui-border);
+  border-radius: 0;
+  background: transparent;
+  margin-top: 4px;
+  padding: 4px 0 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxFoldBody > .fxColorPaletteLibrary {
+  border-top: 0;
+  margin-top: 0;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteLibrary > header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteLibrary > header > label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteLibrary > header > button {
+  min-height: 32px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteSwatches {
+  display: flex;
+  height: 10px;
+  min-height: 10px;
+  border: 0;
+  border-radius: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteSwatches > span {
+  flex: 1 1 0;
+  min-width: 2px;
+  min-height: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteEditorDisclosure {
+  border-top: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteEditorDisclosure > summary {
+  gap: 8px;
+  min-height: 32px;
+  color: var(--theme-text);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteEditorDisclosure > summary::before {
+  content: "▸";
+  width: 12px;
+  color: var(--theme-muted);
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxColorPaletteEditorDisclosure[open] > summary::before {
+  content: "▾";
+}
+
+/* ---- Chaser */
+.app .sceneSettingsPane .sceneFxEditor .chaserPreviewStrip {
+  height: 40px;
+  margin-bottom: 4px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .chaserFeaturesPanel {
+  display: grid;
+  gap: 2px;
+  border-top: 1px solid var(--ui-border);
+  padding: 4px 0 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.chaserFeatureRow, .effectFeatureRow) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px 100px auto auto auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.chaserFeatureRow, .effectFeatureRow) > :is(.chaserFeatureNumber, .effectFeatureNumber) {
+  display: none;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.chaserFeatureRow, .effectFeatureRow) > label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-column: auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.chaserFeatureRow, .effectFeatureRow) > label:has(> select) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.chaserFeatureRow, .effectFeatureRow) > label:has(> select) > span {
+  display: none;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.chaserFeatureRow, .effectFeatureRow) > label > span {
+  color: var(--theme-muted);
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.chaserFeatureRow, .effectFeatureRow) input[type="number"] {
+  padding: 0 0 0 4px;
+}
+
+/* Ordering and removal only mean something with a second channel. */
+.app .sceneSettingsPane .sceneFxEditor :is(.chaserFeatureRow, .effectFeatureRow):only-child > button {
+  display: none;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.chaserFeatureRow, .effectFeatureRow, .chaserStepRow) > button:nth-of-type(n) {
+  grid-column: auto;
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  background: var(--ui-surface-control);
+  box-shadow: none;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .chaserTargetDock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .chaserTargetDock > div {
+  display: flex;
+  gap: 8px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .chaserTargetDock > div > strong {
+  flex: 0 0 auto;
+  font-weight: 400;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .chaserTargetDock > button {
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .chaserStepRow {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 76px repeat(4, 32px);
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .chaserStepRow > :is(.chaserStepTarget, label) {
+  grid-column: auto;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .chaserStepRow > label > span {
+  display: none;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .chaserStepTarget > strong {
+  font-weight: 400;
+}
+
+/* ---- Move: the path and its placement side by side */
+.app .sceneSettingsPane .sceneFxEditor .moveEffectEditorSurface {
+  display: grid;
+  grid-template-columns: minmax(0, 212px) minmax(0, 1fr);
+  gap: 4px 16px;
+  min-width: 0;
+  overflow: visible;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectInspector {
+  grid-column: 1 / -1;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectPathDesk {
+  position: relative;
+  display: grid;
+  grid-template-rows: 32px auto;
+  align-content: start;
+  min-height: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectPathToolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px 32px;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectPathToolbar > button {
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  background: var(--ui-surface-control);
+  padding: 0;
+}
+
+/* Points sit on the path's edge, so the frame leaves room for their handles. */
+.app .sceneSettingsPane .sceneFxEditor .moveEffectPathViewport {
+  min-height: 0;
+  border: 1px solid var(--ui-border);
+  background: var(--theme-bg);
+  padding: 12px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectPathCanvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 1;
+  overflow: visible;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectPointHandle circle {
+  r: 5px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectPointHandle text {
+  font-size: 7px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectDragReadout {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  left: 4px;
+  overflow: hidden;
+  background: var(--theme-bg);
+  font-size: var(--fs-text);
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectTransformPanel {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectTransformGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectTransformGrid > label {
+  grid-template-columns: minmax(0, 1fr) 76px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectSymmetryToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  color: var(--theme-text);
+  text-align: left;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectSymmetryToggle > strong {
+  color: inherit;
+  font-size: var(--fs-control);
+  font-weight: 400;
+}
+
+/* ---- Value, Curve and Mapping previews */
+.app .sceneSettingsPane .sceneFxEditor .valueEffectCanvasWrap {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .valueEffectCanvasToolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .valueEffectCanvasToolbar > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .valueEffectCanvasToolbar > button {
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+/* Edge points keep their whole handle inside the frame. */
+.app .sceneSettingsPane .sceneFxEditor .valueEffectCanvas {
+  box-sizing: border-box;
+  height: 112px;
+  min-height: 0;
+  overflow: visible;
+}
+
+/* Drawn on a fixed 100 x 40 grid, so the box keeps that shape. */
+.app .sceneSettingsPane .sceneFxEditor .curveEffectEditor .valueEffectCanvas {
+  height: auto;
+  aspect-ratio: 5 / 2;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .mappingEffectCanvas {
+  height: 72px;
+}
+
+/* ---- Point and order lists: one line each */
+.app .sceneSettingsPane .sceneFxEditor :is(.valueEffectPointPanel, .moveEffectPointPanel) {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectPointList {
+  display: grid;
+  gap: 2px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxFoldBody .moveEffectPointRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxFoldBody .moveEffectPointRow > .moveEffectPointSelect {
+  flex: 0 1 72px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 4px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxFoldBody .moveEffectPointRow > label {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxFoldBody .moveEffectPointRow input {
+  padding: 0 0 0 6px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .fxFoldBody .moveEffectPointRow > .moveEffectPointAction {
+  flex: 0 0 32px;
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .mappingEffectOrderPanel {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+/* ---- 2D Mapping */
+/* The invisible file input covers its button, so the whole button is the target. */
+.app .sceneSettingsPane .sceneFxEditor .colorMappingFileButton {
+  position: relative;
+  min-height: 32px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorMappingFileButton > input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .colorMappingCellActions {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+/* ---- Level, phase and blend close the form; Save stays one line. */
+.app .sceneSettingsPane .sceneFxEditor .effectActionDock {
+  margin-top: 4px;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-surface-panel);
+  box-shadow: none;
+  padding: 4px 0 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .effectActionDock > .split {
+  display: contents;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .effectActionDock > .split > label {
+  display: grid;
+  flex: 1 1 calc(50% - 8px);
+  grid-template-columns: minmax(0, 1fr) 92px;
+  color: var(--theme-text);
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .effectSubmitActions {
+  flex: 1 1 100%;
+  padding-top: 2px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .effectSubmitActions .effectEditBadge {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+/* Saving commits the edit, so its buttons stay larger than a setting row. */
+.app .sceneSettingsPane .sceneFxEditor .effectSubmitActions > button {
+  min-height: 40px !important;
+}

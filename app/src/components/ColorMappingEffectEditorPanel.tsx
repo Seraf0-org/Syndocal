@@ -9,6 +9,7 @@ import type {
   ColorMappingWrapMode,
 } from "../types";
 import { EffectFeatureEditorPanel } from "./EffectFeatureEditorPanel";
+import { FxClockSelect, type FxClockPreset } from "./FxEditorControls";
 
 export interface ColorMappingFixtureOption {
   id: number;
@@ -56,7 +57,14 @@ export interface ColorMappingEffectEditorPanelProps {
 const MAX_AXIS = 64;
 const MAX_FRAMES = 64;
 const playbackDirections: ColorMappingPlaybackDirection[] = ["Forward", "Reverse", "Bounce"];
-const clockPresets = [null, 0.25, 0.5, 1, 2, 4] as const;
+const clockPresets: FxClockPreset[] = [
+  { label: "Free", beats: null },
+  { label: "1/4", beats: 0.25 },
+  { label: "1/2", beats: 0.5 },
+  { label: "1", beats: 1 },
+  { label: "2", beats: 2 },
+  { label: "4", beats: 4 },
+];
 const TWO_POW_32 = 4_294_967_296;
 const featureKey = (attribute: string) => attribute.trim().toLowerCase();
 
@@ -399,16 +407,6 @@ export function ColorMappingEffectEditorPanel(props: ColorMappingEffectEditorPan
 
   return (
     <section class="colorMappingEffectEditor" aria-label="Colour Mapping effect editor">
-      <header class="valueEffectHeader">
-        <div><strong>2D Mapping</strong><span>One raster workspace for colour or fixture-feature output</span></div>
-        <div class="valueEffectStatusStrip">
-          <span><small>Output</small><strong>{featureOutput() ? "Feature" : "Colour"}</strong></span>
-          <span><small>Source</small><strong>{props.sourceKind}</strong></span>
-          <span><small>Raster</small><strong>{props.width}×{props.height}</strong></span>
-          <span><small>Frames / cells</small><strong>{frameCount()} / {previewCells().length}</strong></span>
-        </div>
-      </header>
-
       <div class="colorMappingOutputMode">
         <span>Output mode</span>
         <div class="moveEffectSegmented" role="group" aria-label="2D Mapping output mode">
@@ -453,6 +451,7 @@ export function ColorMappingEffectEditorPanel(props: ColorMappingEffectEditorPan
 
       <div class="colorMappingControlGrid">
         <label>Direction<select value={props.playbackDirection} onInput={(event) => props.onPlaybackDirection(event.currentTarget.value as ColorMappingPlaybackDirection)}><For each={playbackDirections}>{(direction) => <option value={direction}>{direction}</option>}</For></select></label>
+        <label>Beat sync<FxClockSelect label="Colour Mapping clock sync presets" presets={clockPresets} beats={props.clockSyncBeats} bpm={props.bpm} onBeats={props.onClockSyncBeats} /></label>
         <label>Period ms<input type="number" min="10" step="10" value={props.periodMs} onInput={(event) => props.onPeriodMs(Math.max(10, Math.round(Number(event.currentTarget.value) || 10)))} /></label>
         <label>Wrap<select value={props.wrapMode} onInput={(event) => props.onWrapMode(event.currentTarget.value as ColorMappingWrapMode)}><option value="Clamp">Clamp</option><option value="Repeat">Repeat</option><option value="Mirror">Mirror</option></select></label>
         <label>Sampling<select value={props.sampling} onInput={(event) => props.onSampling(event.currentTarget.value as ColorMappingSampling)}><option value="Nearest">Nearest</option><option value="Bilinear">Bilinear</option></select></label>
@@ -463,7 +462,6 @@ export function ColorMappingEffectEditorPanel(props: ColorMappingEffectEditorPan
         <label>Rotation °<input type="number" min="-3600" max="3600" step="1" value={props.rotationDegrees} onInput={(event) => props.onRotationDegrees(clamp(Number(event.currentTarget.value), -3600, 3600))} /></label>
         <label>Phase %<input type="number" min="0" max="100" step="1" value={phasePercent()} onInput={(event) => props.onPhase(clamp(Number(event.currentTarget.value) / 100, 0, 1))} /></label>
       </div>
-      <div class="colorEffectClockPresets" aria-label="Colour Mapping clock sync presets"><For each={clockPresets}>{(beats) => <button type="button" class={props.clockSyncBeats === beats ? "active" : ""} aria-pressed={props.clockSyncBeats === beats} onClick={() => props.onClockSyncBeats(beats)}>{beats === null ? "Free" : `${beats} beat`}</button>}</For></div>
     </section>
   );
 }

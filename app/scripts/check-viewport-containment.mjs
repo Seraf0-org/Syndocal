@@ -2978,6 +2978,22 @@ async function clickWorkspaceOperationsButton(client) {
   await clickVisibleSelector(client, ".workspaceOperationsButton");
 }
 
+// The Cue tab keeps MIB, IFCB, Parts, Reference Palettes and Effect Recall in
+// one "Advanced" fold that starts closed; open it the way an operator does.
+async function openCueAdvanced(client) {
+  const startedClosed = await client.evaluate(`(() => {
+    const fold = document.querySelector('[data-scene-details] [data-cue-advanced]');
+    return fold instanceof HTMLDetailsElement && !fold.open;
+  })()`);
+  if (!startedClosed) throw new Error("Cue Advanced fold must exist and start closed");
+  await clickVisibleSelector(client, "[data-scene-details] [data-cue-advanced] > summary");
+  await waitForClientCondition(
+    client,
+    "document.querySelector('[data-scene-details] [data-cue-advanced]')?.open === true",
+    "Cue Advanced fold opens",
+  );
+}
+
 async function clickVisibleSelector(client, selector) {
   const clicked = await client.evaluate(`(() => {
     const node = document.querySelector(${JSON.stringify(selector)});
@@ -28878,6 +28894,7 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
     })()`,
     `T26-A integrated Cue details route ${viewport.width}x${viewport.height}`,
   );
+  await openCueAdvanced(client);
   const editSourceRoute = await evaluatePageFunction(client, () => {
     const isVisible = (element) => {
       if (!(element instanceof HTMLElement)) return false;
@@ -29236,8 +29253,11 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
   ];
   const expectedQuickFamilies = ["COLOR FX", "CHASER FX", "MOVE FX", "VALUE FX"];
   const standardSceneSettingsViewport = viewport.width === 1920 && viewport.height === 1080;
+  // Owner decision 2026-12-12: rows in this pane are 32px, Daslight's one-line
+  // density. The family menu and the FX toolbar keep 40px and are checked apart.
+  const sceneSettingsRowFloor = 32;
   const settingsTouchFloor = (state) =>
-    state.minimumNonToolbarInteractiveHitSize >= 40
+    state.minimumNonToolbarInteractiveHitSize >= sceneSettingsRowFloor
     && state.ownedFxToolbarButtonHeights.every((height) => height >= 40);
   const conditions = [
     ["unselectedKeepsAuthoringDeskAndCollapsesOptionalStatusRail", () =>
@@ -29301,7 +29321,7 @@ async function runSceneSettingsViewport(client, viewport, options = {}) {
       && JSON.stringify(twoDMappingChooser.activeChooserFamilies) === JSON.stringify(["2D MAPPING"])
       && JSON.stringify(twoDMappingColourDraft.twoDMappingOutputModes) === JSON.stringify(["Colour", "Feature"])
       && JSON.stringify(twoDMappingColourDraft.twoDMappingActiveOutputModes) === JSON.stringify(["Colour"])
-      && twoDMappingColourDraft.twoDMappingOutputMinimumHitSize >= 40
+      && twoDMappingColourDraft.twoDMappingOutputMinimumHitSize >= sceneSettingsRowFloor
       && twoDMappingFeatureClicked
       && JSON.stringify(twoDMappingFeatureDraft.twoDMappingActiveOutputModes) === JSON.stringify(["Feature"])
       && twoDMappingFeatureDraft.twoDMappingFeatureEditorVisible],
@@ -32858,6 +32878,7 @@ async function runCueRecallViewport(client, viewport) {
   })()`);
   await selectVisibleOption(client, "[data-cue-update-source-form] select", "effects");
   await sleep(120);
+  await openCueAdvanced(client);
   await clickVisibleByText(client, ".cueItem .cueEffectRecallEditor > summary", "Effect Recall");
   await sleep(80);
   await clickVisibleByText(client, ".cueItem .cueEffectRecallToolbar .buttonRow button", "Clear");
@@ -32904,10 +32925,13 @@ async function runCueRecallViewport(client, viewport) {
   const containment = await measure(client, `cue-recall-${viewport.width}x${viewport.height}`);
   const stats = await client.evaluate(`(() => {
     const panel = document.querySelector('.cuePanel');
-    const panelRect = panel?.getBoundingClientRect();
-    const actions = [...document.querySelectorAll('.cueItem .cueSaveRecall, .cueItem .cueUpdateLook')];
+    const actions = [...document.querySelectorAll('.cueItem .cueSaveRecall, [data-pane-section="look"] .cueUpdateLook')];
+    // Update Look sits in the first panel and Save Recall in the last, so each
+    // is scrolled to before it is measured.
     const fullyVisible = (element) => {
-      if (!element || !panelRect) return false;
+      if (!element || !panel) return false;
+      element.scrollIntoView({ block: 'center', inline: 'nearest' });
+      const panelRect = panel.getBoundingClientRect();
       const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
       return style.display !== 'none' && style.visibility !== 'hidden' &&
@@ -32917,7 +32941,7 @@ async function runCueRecallViewport(client, viewport) {
     };
     const saveDetails = document.querySelector('.cueItem .cueSaveDetails');
     const saveRecall = document.querySelector('.cueItem .cueSaveRecall');
-    const updateLook = document.querySelector('.cueItem .cueUpdateLook');
+    const updateLook = document.querySelector('[data-pane-section="look"] .cueUpdateLook');
     const recallDetails = document.querySelector('.cueItem .cueEffectRecallEditor');
     const stepEditor = document.querySelector('.cueItem [data-cue-step-editor]');
     const stepList = stepEditor?.querySelector('.cueStepList');
@@ -33101,6 +33125,7 @@ async function runCueRecallLargeViewport(client, viewport) {
     closedCueEditors: [...document.querySelectorAll('.cueItem .cueEffectRecallEditor')].filter((editor) => !editor.open).length,
     filterCount: document.querySelectorAll('#cue-effect-capture-editor .cueEffectRecallFilter').length,
   }))()`);
+  await openCueAdvanced(client);
   await clickVisibleByText(client, ".cueItem .cueEffectRecallEditor > summary", "Effect Recall");
   await sleep(120);
   const after = await client.evaluate(`(() => ({
@@ -37074,6 +37099,9 @@ async function runFxVisualViewport(client, viewport) {
   const cueRecallOpened = await evaluatePageFunction(client, () => {
     const details = document.querySelector(".cueItem .cueEffectRecallEditor");
     if (!(details instanceof HTMLDetailsElement)) return false;
+    const advanced = details.closest("[data-cue-advanced]");
+    if (!(advanced instanceof HTMLDetailsElement)) return false;
+    advanced.open = true;
     details.open = true;
     details.dispatchEvent(new Event("toggle"));
     return true;

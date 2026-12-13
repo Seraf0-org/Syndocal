@@ -12,6 +12,7 @@ import {
   type MoveEffectDragPoint,
   type MoveEffectPointDragState,
 } from "../moveEffectDrag";
+import { FxClockSelect, FxFold } from "./FxEditorControls";
 
 export type MoveEffectInterpolation =
   | "Line"
@@ -117,9 +118,6 @@ const clamp = (value: number, minimum: number, maximum: number) =>
 const clampUnit = (value: number) => clamp(value, 0, 1);
 const roundCoordinate = (value: number) => Number(value.toFixed(4));
 const pathNumber = (value: number) => Number(value.toFixed(3));
-const nearlyEqual = (first: number | null, second: number | null) =>
-  first === null || second === null ? first === second : Math.abs(first - second) < 0.001;
-
 const buildPath = (points: CanvasPoint[], closed: boolean) => {
   if (points.length === 0) return "";
   const segments = points.slice(1).map((point) => `L ${pathNumber(point.x)} ${pathNumber(point.y)}`);
@@ -178,13 +176,6 @@ export function MoveEffectEditorPanel(props: MoveEffectEditorPanelProps) {
     if (props.interpolation.startsWith("Daslight") || props.interpolation === "Circle") return 255;
     return moveEffectMaximumPoints;
   });
-  const effectiveBpm = createMemo(() => Number.isFinite(props.bpm) && props.bpm > 0 ? props.bpm : 120);
-  const beatPeriodMs = (beats: number) => Math.max(10, Math.round((60_000 / effectiveBpm()) * beats));
-  const clockSummary = createMemo(() =>
-    props.clockSyncBeats === null
-      ? `${normalizedPeriodMs()} ms free`
-      : `${props.clockSyncBeats} beat / ${beatPeriodMs(props.clockSyncBeats)} ms`,
-  );
 
   const normalizePoint = (point: MoveEffectPoint): MoveEffectPoint => {
     const normalized = normalizeMoveEffectDragPoint(point);
@@ -386,45 +377,25 @@ export function MoveEffectEditorPanel(props: MoveEffectEditorPanelProps) {
 
   return (
     <section class="moveEffectEditorPanel" aria-label="Move effect editor">
-      <header class="moveEffectEditorHeader">
-        <div>
-          <strong class="textBalance">Move FX</strong>
-          <span>{props.points.length} points / {props.closed ? "Closed path" : "Open path"} / {props.interpolation}</span>
-        </div>
-        <div class="moveEffectStatusStrip">
-          <span><small>Clock</small><strong class="tabularNums">{clockSummary()}</strong></span>
-          <span><small>Direction</small><strong>{props.direction}</strong></span>
-          <span><small>Phase / Spread</small><strong class="tabularNums">{phasePercent()}% / {spreadPercent()}%</strong></span>
-        </div>
-      </header>
-
       <div class="moveEffectEditorSurface">
         <section class="moveEffectPathDesk" aria-label="Move path editor">
           <div class="moveEffectPathToolbar">
-            <div>
-              <strong>Path points</strong>
-              <span class="tabularNums">{props.points.length} / {maximumPoints()}</span>
-            </div>
-            <button type="button" onClick={() => addPoint()} disabled={props.points.length >= maximumPoints()}>Add point</button>
+            <span title="Double-click grid to add · Arrow keys nudge · Shift coarse · Alt fine · Home center · Delete remove">
+              Points <span class="tabularNums">{props.points.length}</span>
+            </span>
+            <button type="button" aria-label="Add point" title="Add point" onClick={() => addPoint()} disabled={props.points.length >= maximumPoints()}>+</button>
             <button
               type="button"
+              aria-label="Remove point"
+              title="Remove point"
               onClick={() => {
                 const index = activePointIndex();
                 if (index !== null) removePoint(index);
               }}
               disabled={activePointIndex() === null || props.points.length <= moveEffectMinimumPoints}
             >
-              Remove point
+              −
             </button>
-            <label class="checkbox inlineCheckbox moveEffectClosedToggle">
-              <input
-                type="checkbox"
-                checked={props.closed}
-                disabled={props.interpolation === "Circle" || props.interpolation === "DaslightCircle"}
-                onChange={(event) => props.onClosed(event.currentTarget.checked)}
-              />
-              Closed
-            </label>
           </div>
 
           <div class="moveEffectPathViewport">
@@ -512,80 +483,224 @@ export function MoveEffectEditorPanel(props: MoveEffectEditorPanelProps) {
               <button type="button" class="moveEffectEmptyPathAction" onClick={() => addPoint()}>Add first point</button>
             </Show>
           </div>
+          <Show when={activePointDrag()}>
+            {(drag) => (
+              <output class="moveEffectDragReadout tabularNums" data-move-point-drag-readout aria-live="polite">
+                <span>Point</span> {drag().index + 1} · X {drag().draftPoint.x.toFixed(4)} · Y {drag().draftPoint.y.toFixed(4)}
+              </output>
+            )}
+          </Show>
+        </section>
 
-          <div class="moveEffectPathFooter">
-            <span><i class="control" />Control path</span>
-            <span>
-              <i class="output" />
-              <Show when={props.coordinateMode === "Relative"} fallback="Output preview">
-                Output preview · neutral 50% base
-              </Show>
-            </span>
-            <Show when={activePointDrag()}>
-              {(drag) => (
-                <output class="moveEffectDragReadout tabularNums" data-move-point-drag-readout aria-live="polite">
-                  <span>Point</span> {drag().index + 1} · X {drag().draftPoint.x.toFixed(4)} · Y {drag().draftPoint.y.toFixed(4)}
-                </output>
-              )}
-            </Show>
-            <small>Double-click grid to add · Arrow keys nudge · Shift coarse · Alt fine · Home center · Delete remove</small>
+        <section class="moveEffectTransformPanel" aria-label="Move transform">
+          <div class="moveEffectTransformGrid">
+            <label>
+              Translate X
+              <input
+                class="tabularNums"
+                type="number"
+                min={coordinateDomain().minimum}
+                max={coordinateDomain().maximum}
+                step={coordinateDomain().step}
+                value={props.center.x}
+                onChange={(event) => updateCenterAxis("x", Number(event.currentTarget.value))}
+              />
+            </label>
+            <label>
+              Translate Y
+              <input
+                class="tabularNums"
+                type="number"
+                min={coordinateDomain().minimum}
+                max={coordinateDomain().maximum}
+                step={coordinateDomain().step}
+                value={props.center.y}
+                onChange={(event) => updateCenterAxis("y", Number(event.currentTarget.value))}
+              />
+            </label>
+            <label>
+              Scale X
+              <input
+                class="tabularNums"
+                type="number"
+                min="0.01"
+                max="2"
+                step="0.01"
+                value={props.size.x}
+                onChange={(event) => updateSizeAxis("x", Number(event.currentTarget.value))}
+              />
+            </label>
+            <label>
+              Scale Y
+              <input
+                class="tabularNums"
+                type="number"
+                min="0.01"
+                max="2"
+                step="0.01"
+                value={props.size.y}
+                onChange={(event) => updateSizeAxis("y", Number(event.currentTarget.value))}
+              />
+            </label>
+            <label>
+              Rotate °
+              <input
+                class="tabularNums"
+                type="number"
+                min="-360"
+                max="360"
+                step="1"
+                value={props.rotation}
+                onChange={(event) => props.onRotation(clamp(Number(event.currentTarget.value), -360, 360))}
+              />
+            </label>
+            <label>
+              Closed path
+              <input
+                type="checkbox"
+                checked={props.closed}
+                disabled={props.interpolation === "Circle" || props.interpolation === "DaslightCircle"}
+                onChange={(event) => props.onClosed(event.currentTarget.checked)}
+              />
+            </label>
+            <button
+              type="button"
+              class="moveEffectSymmetryToggle"
+              classList={{ active: props.symmetry }}
+              aria-label="Move symmetry"
+              aria-pressed={props.symmetry}
+              title={props.interpolation.startsWith("Daslight")
+                ? "Daslight two-wing reverse-time fan-out"
+                : props.interpolation === "Circle"
+                  ? "Reverse second-half traversal"
+                  : "Mirror second half Pan"}
+              onClick={() => props.onSymmetry(!props.symmetry)}
+            >
+              <strong>Symmetry</strong>
+              <i aria-hidden="true" />
+            </button>
           </div>
         </section>
 
         <aside class="moveEffectInspector" aria-label="Move effect controls">
-          <section class="moveEffectTransportPanel" aria-label="Move transport and clock">
-            <div class="moveEffectSectionHeader">
-              <strong>Transport</strong>
-              <span class="tabularNums">{clockSummary()}</span>
-            </div>
-            <div class="moveEffectDirectionGrid" aria-label="Move direction">
-              <For each={directionModes}>
-                {(direction) => (
+          <div class="fxRows">
+            <label>
+              Path shape
+              <select
+                aria-label="Move interpolation"
+                value={props.interpolation}
+                onInput={(event) => props.onInterpolation(event.currentTarget.value as MoveEffectInterpolation)}
+              >
+                <For each={interpolationModes}>
+                  {(interpolation) => <option value={interpolation.value}>{interpolation.label}</option>}
+                </For>
+              </select>
+            </label>
+            <label>
+              Direction
+              <select
+                aria-label="Move direction"
+                value={props.direction}
+                onInput={(event) => props.onDirection(event.currentTarget.value as MoveEffectDirection)}
+              >
+                <For each={directionModes}>
+                  {(direction) => <option value={direction}>{direction}</option>}
+                </For>
+              </select>
+            </label>
+            <label>
+              Beat sync
+              <FxClockSelect
+                label="Move clock sync presets"
+                presets={clockPresets}
+                beats={props.clockSyncBeats}
+                bpm={props.bpm}
+                onBeats={props.onClockSyncBeats}
+              />
+            </label>
+            <label>
+              Period ms
+              <input
+                class="tabularNums"
+                type="number"
+                min="10"
+                step="10"
+                value={normalizedPeriodMs()}
+                onInput={(event) => {
+                  const value = Math.round(Number(event.currentTarget.value) || 10);
+                  props.onPeriodMs(Math.max(10, value));
+                }}
+              />
+            </label>
+          </div>
+          <div class="moveEffectPhaseGrid">
+            <label>
+              <span>Phase</span>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value={phasePercent()}
+                aria-label="Move phase percent"
+                onInput={(event) => props.onPhase(clampUnit(Number(event.currentTarget.value) / 100))}
+              />
+              <input
+                class="tabularNums"
+                type="number"
+                min="0"
+                max="100"
+                step="1"
+                value={phasePercent()}
+                aria-label="Move phase percent value"
+                onChange={(event) => props.onPhase(clampUnit(Number(event.currentTarget.value) / 100))}
+              />
+            </label>
+            <label>
+              <span>Spread</span>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value={spreadPercent()}
+                aria-label="Move fixture spread percent"
+                onInput={(event) => props.onSpread(clampUnit(Number(event.currentTarget.value) / 100))}
+              />
+              <input
+                class="tabularNums"
+                type="number"
+                min="0"
+                max="100"
+                step="1"
+                value={spreadPercent()}
+                aria-label="Move fixture spread percent value"
+                onChange={(event) => props.onSpread(clampUnit(Number(event.currentTarget.value) / 100))}
+              />
+            </label>
+          </div>
+          <div class="moveEffectModeGroup">
+            <span>Coordinates</span>
+            <div class="moveEffectSegmented" aria-label="Move coordinate mode">
+              <For each={coordinateModes}>
+                {(mode) => (
                   <button
                     type="button"
-                    class={props.direction === direction ? "active" : ""}
-                    aria-pressed={props.direction === direction}
-                    onClick={() => props.onDirection(direction)}
+                    class={props.coordinateMode === mode ? "active" : ""}
+                    aria-pressed={props.coordinateMode === mode}
+                    onClick={() => props.onCoordinateMode(mode)}
                   >
-                    {direction}
+                    {mode}
                   </button>
                 )}
               </For>
             </div>
-            <div class="moveEffectClockRow">
-              <label>
-                Period ms
-                <input
-                  class="tabularNums"
-                  type="number"
-                  min="10"
-                  step="10"
-                  value={normalizedPeriodMs()}
-                  onInput={(event) => {
-                    const value = Math.round(Number(event.currentTarget.value) || 10);
-                    props.onPeriodMs(Math.max(10, value));
-                  }}
-                />
-              </label>
-              <div class="moveEffectClockPresets" aria-label="Move clock sync presets">
-                <For each={clockPresets}>
-                  {(preset) => (
-                    <button
-                      type="button"
-                      class={nearlyEqual(props.clockSyncBeats, preset.beats) ? "active" : ""}
-                      aria-pressed={nearlyEqual(props.clockSyncBeats, preset.beats)}
-                      title={preset.beats === null ? `${normalizedPeriodMs()} ms free` : `${beatPeriodMs(preset.beats)} ms at ${effectiveBpm()} BPM`}
-                      onClick={() => props.onClockSyncBeats(preset.beats)}
-                    >
-                      <Show when={preset.beats !== null} fallback="Free">
-                        <span data-no-localize>{preset.label}</span>
-                      </Show>
-                    </button>
-                  )}
-                </For>
-              </div>
-            </div>
-            <div class="moveEffectClockPresets" aria-label="Move quick looks" data-move-quick-looks>
+          </div>
+          <Show when={props.beamTargetCount > 0}>
+            <div class="effectFormHint textPretty">{`${props.beamTargetCount} imported beam targets`}</div>
+          </Show>
+          <FxFold name="presets" label="Presets">
+            <div class="fxPresetList" aria-label="Move quick looks" data-move-quick-looks>
               <For each={moveQuickLooks}>
                 {(look) => (
                   <button
@@ -605,185 +720,9 @@ export function MoveEffectEditorPanel(props: MoveEffectEditorPanelProps) {
                 )}
               </For>
             </div>
-            <div class="moveEffectPhaseGrid">
-              <label>
-                <span>Phase</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={phasePercent()}
-                  aria-label="Move phase percent"
-                  onInput={(event) => props.onPhase(clampUnit(Number(event.currentTarget.value) / 100))}
-                />
-                <input
-                  class="tabularNums"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={phasePercent()}
-                  aria-label="Move phase percent value"
-                  onChange={(event) => props.onPhase(clampUnit(Number(event.currentTarget.value) / 100))}
-                />
-              </label>
-              <label>
-                <span>Spread</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={spreadPercent()}
-                  aria-label="Move fixture spread percent"
-                  onInput={(event) => props.onSpread(clampUnit(Number(event.currentTarget.value) / 100))}
-                />
-                <input
-                  class="tabularNums"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={spreadPercent()}
-                  aria-label="Move fixture spread percent value"
-                  onChange={(event) => props.onSpread(clampUnit(Number(event.currentTarget.value) / 100))}
-                />
-              </label>
-            </div>
-            <button
-              type="button"
-              class="moveEffectSymmetryToggle"
-              classList={{ active: props.symmetry }}
-              aria-label="Move symmetry"
-              aria-pressed={props.symmetry}
-              onClick={() => props.onSymmetry(!props.symmetry)}
-            >
-              <strong>Symmetry</strong>
-              <span>{props.interpolation.startsWith("Daslight")
-                ? "Daslight two-wing reverse-time fan-out"
-                : props.interpolation === "Circle"
-                  ? "Reverse second-half traversal"
-                  : "Mirror second half Pan"}</span>
-            </button>
-          </section>
-
-          <section class="moveEffectTransformPanel" aria-label="Move transform">
-            <div class="moveEffectSectionHeader">
-              <strong>Transform</strong>
-              <span>Translate / Scale / Rotate</span>
-            </div>
-            <div class="moveEffectTransformGrid">
-              <label>
-                Translate X
-                <input
-                  class="tabularNums"
-                  type="number"
-                  min={coordinateDomain().minimum}
-                  max={coordinateDomain().maximum}
-                  step={coordinateDomain().step}
-                  value={props.center.x}
-                  onChange={(event) => updateCenterAxis("x", Number(event.currentTarget.value))}
-                />
-              </label>
-              <label>
-                Translate Y
-                <input
-                  class="tabularNums"
-                  type="number"
-                  min={coordinateDomain().minimum}
-                  max={coordinateDomain().maximum}
-                  step={coordinateDomain().step}
-                  value={props.center.y}
-                  onChange={(event) => updateCenterAxis("y", Number(event.currentTarget.value))}
-                />
-              </label>
-              <label>
-                Scale X
-                <input
-                  class="tabularNums"
-                  type="number"
-                  min="0.01"
-                  max="2"
-                  step="0.01"
-                  value={props.size.x}
-                  onChange={(event) => updateSizeAxis("x", Number(event.currentTarget.value))}
-                />
-              </label>
-              <label>
-                Scale Y
-                <input
-                  class="tabularNums"
-                  type="number"
-                  min="0.01"
-                  max="2"
-                  step="0.01"
-                  value={props.size.y}
-                  onChange={(event) => updateSizeAxis("y", Number(event.currentTarget.value))}
-                />
-              </label>
-              <label>
-                Rotate °
-                <input
-                  class="tabularNums"
-                  type="number"
-                  min="-360"
-                  max="360"
-                  step="1"
-                  value={props.rotation}
-                  onChange={(event) => props.onRotation(clamp(Number(event.currentTarget.value), -360, 360))}
-                />
-              </label>
-            </div>
-          </section>
-
-          <section class="moveEffectModePanel" aria-label="Move path modes">
-            <div class="moveEffectModeGroup">
-              <span>Coordinates</span>
-              <div class="moveEffectSegmented" aria-label="Move coordinate mode">
-                <For each={coordinateModes}>
-                  {(mode) => (
-                    <button
-                      type="button"
-                      class={props.coordinateMode === mode ? "active" : ""}
-                      aria-pressed={props.coordinateMode === mode}
-                      onClick={() => props.onCoordinateMode(mode)}
-                    >
-                      {mode}
-                    </button>
-                  )}
-                </For>
-              </div>
-            </div>
-            <div class="moveEffectModeGroup">
-              <span>Interpolation</span>
-              <div class="moveEffectSegmented" aria-label="Move interpolation">
-                <For each={interpolationModes}>
-                  {(interpolation) => (
-                    <button
-                      type="button"
-                      class={props.interpolation === interpolation.value ? "active" : ""}
-                      aria-pressed={props.interpolation === interpolation.value}
-                      onClick={() => props.onInterpolation(interpolation.value)}
-                    >
-                      {interpolation.label}
-                    </button>
-                  )}
-                </For>
-              </div>
-            </div>
-            <div class="effectFormHint textPretty">
-              {props.beamTargetCount > 0
-                ? `${props.beamTargetCount} imported beam targets`
-                : "Beam targets follow fixture profile channel order."}
-            </div>
-          </section>
-
+          </FxFold>
+          <FxFold name="points" label="Points" detail={`${props.points.length} / ${maximumPoints()}`}>
           <section class="moveEffectPointPanel" aria-label="Move path point operations">
-            <div class="moveEffectSectionHeader">
-              <strong>Point operations</strong>
-              <span class="tabularNums">X / Y · {props.coordinateMode}</span>
-            </div>
             <div class="moveEffectPointList" role="list" aria-label="Move path points">
               <For each={props.points}>
                 {(point, index) => (
@@ -866,6 +805,7 @@ export function MoveEffectEditorPanel(props: MoveEffectEditorPanelProps) {
               </Show>
             </div>
           </section>
+          </FxFold>
         </aside>
       </div>
     </section>

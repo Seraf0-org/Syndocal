@@ -32,6 +32,14 @@ const openFamily = async (page, url, family) => {
   // Match the family id, not its label: the Scene FX menu shows display names.
   await page.locator(`.effectFamilyChooser button[data-effect-family="${family}"]`).click();
   await page.locator('.sceneFxEditor .effectSubmitActions button.primary').waitFor();
+  // The numeric point list sits behind one "Points" line below the canvas.
+  // Open it the way an operator does; every measurement below is unchanged.
+  const points = page.locator('.sceneFxEditor [data-fx-fold="points"]');
+  if (await points.count() === 1) {
+    assert.equal(await points.evaluate((node) => node.open), false, family + " opens with its point list unfolded");
+    await points.locator(":scope > summary").click();
+    await page.locator('.sceneSettingsScroller').evaluate((node) => { node.scrollTop = 0; });
+  }
 };
 const measureOwner = (page) => page.locator('[data-scene-settings]').evaluate((root) => {
   const editor = root.querySelector('.sceneFxEditor'), owner = root.querySelector('.sceneSettingsScroller');

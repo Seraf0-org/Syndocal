@@ -12,6 +12,7 @@ import {
   normalizedChaserStep,
 } from "../chaserDraft";
 import type { ChaserDirection, ChaserFeature, ChaserStep } from "../types";
+import { FxClockSelect, FxFold } from "./FxEditorControls";
 
 const chaserStepsPerPage = 8;
 const clockSyncBeatPresets = [
@@ -22,12 +23,12 @@ const clockSyncBeatPresets = [
   { label: "2", beats: 2 },
   { label: "4", beats: 4 },
 ] as const;
-const directionOptions: { value: ChaserDirection; label: string; detail: string }[] = [
-  { value: "Forward", label: "One way only", detail: "first to last" },
-  { value: "Reverse", label: "Reverse", detail: "last to first" },
-  { value: "Bounce", label: "Bounce", detail: "return pass" },
-  { value: "BuildUpDown", label: "Build / clear", detail: "fill then clear" },
-  { value: "Random", label: "Random", detail: "seeded order" },
+const directionOptions: { value: ChaserDirection; label: string }[] = [
+  { value: "Forward", label: "One way only" },
+  { value: "Reverse", label: "Reverse" },
+  { value: "Bounce", label: "Bounce" },
+  { value: "BuildUpDown", label: "Build / clear" },
+  { value: "Random", label: "Random" },
 ];
 
 interface ChaserFixtureOption {
@@ -69,9 +70,6 @@ interface ChaserEffectEditorPanelProps {
   onRandomSeed: (randomSeed: number) => void;
   onRandomCycleCount: (randomCycleCount: number) => void;
 }
-
-const nearlyEqual = (first: number | null, second: number | null) =>
-  first === null || second === null ? first === second : Math.abs(first - second) < 0.001;
 
 // P-EXP quick looks: named one-click playback bundles.
 // Steps stay authored by the current target; a quick look only sets the
@@ -141,15 +139,6 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
     }
     return positions;
   });
-  const clockSummary = createMemo(() =>
-    props.clockSyncBeats === null
-      ? `${Math.max(10, Math.round(props.stepDurationMs))} ms per step`
-      : `${props.clockSyncBeats} beat per step`,
-  );
-  const beatPeriodMs = (beats: number) => {
-    const bpm = Number.isFinite(props.bpm) && props.bpm > 0 ? props.bpm : 120;
-    return Math.max(10, Math.round((60_000 / bpm) * beats));
-  };
   const stepTargetLabel = (step: ChaserStep) => {
     const labels = step.fixture_ids.map((fixtureId) => fixtureLabels().get(fixtureId) ?? `Fixture ${fixtureId}`);
     labels.push(...step.target_group_ids.map((groupId) => `Group ${groupId}`));
@@ -227,6 +216,11 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
   };
   const featureOptions = (feature: ChaserFeature) =>
     [...new Set([feature.attribute, ...props.attributeOptions].filter(Boolean))];
+  // Only a channel some targets lack is worth a line of its own.
+  const fullCoverage = (coverage: string) => {
+    const [covered, total] = coverage.split(/[^0-9]+/).map(Number);
+    return covered > 0 && covered === total;
+  };
   const featureCoverage = (feature: ChaserFeature) =>
     props.attributeCoverage[canonicalChaserAttribute(feature.attribute)] ?? "0/0 fixtures";
 
@@ -234,13 +228,6 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
     <section class="chaserEffectEditor" aria-label="Chaser effect editor">
       <fieldset class="chaserPreviewPanel">
         <legend>Chase preview</legend>
-        <div class="chaserPreviewHeader">
-          <div>
-            <strong>{directionLabel()}</strong>
-            <span class="tabularNums">{props.activeStepCount} pixels on · {Math.round(props.dutyCycle * 100)}% size</span>
-          </div>
-          <span class="tabularNums">phase {Math.round(clampChaserUnit(props.phase) * 100)}%</span>
-        </div>
         <div
           class="chaserPreviewStrip"
           role="img"
@@ -276,32 +263,27 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
             </For>
           </Show>
         </div>
-        <small class="chaserPreviewWindow tabularNums">
-          {previewEntries().length} visible / {directionOrder().length} sequence slots · {props.steps.length} steps
-        </small>
       </fieldset>
 
       <fieldset class="chaserFlowPanel">
         <legend>Chase flow</legend>
-        <div class="chaserDirectionGrid" aria-label="Chaser direction">
-          <For each={directionOptions}>
-            {(option) => (
-              <button
-                type="button"
-                class={props.direction === option.value ? "active" : ""}
-                aria-pressed={props.direction === option.value}
-                onClick={() => {
-                  props.onDirection(option.value);
-                  if (option.value === "BuildUpDown") props.onActiveStepCount(1);
-                }}
-              >
-                <strong>{option.label}</strong>
-                <span>{option.detail}</span>
-              </button>
-            )}
-          </For>
-        </div>
         <div class="chaserParameterGrid">
+          <label>
+            Direction
+            <select
+              aria-label="Chaser direction"
+              value={props.direction}
+              onInput={(event) => {
+                const direction = event.currentTarget.value as ChaserDirection;
+                props.onDirection(direction);
+                if (direction === "BuildUpDown") props.onActiveStepCount(1);
+              }}
+            >
+              <For each={directionOptions}>
+                {(option) => <option value={option.value}>{option.label}</option>}
+              </For>
+            </select>
+          </label>
           <label>
             Pixels on
             <input
@@ -354,8 +336,7 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
             />
             <output class="tabularNums">{Math.round(props.fixtureSpread * 100)}%</output>
           </label>
-        </div>
-        <label class="checkbox inlineCheckbox chaserFadingToggle">
+        <label class="chaserFadingToggle">
           <input
             type="checkbox"
             checked={props.overlap > 0}
@@ -406,10 +387,16 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
             />
           </label>
         </Show>
-        <div class="chaserClockHeader">
-          <strong>Step clock</strong>
-          <span class="tabularNums">{clockSummary()}</span>
-        </div>
+        <label>
+          Beat sync
+          <FxClockSelect
+            label="Chaser clock sync presets"
+            presets={clockSyncBeatPresets}
+            beats={props.clockSyncBeats}
+            bpm={props.bpm}
+            onBeats={props.onClockSyncBeats}
+          />
+        </label>
         <label class="chaserStepDurationInput">
           Step ms
           <input
@@ -421,22 +408,9 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
             onInput={(event) => props.onStepDurationMs(Math.max(10, Math.round(Number(event.currentTarget.value) || 10)))}
           />
         </label>
-        <div class="chaserClockPresets" aria-label="Chaser clock sync presets">
-          <For each={clockSyncBeatPresets}>
-            {(preset) => (
-              <button
-                type="button"
-                class={nearlyEqual(props.clockSyncBeats, preset.beats) ? "active" : ""}
-                aria-pressed={nearlyEqual(props.clockSyncBeats, preset.beats)}
-                onClick={() => props.onClockSyncBeats(preset.beats)}
-              >
-                <strong>{preset.label}</strong>
-                <span class="tabularNums">{preset.beats === null ? "manual" : `${beatPeriodMs(preset.beats)} ms`}</span>
-              </button>
-            )}
-          </For>
         </div>
-        <div class="moveEffectClockPresets" aria-label="Chaser quick looks" data-chaser-quick-looks>
+        <FxFold name="presets" label="Presets">
+        <div class="fxPresetList" aria-label="Chaser quick looks" data-chaser-quick-looks>
           <For each={chaserQuickLooks}>
             {(look) => (
               <button
@@ -456,6 +430,7 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
             )}
           </For>
         </div>
+        </FxFold>
       </fieldset>
 
       <fieldset class="chaserFeaturesPanel">
@@ -470,7 +445,9 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
                   <select value={feature.attribute} onInput={(event) => updateFeature(index(), { attribute: event.currentTarget.value })}>
                     <For each={featureOptions(feature)}>{(attribute) => <option value={attribute} data-no-localize>{attribute}</option>}</For>
                   </select>
-                  <small class="chaserFeatureCoverage tabularNums" data-no-localize>{featureCoverage(feature)}</small>
+                  <Show when={!fullCoverage(featureCoverage(feature))}>
+                    <small class="chaserFeatureCoverage tabularNums" data-no-localize>{featureCoverage(feature)}</small>
+                  </Show>
                 </label>
                 <label>
                   <span>Min</span>
@@ -493,8 +470,8 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
         </div>
       </fieldset>
 
-      <fieldset class="chaserStepsPanel">
-        <legend>Beam order</legend>
+      <FxFold name="steps" label="Beam order" detail={`${props.steps.length} / ${chaserMaximumSteps}`}>
+      <div class="chaserStepsPanel">
         <div class="chaserTargetDock">
           <div>
             <strong>Current target</strong>
@@ -511,12 +488,11 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
                 <div class="chaserStepRow" role="listitem" aria-posinset={index() + 1} aria-setsize={props.steps.length}>
                   <span class="chaserStepNumber tabularNums" aria-hidden="true">{index() + 1}</span>
                   <div class="chaserStepTarget">
-                    <strong data-no-localize>{stepTargetLabel(step)}</strong>
-                    <span>{step.fixture_ids.length + step.target_group_ids.length === 0 ? "No beam output" : "Ordered beam target"}</span>
+                    <strong data-no-localize title={stepTargetLabel(step)}>{stepTargetLabel(step)}</strong>
                   </div>
                   <label>
                     <span>Level</span>
-                    <input class="tabularNums" type="number" min="0" max="65535" value={step.level} onChange={(event) => updateStep(index(), { level: Number(event.currentTarget.value) })} />
+                    <input class="tabularNums" type="number" min="0" max="65535" value={step.level} title="Level" aria-label={`Level for Chaser step ${index() + 1}`} onChange={(event) => updateStep(index(), { level: Number(event.currentTarget.value) })} />
                   </label>
                   <button type="button" aria-label={`Replace Chaser step ${index() + 1} with current target`} title="Replace with current target" disabled={props.currentTargetSteps.length === 0} onClick={() => replaceStepWithCurrent(index())}>↺</button>
                   <button type="button" aria-label={`Move Chaser step ${index() + 1} up`} title="Move step up" disabled={index() === 0} onClick={() => moveStep(index(), -1)}>↑</button>
@@ -534,11 +510,8 @@ export function ChaserEffectEditorPanel(props: ChaserEffectEditorPanelProps) {
             <button type="button" onClick={() => setPage(Math.min(pageCount() - 1, currentPage() + 1))} disabled={currentPage() === pageCount() - 1}>Next</button>
           </nav>
         </Show>
-        <div class="chaserStepFooter">
-          <span class="tabularNums">{props.steps.length} / {chaserMaximumSteps} steps</span>
-          <span>One fixture per step preserves the patched beam order.</span>
-        </div>
-      </fieldset>
+      </div>
+      </FxFold>
 
       <Show when={props.error}>
         <p class="fieldError textPretty" role="alert">{props.error}</p>

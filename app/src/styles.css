@@ -23736,14 +23736,14 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   min-width: 0;
 }
 
-.effectActionDock .effectSubmitActions {
+.sceneFxEditor .effectSubmitActions {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(120px, 0.75fr) minmax(90px, 0.45fr);
   gap: 4px;
 }
 
-.effectActionDock .effectSubmitActions button {
+.sceneFxEditor .effectSubmitActions button {
   min-height: 32px;
 }
 
@@ -36249,15 +36249,15 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
 }
 
 .sceneFxEditor .effectActionDock > .split,
-.sceneFxEditor .effectActionDock .effectSubmitActions {
+.sceneFxEditor .effectSubmitActions {
   grid-column: 1 / -1;
 }
 
-.sceneFxEditor .effectActionDock .effectSubmitActions {
+.sceneFxEditor .effectSubmitActions {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.sceneFxEditor .effectActionDock button {
+.sceneFxEditor .effectSubmitActions button {
   min-height: 40px;
 }
 

@@ -1,0 +1,454 @@
+/* The Scene settings pane is a stack of titled panels: a dark gutter, one
+   raised panel per group, a title line, then the settings. Controls inside sit
+   darker than their panel so a value reads as something to edit.
+   Selectors carry the pane prefix because styles.css loads after this file. */
+.app .sceneSettingsPane {
+  --pane-card: color-mix(in srgb, var(--theme-text) 6%, var(--ui-surface-panel));
+  --pane-card-title: color-mix(in srgb, var(--theme-text) 11%, var(--ui-surface-panel));
+  --pane-well: color-mix(in srgb, #000 34%, var(--ui-surface-panel));
+}
+
+.app .sceneSettingsPane :is(.sceneContentsSurface, .sceneAdvancedSurface, .sceneDetailsSurface) {
+  gap: 8px;
+  padding: 8px;
+}
+
+.app .sceneSettingsPane .paneSection {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--ui-radius-control);
+  background: var(--pane-card);
+  padding: 0 10px 10px;
+}
+
+.app .sceneSettingsPane .paneSection > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  margin: 0 -10px 4px;
+  background: var(--pane-card-title);
+  padding: 0 10px;
+}
+
+.app .sceneSettingsPane .paneSection > header > h4 {
+  margin: 0;
+  color: var(--theme-text);
+  font-size: var(--fs-text);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.app .sceneSettingsPane :is(.paneSection, .cueAdvancedGroup) :is(
+  input:not([type="checkbox"]):not([type="color"]):not([type="range"]),
+  select,
+  textarea
+) {
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-control);
+  background-color: var(--pane-well);
+  color: var(--theme-text);
+  box-shadow: none;
+}
+
+.app .sceneSettingsPane :is(.paneSection, .cueAdvancedGroup) :is(input, select, textarea):hover {
+  border-color: var(--ui-border);
+}
+
+.app .sceneSettingsPane :is(.paneSection, .cueAdvancedGroup) :is(input, select, textarea):focus-visible {
+  border-color: var(--theme-focus);
+}
+
+/* ---- Timing: the scene's level over time, then its four values in order. */
+.app .sceneSettingsPane .sceneTimingBar {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.app .sceneSettingsPane .sceneTimingBar > svg {
+  display: block;
+  width: 100%;
+  height: 40px;
+  border-radius: var(--ui-radius-control);
+  background: var(--pane-well);
+}
+
+.app .sceneSettingsPane .sceneTimingLevel {
+  fill: color-mix(in srgb, var(--cue-identity) 55%, transparent);
+}
+
+.app .sceneSettingsPane .sceneTimingBar > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--theme-text);
+  font-size: var(--fs-text);
+}
+
+.app .sceneSettingsPane .sceneTimingBar small {
+  color: var(--theme-muted);
+  font-size: var(--fs-text);
+}
+
+.app .sceneSettingsPane .sceneTimingFields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+
+.app .sceneSettingsPane .sceneTimingField {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  color: var(--theme-muted);
+  font-size: var(--fs-text);
+}
+
+.app .sceneSettingsPane .sceneTimingField > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app .sceneSettingsPane .sceneTimingField > input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 6px;
+  font-size: var(--fs-control);
+  text-align: center;
+}
+
+/* ---- Identity colour: one press per colour. */
+.app .sceneSettingsPane .sceneColorRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.app .sceneSettingsPane .sceneColorRow > .sceneColorPreset {
+  flex: 1 1 24px;
+  min-width: 24px;
+  min-height: 32px;
+  border: 2px solid transparent;
+  border-radius: var(--ui-radius-control);
+  background: var(--preset);
+  box-shadow: none;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneColorRow > .sceneColorPreset:hover {
+  border-color: var(--theme-muted);
+}
+
+.app .sceneSettingsPane .sceneColorRow > .sceneColorPreset[aria-pressed="true"] {
+  border-color: var(--theme-text);
+}
+
+.app .sceneSettingsPane .sceneColorRow > input[type="color"] {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 32px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--pane-well);
+  padding: 3px;
+  cursor: pointer;
+}
+
+.app .sceneSettingsPane .sceneColorRow > .scenePropGhostButton {
+  flex: 0 0 32px;
+  padding: 0;
+}
+
+/* ---- Runtime controls */
+.app .sceneSettingsPane .paneSection > .sceneRuntimeControls {
+  border: 0;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneRuntimeSurface {
+  padding-bottom: 0;
+}
+
+.app .sceneSettingsPane .paneSection {
+  position: relative;
+}
+
+.app .sceneSettingsPane .paneSection .cueLiveModifierFooter {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  min-height: 28px;
+}
+
+.app .sceneSettingsPane .paneSection .cueLiveModifierReset {
+  min-height: 24px !important;
+  padding: 0 10px;
+}
+
+/* ---- Props: a setting may carry one line saying what it does. */
+.app .sceneSettingsPane .scenePropToggleRow > span {
+  display: grid;
+  min-width: 0;
+  padding: 3px 0;
+  line-height: 1.25;
+}
+
+.app .sceneSettingsPane .scenePropToggleRow > span > small {
+  color: var(--theme-muted);
+  font-size: var(--fs-text);
+}
+
+.app .sceneSettingsPane .paneSection > .scenePropDisclosure {
+  margin: 4px -10px -10px;
+  border-top: 1px solid var(--ui-border);
+}
+
+/* ---- Cue: contents, look, steps, then everything rarely needed. */
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings > .cueList,
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings .cueItem {
+  display: grid;
+  gap: 8px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings > .cueList {
+  order: -1;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings .cueMetaLine {
+  gap: 8px;
+  overflow: hidden;
+  border-radius: var(--ui-radius-control);
+  background: var(--pane-card);
+  padding: 0 10px 10px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings .cueTitleRow {
+  min-height: 40px;
+  margin: 0 -10px;
+  background: var(--pane-card-title);
+  padding: 0 4px 0 10px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings .cueTitleRow > strong {
+  flex: 1 1 auto;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings .cueTitleRow > button {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 12px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .paneSectionNote {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: var(--fs-text);
+  line-height: 1.35;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueContentsChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueContentsChips > span {
+  border-radius: var(--ui-radius-control);
+  background: var(--pane-well);
+  padding: 4px 8px;
+  color: var(--theme-text);
+  font-size: var(--fs-text);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .paneSection > .cueUpdateSourceForm {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .paneSection > .cueUpdateSourceForm > label {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .paneSection > .cueUpdateSourceForm > :not(label, button) {
+  grid-column: 1 / -1;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .paneSection > .cueUpdateSourceTools {
+  margin: 4px -10px -10px;
+  border-top: 1px solid var(--ui-border);
+  border-bottom: 0;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings .cueItem > .cueStepEditor,
+.app .sceneSettingsPane .sceneDetailsSurface .cueAdvancedGroup {
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--ui-radius-control);
+  background: var(--pane-card);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueAdvancedGroup > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 10px;
+  color: var(--theme-text);
+  list-style: none;
+  cursor: pointer;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface :is(.cueItem, .paneSection) details > summary > span::before {
+  content: "▸";
+  display: inline-block;
+  width: 16px;
+  color: var(--theme-muted);
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface :is(.cueItem, .paneSection) details[open] > summary > span::before {
+  content: "▾";
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueItem details > summary > span {
+  color: var(--theme-text);
+}
+
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings .cueUpdateLook {
+  border-color: var(--ui-border);
+  background: var(--theme-key-hover);
+  padding: 0 14px;
+}
+
+/* ---- FX: the same panels around one FX's editor, palette and output. */
+.app .sceneSettingsPane .sceneFxEditor {
+  gap: 8px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(
+  .lfoEffectEditor,
+  .valueEffectEditor,
+  .moveEffectEditorPanel,
+  .colorMappingEffectEditor,
+  .effectActionDock
+),
+.app .sceneSettingsPane .sceneFxEditor fieldset:is(
+  .colorEffectPalettePanel,
+  .colorEffectMotionPanel,
+  .chaserPreviewPanel,
+  .chaserFlowPanel,
+  .chaserFeaturesPanel
+),
+.app .sceneSettingsPane .sceneFxEditor :is(.chaserEffectEditor, .sceneFxEditor) > .fxFold,
+.app .sceneSettingsPane .sceneFxEditor > .fxFold {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-radius: var(--ui-radius-control);
+  background: var(--pane-card);
+  padding: 8px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.colorEffectEditor, .chaserEffectEditor) {
+  gap: 8px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(.chaserEffectEditor > .fxFold, .sceneFxEditor > .fxFold),
+.app .sceneSettingsPane .sceneFxEditor > .fxFold {
+  padding: 0 8px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor :is(
+  input:not([type="checkbox"]):not([type="color"]):not([type="range"]),
+  select
+) {
+  background-color: var(--pane-well);
+}
+
+/* Output closes the form: its title, its settings, then the save bar. */
+.app .sceneSettingsPane .sceneFxEditor .effectActionDock {
+  overflow: hidden;
+  padding: 0 8px 8px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .effectActionDock > h4 {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  margin: 0 -8px 4px;
+  background: var(--pane-card-title);
+  padding: 0 8px;
+  color: var(--theme-text);
+  font-size: var(--fs-text);
+  font-weight: 600;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .effectSubmitActions {
+  margin: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--pane-card-title);
+  box-shadow: 0 8px 0 var(--ui-surface-panel), 0 -6px 10px var(--ui-surface-panel);
+  padding: 6px 8px;
+}
+
+/* Group titles of the fieldset-based editors. */
+.app .sceneSettingsPane .sceneFxEditor fieldset:is(
+  .colorEffectPalettePanel,
+  .colorEffectMotionPanel,
+  .chaserFlowPanel,
+  .chaserFeaturesPanel
+) > legend {
+  position: static;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: calc(100% + 16px);
+  height: auto;
+  min-height: 28px;
+  margin: 0 -8px;
+  overflow: hidden;
+  clip-path: none;
+  background: var(--pane-card-title);
+  padding: 0 8px;
+  color: var(--theme-text);
+  font-size: var(--fs-text);
+  font-weight: 600;
+}
+
+/* The pattern choice of a Colour FX sits above its panels. */
+.app .sceneSettingsPane .sceneFxEditor .colorEffectEditor > .colorEffectModeGrid {
+  border-radius: var(--ui-radius-control);
+  background: var(--pane-card);
+  padding: 6px 8px;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .valueEffectEditor fieldset {
+  border: 0;
+  padding: 0;
+}
+
+.app .sceneSettingsPane .sceneFxEditor .moveEffectTransformGrid > label {
+  white-space: nowrap;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cuePanelSceneSettings > .paneSection {
+  margin-bottom: 8px;
+}
+
+.app .sceneSettingsPane .sceneDetailsSurface .cueStepEditor > .cueStepFooter {
+  padding: 8px 10px;
+}

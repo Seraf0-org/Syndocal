@@ -1,6 +1,7 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For } from "solid-js";
 import { buildCurvePreviewPath } from "../effectVisualization";
 import type { CurveEffectPoint, ValueEffectDirection, ValueEffectMode } from "../types";
+import { FxClockSelect, FxFold } from "./FxEditorControls";
 
 export const curveEffectMaximumPoints = 32;
 
@@ -75,8 +76,6 @@ const clamp = (value: number, minimum: number, maximum: number) =>
   Math.min(maximum, Math.max(minimum, Number.isFinite(value) ? value : minimum));
 const clampUnit = (value: number) => clamp(value, 0, 1);
 const round = (value: number) => Number(value.toFixed(4));
-const nearlyEqual = (first: number | null, second: number | null) =>
-  first === null || second === null ? first === second : Math.abs(first - second) < 0.001;
 
 export function CurveEffectEditorPanel(props: CurveEffectEditorPanelProps) {
   const [selectedPoint, setSelectedPoint] = createSignal(0);
@@ -85,8 +84,6 @@ export function CurveEffectEditorPanel(props: CurveEffectEditorPanelProps) {
     props.points.length === 0 ? null : Math.min(Math.max(0, selectedPoint()), props.points.length - 1),
   );
   const periodMs = createMemo(() => Math.max(10, Math.round(Number.isFinite(props.periodMs) ? props.periodMs : 10)));
-  const bpm = createMemo(() => (Number.isFinite(props.bpm) && props.bpm > 0 ? props.bpm : 120));
-  const beatPeriodMs = (beats: number) => Math.max(10, Math.round((60_000 / bpm()) * beats));
   const phasePercent = createMemo(() => Math.round(clampUnit(props.phase) * 100));
   const spreadPercent = createMemo(() => Math.round(clampUnit(props.spread) * 100));
   const previewPath = createMemo(() => buildCurvePreviewPath(props.points, props.direction, 0, 100, 40, 128));
@@ -171,22 +168,10 @@ export function CurveEffectEditorPanel(props: CurveEffectEditorPanelProps) {
 
   return (
     <section class="valueEffectEditor curveEffectEditor" aria-label="Curve effect editor">
-      <header class="valueEffectHeader">
-        <div>
-          <strong>Curve FX</strong>
-          <span>Cubic Hermite channel function · independent in/out tangents</span>
-        </div>
-        <div class="valueEffectStatusStrip">
-          <span><small>Points</small><strong>{props.points.length} / {curveEffectMaximumPoints}</strong></span>
-          <span><small>Direction</small><strong>{props.direction}</strong></span>
-          <span><small>Phase / Spread</small><strong>{phasePercent()}% / {spreadPercent()}%</strong></span>
-        </div>
-      </header>
-
       <div class="valueEffectCanvasWrap">
         <div class="valueEffectCanvasToolbar">
           <strong>Channel curve</strong>
-          <span>Drag points; edit tangents below</span>
+          <span class="tabularNums">{props.points.length} / {curveEffectMaximumPoints}</span>
           <button type="button" onClick={() => addPoint()} disabled={props.points.length >= curveEffectMaximumPoints}>Add point</button>
           <button type="button" onClick={() => activePointIndex() !== null && removePoint(activePointIndex()!)} disabled={props.points.length <= 2}>Remove point</button>
         </div>
@@ -243,26 +228,8 @@ export function CurveEffectEditorPanel(props: CurveEffectEditorPanelProps) {
       </div>
 
       <div class="valueEffectTransportRow">
+        <label class="valueEffectPeriodField">Beat sync<FxClockSelect label="Curve clock sync presets" presets={clocks} beats={props.clockSyncBeats} bpm={props.bpm} onBeats={props.onClockSyncBeats} /></label>
         <label class="valueEffectPeriodField">Period ms<input class="tabularNums" type="number" min="10" step="10" value={periodMs()} onInput={(event) => props.onPeriodMs(Math.max(10, Math.round(Number(event.currentTarget.value) || 10)))} /></label>
-        <div class="moveEffectClockPresets" aria-label="Curve clock sync presets"><For each={clocks}>{(clock) => <button type="button" class={nearlyEqual(props.clockSyncBeats, clock.beats) ? "active" : ""} aria-pressed={nearlyEqual(props.clockSyncBeats, clock.beats)} title={clock.beats === null ? `${periodMs()} ms free` : `${beatPeriodMs(clock.beats)} ms at ${bpm()} BPM`} onClick={() => props.onClockSyncBeats(clock.beats)}><Show when={clock.beats !== null} fallback="Free"><span data-no-localize>{clock.label}</span></Show></button>}</For></div>
-      </div>
-
-      <div class="moveEffectClockPresets" aria-label="Curve quick looks" data-curve-quick-looks>
-        <For each={curveQuickLooks}>
-          {(look) => (
-            <button
-              type="button"
-              data-curve-quick-look={look.label}
-              title={look.beats === null ? `${look.label}: free-running` : `${look.label}: ${look.beats} beat${look.beats === 1 ? "" : "s"}`}
-              onClick={() => {
-                props.onPoints(look.points.map((point) => ({ ...point })));
-                props.onClockSyncBeats(look.beats);
-              }}
-            >
-              {look.label}
-            </button>
-          )}
-        </For>
       </div>
 
       <div class="valueEffectPhaseGrid">
@@ -270,8 +237,28 @@ export function CurveEffectEditorPanel(props: CurveEffectEditorPanelProps) {
         <label><span>Spread</span><input type="range" min="0" max="100" value={spreadPercent()} aria-label="Curve fixture spread percent" onInput={(event) => props.onSpread(clampUnit(Number(event.currentTarget.value) / 100))} /><input class="tabularNums" type="number" min="0" max="100" value={spreadPercent()} aria-label="Curve fixture spread percent value" onChange={(event) => props.onSpread(clampUnit(Number(event.currentTarget.value) / 100))} /></label>
       </div>
 
+      <FxFold name="presets" label="Presets">
+        <div class="fxPresetList" aria-label="Curve quick looks" data-curve-quick-looks>
+          <For each={curveQuickLooks}>
+            {(look) => (
+              <button
+                type="button"
+                data-curve-quick-look={look.label}
+                title={look.beats === null ? `${look.label}: free-running` : `${look.label}: ${look.beats} beat${look.beats === 1 ? "" : "s"}`}
+                onClick={() => {
+                  props.onPoints(look.points.map((point) => ({ ...point })));
+                  props.onClockSyncBeats(look.beats);
+                }}
+              >
+                {look.label}
+              </button>
+            )}
+          </For>
+        </div>
+      </FxFold>
+
+      <FxFold name="points" label="Points" detail={`${props.points.length} / ${curveEffectMaximumPoints}`}>
       <section class="valueEffectPointPanel" aria-label="Curve point and tangent operations">
-        <div class="valueEffectSectionHeader"><strong>Point operations</strong><span>Position / Value / In tangent / Out tangent</span></div>
         <div class="moveEffectPointList" role="list" aria-label="Curve points">
           <For each={props.points}>
             {(point, index) => (
@@ -291,6 +278,7 @@ export function CurveEffectEditorPanel(props: CurveEffectEditorPanelProps) {
           </For>
         </div>
       </section>
+      </FxFold>
     </section>
   );
 }

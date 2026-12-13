@@ -8,6 +8,7 @@ import type {
   ValueEffectPoint,
 } from "../types";
 import { defaultSpatialRecipe } from "../spatialRecipeCompatibility";
+import { FxClockSelect, FxFold } from "./FxEditorControls";
 
 export const valueEffectMaximumPoints = 32;
 
@@ -139,8 +140,6 @@ const clamp = (value: number, minimum: number, maximum: number) =>
 const clampUnit = (value: number) => clamp(value, 0, 1);
 const round = (value: number) => Number(value.toFixed(4));
 const pathNumber = (value: number) => Number(value.toFixed(3));
-const nearlyEqual = (first: number | null, second: number | null) =>
-  first === null || second === null ? first === second : Math.abs(first - second) < 0.001;
 
 interface CanvasPoint {
   x: number;
@@ -222,13 +221,6 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
   const spreadPercent = createMemo(() => Math.round(clampUnit(props.spread) * 100));
   const normalizedPeriodMs = createMemo(() =>
     Math.max(10, Math.round(Number.isFinite(props.periodMs) ? props.periodMs : 10)),
-  );
-  const effectiveBpm = createMemo(() => (Number.isFinite(props.bpm) && props.bpm > 0 ? props.bpm : 120));
-  const beatPeriodMs = (beats: number) => Math.max(10, Math.round((60_000 / effectiveBpm()) * beats));
-  const clockSummary = createMemo(() =>
-    props.clockSyncBeats === null
-      ? `${normalizedPeriodMs()} ms free`
-      : `${props.clockSyncBeats} beat / ${beatPeriodMs(props.clockSyncBeats)} ms`,
   );
   const generatorKind = createMemo<ValueGeneratorKind>(() => {
     const recipe = props.spatialPattern?.recipe;
@@ -421,33 +413,6 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
 
   return (
     <section class="valueEffectEditor" aria-label="Value effect editor">
-      <header class="valueEffectHeader">
-        <div>
-          <strong class="textBalance">Value FX</strong>
-          <span>
-            {generatorKind() === "CustomEnvelope"
-              ? `${props.points.length} points / ${props.interpolation} / ${props.mode}`
-              : `${generatorKind()} / ${props.points.length} values`}
-          </span>
-        </div>
-        <div class="valueEffectStatusStrip">
-          <span>
-            <small>Clock</small>
-            <strong class="tabularNums">{clockSummary()}</strong>
-          </span>
-          <span>
-            <small>{generatorKind() === "CustomEnvelope" ? "Direction" : "Generator"}</small>
-            <strong>{generatorKind() === "CustomEnvelope" ? props.direction : generatorKind()}</strong>
-          </span>
-          <span>
-            <small>Phase / Spread</small>
-            <strong class="tabularNums">
-              {phasePercent()}% / {spreadPercent()}%
-            </strong>
-          </span>
-        </div>
-      </header>
-
       <fieldset
         class="colorEffectMotionPanel valueEffectGeneratorPanel"
         data-value-generator={generatorKind()}
@@ -480,28 +445,6 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
                 : "Beam targets follow selected fixture profile order."}
             </div>
           </Show>
-        </div>
-        <div
-          class="moveEffectClockPresets"
-          aria-label="Value quick looks"
-          data-value-quick-looks
-        >
-          <For each={valueQuickLooks}>
-            {(look) => (
-              <button
-                type="button"
-                data-value-quick-look={look.label}
-                title={
-                  look.beats === null
-                    ? `${look.label}: free-running`
-                    : `${look.label}: ${look.beats} beat${look.beats === 1 ? "" : "s"}`
-                }
-                onClick={() => applyQuickLook(look)}
-              >
-                {look.label}
-              </button>
-            )}
-          </For>
         </div>
         <Show when={generatorKind() === "KnightRider"}>
           <div class="colorEffectModeGrid">
@@ -578,7 +521,7 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
       <div class="valueEffectCanvasWrap">
         <div class="valueEffectCanvasToolbar">
           <strong>{generatorKind() === "CustomEnvelope" ? "Envelope" : "Value palette"}</strong>
-          <span class="tabularNums">
+          <span title="Double-click to add · drag points · Arrow keys nudge · Shift coarse · Alt fine · Delete remove" class="tabularNums">
             {props.points.length} / {valueEffectMaximumPoints}
           </span>
           <button
@@ -639,9 +582,6 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
             )}
           </For>
         </svg>
-        <div class="valueEffectCanvasFooter">
-          <small>Double-click to add · drag points · Arrow keys nudge · Shift coarse · Alt fine · Delete remove</small>
-        </div>
       </div>
 
       <Show when={generatorKind() === "CustomEnvelope"}>
@@ -702,6 +642,16 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
           </div>
         </Show>
         <label class="valueEffectPeriodField">
+          Beat sync
+          <FxClockSelect
+            label="Value clock sync presets"
+            presets={clockPresets}
+            beats={props.clockSyncBeats}
+            bpm={props.bpm}
+            onBeats={props.onClockSyncBeats}
+          />
+        </label>
+        <label class="valueEffectPeriodField">
           Period ms
           <input
             class="tabularNums"
@@ -715,23 +665,6 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
             }}
           />
         </label>
-        <div class="moveEffectClockPresets" aria-label="Value clock sync presets">
-          <For each={clockPresets}>
-            {(preset) => (
-              <button
-                type="button"
-                class={nearlyEqual(props.clockSyncBeats, preset.beats) ? "active" : ""}
-                aria-pressed={nearlyEqual(props.clockSyncBeats, preset.beats)}
-                title={preset.beats === null ? `${normalizedPeriodMs()} ms free` : `${beatPeriodMs(preset.beats)} ms at ${effectiveBpm()} BPM`}
-                onClick={() => props.onClockSyncBeats(preset.beats)}
-              >
-                <Show when={preset.beats !== null} fallback="Free">
-                  <span data-no-localize>{preset.label}</span>
-                </Show>
-              </button>
-            )}
-          </For>
-        </div>
       </div>
 
       <div class="valueEffectPhaseGrid">
@@ -781,11 +714,29 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
         </label>
       </div>
 
-      <section class="valueEffectPointPanel" aria-label="Value envelope point operations">
-        <div class="valueEffectSectionHeader">
-          <strong>Point operations</strong>
-          <span class="tabularNums">Position / Value</span>
+      <FxFold name="presets" label="Presets">
+        <div class="fxPresetList" aria-label="Value quick looks" data-value-quick-looks>
+          <For each={valueQuickLooks}>
+            {(look) => (
+              <button
+                type="button"
+                data-value-quick-look={look.label}
+                title={
+                  look.beats === null
+                    ? `${look.label}: free-running`
+                    : `${look.label}: ${look.beats} beat${look.beats === 1 ? "" : "s"}`
+                }
+                onClick={() => applyQuickLook(look)}
+              >
+                {look.label}
+              </button>
+            )}
+          </For>
         </div>
+      </FxFold>
+
+      <FxFold name="points" label="Points" detail={`${props.points.length} / ${valueEffectMaximumPoints}`}>
+      <section class="valueEffectPointPanel" aria-label="Value envelope point operations">
         <div class="moveEffectPointList" role="list" aria-label="Value envelope points">
           <For each={props.points}>
             {(point, index) => (
@@ -845,6 +796,7 @@ export function ValueEffectEditorPanel(props: ValueEffectEditorPanelProps) {
           </For>
         </div>
       </section>
+      </FxFold>
     </section>
   );
 }

@@ -10,8 +10,8 @@ use std::{
 
 use protocol::{
     ClockSource, CueId, EffectId, FixtureId, LearnedOscControl, MidiControlAction, NodeGraphId,
-    OscControlAction, OscControlMapping, OscInputConfig, RendererRoutedInput, TimelineLoopScale,
-    VideoLayerId, VideoOutputId, VideoParam,
+    OscControlAction, OscControlMapping, OscInputConfig, RendererRoutedInput, TimelineId,
+    TimelineLoopScale, TimelineSelector, VideoLayerId, VideoOutputId, VideoParam,
 };
 use rosc::{decoder, OscMessage, OscPacket, OscType};
 use thiserror::Error;
@@ -74,6 +74,9 @@ pub enum OscInputEvent {
     },
     SetCueFadePaused(bool),
     SetTimelinePlaying(bool),
+    /// Make a Timeline of the bank the active one, stopped at its start. It
+    /// never starts playback; an external timecode source then owns the playhead.
+    SelectTimeline(TimelineSelector),
     SeekTimeline {
         position_ms: u64,
     },
@@ -291,6 +294,7 @@ control_plane_variant_inventory!(
     SetNodeGraphEnabled => OscInputEvent::SetNodeGraphEnabled { .. },
     SetCueFadePaused => OscInputEvent::SetCueFadePaused(_),
     SetTimelinePlaying => OscInputEvent::SetTimelinePlaying(_),
+    SelectTimeline => OscInputEvent::SelectTimeline(_),
     SeekTimeline => OscInputEvent::SeekTimeline { .. },
     SeekTimelineBeat => OscInputEvent::SeekTimelineBeat { .. },
     ToggleTimelineLoop => OscInputEvent::ToggleTimelineLoop,
@@ -600,6 +604,17 @@ fn event_from_message(message: &OscMessage) -> Option<OscInputEvent> {
             Some(OscInputEvent::SetTimelinePlaying(playing))
         }
         ["timeline", "pause" | "stop"] => Some(OscInputEvent::SetTimelinePlaying(false)),
+        ["timeline", "select"] => message
+            .args
+            .first()
+            .and_then(osc_value_to_timeline_selector)
+            .map(OscInputEvent::SelectTimeline),
+        ["timeline", "select", timeline_id] => {
+            let timeline_id = timeline_id.parse::<u64>().ok()?;
+            is_positive_osc_trigger(message.args.first()).then_some(OscInputEvent::SelectTimeline(
+                TimelineSelector::Id(TimelineId(timeline_id)),
+            ))
+        }
         ["timeline", "seek" | "position"] => {
             let position_ms = message.args.first().and_then(osc_value_to_u64)?;
             Some(OscInputEvent::SeekTimeline { position_ms })
@@ -1449,6 +1464,21 @@ fn osc_value_to_u64(value: &OscType) -> Option<u64> {
     }
 }
 
+/// An integer is a Timeline ID, a string is a Timeline label. Other types are
+/// refused so a fader value can never pick a Timeline.
+fn osc_value_to_timeline_selector(value: &OscType) -> Option<TimelineSelector> {
+    match value {
+        OscType::Int(_) | OscType::Long(_) => {
+            osc_value_to_u64(value).map(|id| TimelineSelector::Id(TimelineId(id)))
+        }
+        OscType::String(label) => {
+            let label = label.trim();
+            (!label.is_empty()).then(|| TimelineSelector::Label(label.to_string()))
+        }
+        _ => None,
+    }
+}
+
 fn osc_value_to_timecode_position_ms(value: &OscType) -> Option<u64> {
     match value {
         OscType::String(value) => parse_timecode_position_ms(value),
@@ -1472,6 +1502,51 @@ fn float_to_u16(value: f64) -> u16 {
 mod tests {
     use super::*;
     use rosc::{OscBundle, OscTime};
+
+    #[test]
+    fn timeline_select_takes_an_id_or_a_label_and_nothing_else() {
+        let select = |addr: &str, args: Vec<OscType>| {
+            events_from_packet(&OscPacket::Message(OscMessage {
+                addr: addr.to_string(),
+                args,
+            }))
+        };
+        let by_id = vec![OscInputEvent::SelectTimeline(TimelineSelector::Id(
+            TimelineId(4),
+        ))];
+        assert_eq!(
+            select("/syndocal/timeline/select", vec![OscType::Int(4)]),
+            by_id
+        );
+        assert_eq!(select("/syndocal/timeline/select/4", Vec::new()), by_id);
+        assert_eq!(
+            select(
+                "/syndocal/timeline/select",
+                vec![OscType::String(" 曲 2 ".to_string())]
+            ),
+            vec![OscInputEvent::SelectTimeline(TimelineSelector::Label(
+                "曲 2".to_string()
+            ))]
+        );
+        for args in [
+            Vec::new(),
+            vec![OscType::Int(-1)],
+            vec![OscType::Float(0.5)],
+            vec![OscType::Bool(true)],
+            vec![OscType::String("  ".to_string())],
+        ] {
+            assert_eq!(select("/syndocal/timeline/select", args), Vec::new());
+        }
+        // A button release must not select.
+        assert_eq!(
+            select("/syndocal/timeline/select/4", vec![OscType::Float(0.0)]),
+            Vec::new()
+        );
+        assert_eq!(
+            select("/syndocal/timeline/select/x", Vec::new()),
+            Vec::new()
+        );
+    }
 
     #[test]
     fn maps_fixture_attribute_message_to_set_attribute_event() {

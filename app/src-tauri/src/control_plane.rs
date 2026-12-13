@@ -2694,8 +2694,9 @@ mod tests {
         // named atomic engine command. Its five Tauri routes and the local
         // Spout reset account for the six manifest entries below.
         // RequestPlaybackLayerSnapshot (DEC-PLAYBACK-LAYER-001) adds one
-        // read-only Engine source.
-        const ENGINE_COMMAND_COUNT: usize = 285;
+        // read-only Engine source. SelectTimeline adds one Engine source and
+        // one OSC input source.
+        const ENGINE_COMMAND_COUNT: usize = 286;
         const REMOTE_INPUT_EVENT_COUNT: usize = 51;
         const REMOTE_CLIENT_REQUEST_COUNT: usize = 7;
         const REMOTE_WIRE_OPERATION_COUNT: usize = 58;
@@ -2709,7 +2710,7 @@ mod tests {
         const MIDI_CONTROL_EVENT_COUNT: usize = 49;
         // The eight shared Perform actions and renderer event add nine OSC sources.
         const OSC_CONTROL_ACTION_COUNT: usize = 60;
-        const OSC_INPUT_EVENT_COUNT: usize = 48;
+        const OSC_INPUT_EVENT_COUNT: usize = 49;
         const DMX_INPUT_PROTOCOL_COUNT: usize = 2;
         const DMX_INPUT_EVENT_COUNT: usize = 2;
         const MIDI_OSC_DMX_OPERATION_COUNT: usize = MIDI_CONTROL_MESSAGE_COUNT
@@ -2726,7 +2727,7 @@ mod tests {
         // Tauri source and one frontend invocation source; the read-only Media
         // Health folder listing (`select_media_relink_folder`) adds one more of each.
         const FRONTEND_INVOKE_COUNT: usize = 514;
-        assert_eq!(MIDI_OSC_DMX_OPERATION_COUNT, 240);
+        assert_eq!(MIDI_OSC_DMX_OPERATION_COUNT, 241);
         assert_eq!(
             registry.operations.len(),
             FROZEN_TAURI_ROUTE_ADMISSION_COUNT
@@ -2735,7 +2736,7 @@ mod tests {
                 + MIDI_OSC_DMX_OPERATION_COUNT
                 + FRONTEND_INVOKE_COUNT
         );
-        assert_eq!(registry.operations.len(), 1749);
+        assert_eq!(registry.operations.len(), 1751);
         verify_registry_exact_set(&names, &registry).unwrap();
         let r0 = registry
             .operations
@@ -3129,10 +3130,10 @@ mod tests {
         const TAURI_COUNT: usize = FROZEN_TAURI_ROUTE_ADMISSION_COUNT;
         // 277 prior engine sources plus the distinct atomic
         // `ResetShowSpoutOutputsExactPublished` source, less the two removed
-        // safety blackout engage/release commands.
-        const ENGINE_COUNT: usize = 285;
+        // safety blackout engage/release commands, plus `SelectTimeline`.
+        const ENGINE_COUNT: usize = 286;
         const REMOTE_COUNT: usize = 116;
-        const MIDI_OSC_DMX_COUNT: usize = 240;
+        const MIDI_OSC_DMX_COUNT: usize = 241;
         const FRONTEND_COUNT: usize = 514;
         const LEGACY_SOURCE_TOTAL: usize =
             TAURI_COUNT + ENGINE_COUNT + REMOTE_COUNT + MIDI_OSC_DMX_COUNT + FRONTEND_COUNT;
@@ -3140,8 +3141,8 @@ mod tests {
         const KEYBOARD_PROJECT_FILE_COUNT: usize = 3;
         const SOURCE_TOTAL: usize =
             LEGACY_SOURCE_TOTAL + KEYBOARD_APP_COUNT + KEYBOARD_PROJECT_FILE_COUNT;
-        assert_eq!(LEGACY_SOURCE_TOTAL, 1749);
-        assert_eq!(SOURCE_TOTAL, 1782);
+        assert_eq!(LEGACY_SOURCE_TOTAL, 1751);
+        assert_eq!(SOURCE_TOTAL, 1784);
         assert_eq!(canonical.source_inventory.len(), SOURCE_TOTAL);
         assert_eq!(canonical.canonical_operations.len(), 79);
 
@@ -3585,7 +3586,9 @@ mod tests {
         // The two authoring authority routes are local-only; their frontend
         // sources are aliases, and do not create external canonical operations.
         // Saving fixture selections is one more local Stage authoring route.
-        assert_eq!(unclassified.len(), 1185);
+        // The external Timeline selection adds one OSC event and one engine
+        // command, local like the other OSC inputs.
+        assert_eq!(unclassified.len(), 1187);
         assert_eq!(support_phases.len(), 0);
         assert_eq!(
             direct.len()
@@ -4303,11 +4306,11 @@ mod tests {
     fn legacy_v1_registry_json_and_count_remain_inventory_honest() {
         let legacy = registry().unwrap();
         // Includes both native and frontend sources for generator create/update.
-        assert_eq!(legacy.operations.len(), 1749);
+        assert_eq!(legacy.operations.len(), 1751);
         let encoded = serde_json::to_value(&legacy).unwrap();
         assert_eq!(encoded["schema"]["version"], CONTROL_PLANE_SCHEMA_VERSION);
         let operations = encoded["operations"].as_array().unwrap();
-        assert_eq!(operations.len(), 1749);
+        assert_eq!(operations.len(), 1751);
         assert!(operations.iter().all(|operation| {
             operation["source_family"] != "keyboard_app"
                 && operation["source_family"] != "keyboard_project_file"

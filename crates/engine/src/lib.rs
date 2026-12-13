@@ -195,7 +195,7 @@ use protocol::{
     TimelineItemGroupSummary, TimelineItemRef, TimelineLayerKind, TimelineLayerSummary,
     TimelineLoopRegionSummary, TimelineLoopRuntimeStatus, TimelineLoopRuntimeSummary,
     TimelineLoopScale, TimelinePhaseId, TimelinePhaseSummary, TimelineScheduleSource,
-    TimelineSnapRequest, TimelineSnapshot, TimelineTempoInterpolation, TimelineTempoMeterPoint,
+    TimelineSnapRequest, TimelineSelector, TimelineSnapshot, TimelineTempoInterpolation, TimelineTempoMeterPoint,
     TimelineTrackKind, TimelineVideoAutomationSummary, TimelineVideoClipId,
     TimelineVideoClipSummary, TimelineVideoLayerRef, TouchFeaturePresetTarget, TouchSurfaceSummary,
     Transform2D, ValueEffectDirection, ValueEffectInterpolation, ValueEffectMode, ValueEffectPoint,
@@ -5026,6 +5026,11 @@ define_engine_command! {
     StartTimeline {
         timeline_id: TimelineId,
     },
+    /// Runtime-only selection of an already-authored Timeline bank entry,
+    /// stopped at zero. Selecting the active Timeline changes nothing.
+    SelectTimeline {
+        selector: TimelineSelector,
+    },
     /// Acknowledgement-bearing DJ Link publication.  The acknowledgement is
     /// delivered only after the authored target has been installed in the
     /// runtime; it never mutates the authored project/history image.
@@ -5713,6 +5718,7 @@ macro_rules! engine_command_video_presentation_relevance {
             // Explicit timeline transport intent that changes the intended
             // rendered frame: start/play/seek/jump/loop/release/follow abort.
             EngineCommand::StartTimeline { .. }
+            | EngineCommand::SelectTimeline { .. }
             | EngineCommand::DjLinkStartTimeline { .. }
             | EngineCommand::DjLinkStartWaitingFollowTarget { .. }
             | EngineCommand::DjLinkSyncTimelinePosition { .. }
@@ -6010,6 +6016,7 @@ impl EngineCommand {
                 | EngineCommand::SetMediaAssetAvailabilityBatch { .. }
                 | EngineCommand::SetTimelinePlayingPublished { .. }
                 | EngineCommand::ApplyTimelineLoopRuntimePublished { .. }
+                | EngineCommand::SelectTimeline { .. }
                 | EngineCommand::DjLinkStartTimeline { .. }
                 | EngineCommand::DjLinkStartWaitingFollowTarget { .. }
                 | EngineCommand::DjLinkSyncTimelinePosition { .. }
@@ -6193,6 +6200,7 @@ impl EngineCommand {
                 | EngineCommand::ClearLiveAudioInput { .. }
                 | EngineCommand::ClearLiveAudioInputPublished { .. }
                 | EngineCommand::ReportLiveAudioOnset { .. }
+                | EngineCommand::SelectTimeline { .. }
                 | EngineCommand::SeekTimeline(_)
                 | EngineCommand::SeekDirectChildTimeline { .. }
                 | EngineCommand::SeekTimelineBeat { .. }
@@ -12300,6 +12308,7 @@ impl EngineHandle {
             | EngineCommand::ReportLiveAudioOnset { .. }
             | EngineCommand::SetTimelinePlaying(_)
             | EngineCommand::StartTimeline { .. }
+            | EngineCommand::SelectTimeline { .. }
             | EngineCommand::DjLinkStartTimeline { .. }
             | EngineCommand::DjLinkStartWaitingFollowTarget { .. }
             | EngineCommand::DjLinkSyncTimelinePosition { .. }
@@ -28742,6 +28751,9 @@ impl EngineRuntime {
             }
             EngineCommand::StartTimeline { timeline_id } => {
                 self.last_error = self.start_timeline_runtime(timeline_id).err();
+            }
+            EngineCommand::SelectTimeline { selector } => {
+                self.last_error = self.select_timeline_runtime(&selector).err();
             }
             EngineCommand::DjLinkStartTimeline {
                 timeline_id,
@@ -46155,6 +46167,74 @@ impl EngineRuntime {
         self.invalidate_timeline_transport_authority()?;
         self.install_timeline_bank_entry(timeline, runtime_events, true, position_ms)?;
         Ok(())
+    }
+
+    /// Activate a Timeline of the bank without starting it. Every check runs
+    /// before the first mutation, so a refused selection leaves the running
+    /// Timeline exactly as it was.
+    fn select_timeline_runtime(&mut self, selector: &TimelineSelector) -> Result<(), String> {
+        // Controllers repeat the selection, so the common "already active"
+        // answer must not clone the bank.
+        let active = (self.timeline_id, self.timeline_label.as_str());
+        let missing_active = self
+            .timeline_bank
+            .iter()
+            .all(|timeline| timeline.id != active.0)
+            .then_some(active);
+        let mut candidates = self
+            .timeline_bank
+            .iter()
+            .map(|timeline| {
+                if timeline.id == active.0 {
+                    active
+                } else {
+                    (timeline.id, timeline.label.as_str())
+                }
+            })
+            .chain(missing_active);
+        let target_id = match selector {
+            TimelineSelector::Id(id) => candidates
+                .find(|(candidate, _)| candidate == id)
+                .map(|(candidate, _)| candidate)
+                .ok_or_else(|| format!("Timeline {} was not found", id.0))?,
+            TimelineSelector::Label(label) => {
+                let label = label.trim();
+                let mut matches = candidates.filter(|(_, candidate)| candidate.trim() == label);
+                let (candidate, _) = matches
+                    .next()
+                    .ok_or_else(|| format!("Timeline \"{label}\" was not found"))?;
+                if matches.next().is_some() {
+                    return Err(format!("More than one Timeline is named \"{label}\""));
+                }
+                candidate
+            }
+        };
+        if target_id == self.timeline_id {
+            return Ok(());
+        }
+        // The outgoing Timeline's current authoring lives in the runtime
+        // fields; the bank image carries it across the switch.
+        let bank = self.timeline_bank_snapshot();
+        let target = bank
+            .iter()
+            .find(|timeline| timeline.id == target_id)
+            .cloned()
+            .ok_or_else(|| format!("Timeline {} was not found", target_id.0))?;
+        let (target, runtime_events) = self.prepare_timeline_bank_entry(target)?;
+        self.preflight_timeline_transport_authority_invalidation()?;
+        self.reserve_timeline_audio_transport_revision_successors(
+            1 + u64::from(self.timeline_follow_is_abortable()),
+        )?;
+        self.timeline_follow_terminal_settlement_receipt = None;
+        if self.timeline_follow_is_abortable() {
+            self.abort_timeline_follow(
+                protocol::TimelineFollowAbortReason::TimelineBankReplacement,
+                Instant::now(),
+            );
+        }
+        self.invalidate_timeline_transport_authority()?;
+        self.timeline_bank = bank;
+        self.install_timeline_bank_entry(target, runtime_events, false, 0)
     }
 
     fn start_dj_link_timeline_runtime_at(
@@ -131764,6 +131844,172 @@ mod tests {
         );
         assert_eq!(chase_dimmer(&mut runtime), 255);
         assert_eq!(chase_holders(&runtime), vec![10]);
+    }
+
+    /// Song 1 is the two-block runtime (Dimmer 255, then 64); song 2 is one
+    /// 2 s block at Dimmer 16 that starts 500 ms in.
+    fn two_song_bank_runtime() -> EngineRuntime {
+        let mut runtime = two_block_chase_runtime();
+        static_attr_cue(&mut runtime, 3, "Dimmer", 0x1000);
+        runtime.timeline_id = TimelineId(1);
+        runtime.timeline_label = "Song 1".to_string();
+        let song_1 = runtime.authored_timeline_snapshot();
+        let mut song_2 = song_1.clone();
+        song_2.id = TimelineId(2);
+        song_2.label = "曲 2".to_string();
+        let mut block = song_1.events[0].clone();
+        block.id = 30;
+        block.cue_id = 3;
+        block.time_ms = 500;
+        block.duration_ms = 2_000;
+        song_2.events = vec![block];
+        runtime.timeline_bank = vec![song_1, song_2];
+        runtime
+    }
+
+    fn select_timeline(runtime: &mut EngineRuntime, selector: TimelineSelector) {
+        runtime.apply_command(EngineCommand::SelectTimeline { selector });
+    }
+
+    fn timecode(runtime: &mut EngineRuntime, position_ms: u64) {
+        runtime.apply_command(EngineCommand::SyncTimelineTimecode {
+            position_ms,
+            source: ClockSource::Ltc,
+        });
+        assert_eq!(runtime.last_error, None);
+    }
+
+    #[test]
+    fn select_timeline_switches_stopped_and_timecode_then_drives_the_selected_song() {
+        let mut runtime = two_song_bank_runtime();
+        timecode(&mut runtime, 1_000);
+        assert_eq!(chase_dimmer(&mut runtime), 255);
+
+        select_timeline(
+            &mut runtime,
+            TimelineSelector::Label(" 曲 2 ".to_string()),
+        );
+        assert_eq!(runtime.last_error, None);
+        assert_eq!(runtime.timeline_id, TimelineId(2));
+        assert_eq!(runtime.timeline_position_ms, 0);
+        assert!(!runtime.timeline_playing, "selection started playback");
+        assert_eq!(runtime.timeline_external_sync_source, None);
+        // As in any gap, the last look stays until a block replaces it.
+        assert_eq!(chase_dimmer(&mut runtime), 255);
+
+        // The song start: an explicit seek, then timecode that stays in the
+        // forward-tracking range all the way into the first block.
+        runtime.apply_command(EngineCommand::SeekTimeline(0));
+        assert_eq!(chase_holders(&runtime), Vec::<TimelineEventId>::new());
+        for position_ms in (0..=600).step_by(20) {
+            timecode(&mut runtime, position_ms);
+        }
+        assert_eq!(chase_holders(&runtime), vec![30]);
+        assert_eq!(chase_dimmer(&mut runtime), 16);
+        assert!(!runtime.timeline_playing);
+
+        select_timeline(&mut runtime, TimelineSelector::Id(TimelineId(1)));
+        timecode(&mut runtime, 2_000);
+        assert_eq!(runtime.timeline_id, TimelineId(1));
+        assert_eq!(chase_holders(&runtime), vec![20]);
+        assert_eq!(chase_dimmer(&mut runtime), 64);
+    }
+
+    #[test]
+    fn select_timeline_keeps_unsaved_authoring_of_both_songs() {
+        let mut runtime = two_song_bank_runtime();
+        // Authored after the bank image was installed.
+        runtime.timeline_events[1].time_ms = 1_800;
+        runtime.timeline_guide_enabled = true;
+        let edited = runtime.authored_timeline_snapshot();
+        select_timeline(&mut runtime, TimelineSelector::Id(TimelineId(2)));
+        runtime.timeline_label = "曲 2 (renamed)".to_string();
+        select_timeline(&mut runtime, TimelineSelector::Id(TimelineId(1)));
+        assert_eq!(runtime.last_error, None);
+        assert_eq!(runtime.authored_timeline_snapshot(), edited);
+        let bank = runtime.timeline_bank_snapshot();
+        assert_eq!(bank.len(), 2);
+        assert_eq!(bank[1].label, "曲 2 (renamed)");
+    }
+
+    #[test]
+    fn select_timeline_again_or_unknown_or_ambiguous_leaves_the_running_song_alone() {
+        let mut runtime = two_song_bank_runtime();
+        timecode(&mut runtime, 2_000);
+        let authority = (
+            runtime.timeline_transport_epoch,
+            runtime.timeline_transport_generation,
+        );
+        let unchanged = |runtime: &mut EngineRuntime| {
+            assert_eq!(runtime.timeline_id, TimelineId(1));
+            assert_eq!(runtime.timeline_position_ms, 2_000);
+            assert_eq!(
+                runtime.timeline_external_sync_source,
+                Some(ClockSource::Ltc)
+            );
+            assert_eq!(
+                (
+                    runtime.timeline_transport_epoch,
+                    runtime.timeline_transport_generation
+                ),
+                authority
+            );
+            assert_eq!(chase_holders(runtime), vec![20]);
+            assert_eq!(chase_dimmer(runtime), 64);
+        };
+        // The same song again, as after a pause.
+        select_timeline(&mut runtime, TimelineSelector::Label("Song 1".to_string()));
+        assert_eq!(runtime.last_error, None);
+        unchanged(&mut runtime);
+
+        for selector in [
+            TimelineSelector::Id(TimelineId(9)),
+            TimelineSelector::Label("Song 9".to_string()),
+        ] {
+            select_timeline(&mut runtime, selector);
+            assert!(runtime
+                .last_error
+                .as_deref()
+                .is_some_and(|error| error.contains("was not found")));
+            unchanged(&mut runtime);
+        }
+
+        let mut duplicate = runtime.timeline_bank[1].clone();
+        duplicate.id = TimelineId(3);
+        runtime.timeline_bank.push(duplicate);
+        select_timeline(&mut runtime, TimelineSelector::Label("曲 2".to_string()));
+        assert!(runtime
+            .last_error
+            .as_deref()
+            .is_some_and(|error| error.contains("More than one Timeline")));
+        unchanged(&mut runtime);
+    }
+
+    #[test]
+    fn select_timeline_stops_the_outgoing_song_and_play_starts_the_selected_one() {
+        let mut runtime = two_song_bank_runtime();
+        runtime.apply_command(EngineCommand::SetTimelinePlaying(true));
+        select_timeline(&mut runtime, TimelineSelector::Id(TimelineId(2)));
+        assert_eq!(runtime.last_error, None);
+        assert_eq!(runtime.timeline_id, TimelineId(2));
+        assert!(!runtime.timeline_playing);
+
+        // A controller's song start: seek, play, then timecode takes over.
+        runtime.apply_command(EngineCommand::SeekTimeline(700));
+        runtime.apply_command(EngineCommand::SetTimelinePlaying(true));
+        timecode(&mut runtime, 720);
+        assert!(runtime.timeline_playing);
+        assert_eq!(chase_holders(&runtime), vec![30]);
+        assert_eq!(chase_dimmer(&mut runtime), 16);
+
+        // Selecting it again mid-song disturbs neither playback nor position.
+        select_timeline(&mut runtime, TimelineSelector::Id(TimelineId(2)));
+        assert!(runtime.timeline_playing);
+        assert_eq!(runtime.timeline_position_ms, 720);
+
+        runtime.apply_command(EngineCommand::SetTimelinePlaying(false));
+        assert!(!runtime.timeline_playing);
+        assert_eq!(runtime.timeline_position_ms, 720);
     }
 
     #[test]

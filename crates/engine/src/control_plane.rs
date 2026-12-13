@@ -93,7 +93,8 @@ mod tests {
         // T27's audio control overlay is the 286th.
         // AuthorVideoOutputPublished adds one exact authoring publication source.
         // Removing the safety blackout engage/release publications leaves 285.
-        const EXPECTED_ENGINE_COMMAND_COUNT: usize = 285;
+        // SelectTimeline, the external Timeline selection, is the 286th.
+        const EXPECTED_ENGINE_COMMAND_COUNT: usize = 286;
         let descriptors = control_plane_engine_command_descriptors();
         let variant_names = EngineCommand::CONTROL_PLANE_VARIANT_NAMES
             .iter()

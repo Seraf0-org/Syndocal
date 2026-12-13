@@ -26562,6 +26562,7 @@ fn external_output_command_requires_local_r4(command: &EngineCommand) -> Option<
         | EngineCommand::ReportLiveAudioOnset { .. }
         | EngineCommand::SetTimelinePlaying(..)
         | EngineCommand::StartTimeline { .. }
+        | EngineCommand::SelectTimeline { .. }
         | EngineCommand::DjLinkStartTimeline { .. }
         | EngineCommand::DjLinkStartWaitingFollowTarget { .. }
         | EngineCommand::DjLinkSyncTimelinePosition { .. }
@@ -26856,7 +26857,7 @@ mod legacy_output_control_route_tests {
     }
 
     #[test]
-    fn external_semantic_predicate_table_blocks_all_three_ingresses_without_engine_drift() {
+    fn external_semantic_predicate_table_blocks_refused_ingresses_without_engine_drift() {
         let harness = MediaAssetA6CommandHarness::new();
         let callback_installed = Arc::new(AtomicBool::new(true));
         let captured_epoch = harness
@@ -26882,10 +26883,6 @@ mod legacy_output_control_route_tests {
                     effect_id: 1,
                     enabled: true,
                 },
-            ),
-            (
-                ExternalControlIngress::OscInput,
-                EngineCommand::SetTimelinePlaying(true),
             ),
             (
                 ExternalControlIngress::RemoteControl,
@@ -26945,8 +26942,18 @@ mod legacy_output_control_route_tests {
                 enabled: true,
             }
         ));
-        assert!(osc_input_event_requires_fail_closed(
-            &OscInputEvent::SetTimelinePlaying(true)
+        // OSC is the show-control ingress: a playback host selects, starts and
+        // stops the Timeline over it.
+        for event in [
+            OscInputEvent::SetTimelinePlaying(true),
+            OscInputEvent::SetTimelinePlaying(false),
+            OscInputEvent::SelectTimeline(protocol::TimelineSelector::Id(protocol::TimelineId(2))),
+        ] {
+            assert!(!osc_input_event_requires_fail_closed(&event));
+        }
+        assert!(!external_unversioned_semantic_command_requires_fail_closed(
+            ExternalControlIngress::OscInput,
+            &EngineCommand::SetTimelinePlaying(true),
         ));
         assert!(!osc_input_event_requires_fail_closed(
             &OscInputEvent::SetBpm(120.0)
@@ -27088,10 +27095,6 @@ fn osc_input_event_requires_fail_closed(event: &OscInputEvent) -> bool {
             ExternalControlIngress::OscInput,
             "SetEffectEnabled",
         ),
-        OscInputEvent::SetTimelinePlaying(_) => reject_external_unversioned_semantic_event(
-            ExternalControlIngress::OscInput,
-            "SetTimelinePlaying",
-        ),
         _ => false,
     }
 }
@@ -27114,14 +27117,19 @@ fn remote_input_event_requires_fail_closed(event: &RemoteInputEvent) -> bool {
 /// confirmation when they arrive through these three external control
 /// ingresses. Keep this predicate deliberately narrow: MIDI Clock uses the
 /// same EngineCommand variants for its transport Start/Continue/Stop route
-/// and must not be filtered by the generic callback sender.
+/// and must not be filtered by the generic callback sender. OSC is the
+/// show-control ingress, so a playback host may start and stop the Timeline.
 fn external_unversioned_semantic_command_requires_fail_closed(
     ingress: ExternalControlIngress,
     command: &EngineCommand,
 ) -> bool {
     let semantic = match command {
         EngineCommand::SetEffectEnabled { .. } => "SetEffectEnabled",
-        EngineCommand::SetTimelinePlaying(_) => "SetTimelinePlaying",
+        EngineCommand::SetTimelinePlaying(_)
+            if !matches!(ingress, ExternalControlIngress::OscInput) =>
+        {
+            "SetTimelinePlaying"
+        }
         _ => return false,
     };
     reject_external_unversioned_semantic_event(ingress, semantic)
@@ -32335,6 +32343,7 @@ fn dispatch_external_control_event(
         }
         OscInputEvent::SetCueFadePaused(paused) => EngineCommand::SetCueFadePaused(paused),
         OscInputEvent::SetTimelinePlaying(playing) => EngineCommand::SetTimelinePlaying(playing),
+        OscInputEvent::SelectTimeline(selector) => EngineCommand::SelectTimeline { selector },
         OscInputEvent::SeekTimeline { position_ms } => EngineCommand::SeekTimeline(position_ms),
         OscInputEvent::SeekTimelineBeat { direction } => {
             EngineCommand::SeekTimelineBeat { direction }
@@ -32627,6 +32636,7 @@ fn start_osc_input(
             OscInputEvent::SetTimelinePlaying(playing) => {
                 EngineCommand::SetTimelinePlaying(playing)
             }
+            OscInputEvent::SelectTimeline(selector) => EngineCommand::SelectTimeline { selector },
             OscInputEvent::SeekTimeline { position_ms } => EngineCommand::SeekTimeline(position_ms),
             OscInputEvent::SeekTimelineBeat { direction } => {
                 EngineCommand::SeekTimelineBeat { direction }

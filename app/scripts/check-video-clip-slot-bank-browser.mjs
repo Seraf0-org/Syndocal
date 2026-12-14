@@ -249,7 +249,7 @@ try {
         && root.textContent?.includes('Select a Media Library item');
     })()`);
     assert.equal(inspector, true, "Edit exposes the current Media Properties inspector even without a selected asset");
-    assert.equal(await click(client, '[data-edit-video-inspector] .editVideoAdvancedDisclosure > summary'), true);
+    assert.equal(await click(client, '[data-edit-video-inspector] .editVideoAdvancedDisclosure:not([data-edit-video-layer-groups]) > summary'), true);
     await waitFor(() => evaluate(client, "document.querySelector('[data-edit-video-fx-layer]') !== null"), "current Edit Video FX layer controls");
     assert.equal(await evaluate(client, "document.querySelectorAll('[data-edit-video-inspector] [data-video-isf-layer-id]').length"), 1, "current Edit Video inspector mounts one selected-layer FX consumer");
     assert.equal(await click(client, '[data-video-isf-action="advanced"]'), true);

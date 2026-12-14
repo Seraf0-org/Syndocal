@@ -397,6 +397,8 @@ export const installCueAudioMock = (eventTargets) => {
       "take_open_project_paths",
       "get_timeline_cue_audio_status",
       "get_external_video_transport_status",
+      "standby_sync_status",
+      "agent_authority_status_v1",
       "query_dsf2026_artnet_acceptance_probe_status_v1",
       "get_serial_dmx_machine_binding_status_v1",
       "get_show_serial_dmx_safety_blackout_route_status_v1",
@@ -741,6 +743,15 @@ export const installCueAudioMock = (eventTargets) => {
           checkpoint_hash: "browser-authority-checkpoint",
           runtime: { epoch: 0, generation: 0, status: "idle", admission_reason: null, outcome: null, source_timeline_id: null, target_timeline_id: null, elapsed_ms: 0, duration_ms: 0, progress_millis: 0, fault: null, settlement: null },
         };
+      }
+      // Read-only guards the app checks before it takes output by itself.
+      if (command === "standby_sync_status") {
+        if (!exactKeys(args, [])) throw new Error(`${command} payload must be empty`);
+        return { running: false, role: null, split_brain: false };
+      }
+      if (command === "agent_authority_status_v1") {
+        if (!exactKeys(args, [])) throw new Error(`${command} payload must be empty`);
+        return { killSwitchActive: false };
       }
       if (command === "get_external_video_transport_status") {
         if (!exactKeys(args, [])) throw new Error("Cue Audio external-video transport status payload must be empty");

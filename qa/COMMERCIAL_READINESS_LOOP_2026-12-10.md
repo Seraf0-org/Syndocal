@@ -1063,3 +1063,7 @@ The four gates noted above as failing on the parent commit were diagnosed:
 - CI ran three commands in one PowerShell step, which reports only the last exit
   code and hid a line-ending mismatch in the generated installer hook. The hook
   sources are now LF and each command has its own step.
+- Three checks had fallen behind the app and pass again without product changes:
+  group canvas and clip slots now open the right disclosure, since Layer groups
+  start closed; cue audio allows the two read-only guards (`standby_sync_status`,
+  `agent_authority_status_v1`) that the viewport checks already allowed.

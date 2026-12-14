@@ -1044,3 +1044,8 @@ The four gates noted above as failing on the parent commit were diagnosed:
   without it, or with a damaged one, is rejected. The signed route signs it too.
 - The product version stays `1.2.0-rc.3`. A published build needs the next
   candidate number with its tag and evidence.
+- Changed acceptance: the bundling audit of parent processes ignores Chromium's
+  own `--enable-features=` and `--disable-features=` arguments, which stopped a
+  local bundle started from a Chromium-based desktop app. Cargo and Tauri have
+  neither option. Every Cargo feature form is still rejected beside them, and a
+  command line that names the toolchain is audited unchanged.

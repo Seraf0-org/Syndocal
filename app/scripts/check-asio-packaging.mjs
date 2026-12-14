@@ -454,6 +454,25 @@ for (const [hostileLine, label] of [
     "a benign ancestor chain with documented NDI_SDK_DIR usage passes the CLI bypass audit",
   );
 }
+{
+  const hostChain = (hostLine) => parseProcessChainSnapshot(JSON.stringify([
+    { ProcessId: currentProcessId, ParentProcessId: 500, CommandLine: "node scripts/prepare-release-runtime.mjs" },
+    { ProcessId: 500, ParentProcessId: 0, CommandLine: hostLine },
+  ]));
+  const audit = (hostLine) => assertNoNdiCliBypass({}, { platform: "win32", currentProcessId, snapshot: hostChain(hostLine) });
+  const chromium = "\"C:\\Apps\\Host.exe\" --type=utility --field-trial-handle=1,i,2,3,4 --enable-features=PdfUseShowSaveFilePicker,ScreenAIOCREnabled --disable-features=SpareRenderer --variations /prefetch:14";
+  pass(audit(chromium) === undefined, "a Chromium desktop host's own feature arguments pass the CLI bypass audit");
+  for (const [hostLine, label] of [
+    [chromium + " --features ndi", "a Cargo feature beside Chromium arguments"],
+    [chromium + " -F ndi", "a short Cargo feature beside Chromium arguments"],
+    [chromium + " --all-features", "every feature beside Chromium arguments"],
+    ["node tauri.js build --enable-features=ndi", "a toolchain command using the Chromium spelling"],
+    ["Host.exe --enable-features ndi", "a detached Chromium-style value"],
+    ["Host.exe --enable-features=\"a --features ndi\"", "a Cargo feature inside a quoted value"],
+  ]) {
+    rejects(() => audit(hostLine), /NDI-enabled bundling is fail-closed/, "NDI CLI bypass chain rejection: " + label);
+  }
+}
 rejects(
   () => assertNoNdiCliBypass({}, { platform: "win32", currentProcessId: 999999, snapshot: [{ processId: 1, parentProcessId: 0, commandLine: "" }] }),
   /could not locate the packaging process itself/,

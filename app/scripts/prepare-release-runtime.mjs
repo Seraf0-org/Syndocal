@@ -487,8 +487,18 @@ export function assertNoNdiFeatureEscape(
   }
 }
 
+// Chromium-based desktop hosts start their children with these two options.
+// Neither Cargo nor Tauri has them, so drop only those arguments and audit the
+// rest. A command line that names the toolchain is audited unchanged.
+const chromiumFeatureArgumentPattern = /(?<!\S)--(?:enable|disable)-features=[^\s"'`]*(?!\S)/gu;
+
 function ancestorCommandLinePatternMatch(commandLine) {
-  return typeof commandLine === "string" ? findNdiFeatureEscape(commandLine) : null;
+  if (typeof commandLine !== "string") return null;
+  return findNdiFeatureEscape(
+    cargoToolchainContextPattern.test(commandLine)
+      ? commandLine
+      : commandLine.replace(chromiumFeatureArgumentPattern, " "),
+  );
 }
 
 export function parseProcessChainSnapshot(stdout) {

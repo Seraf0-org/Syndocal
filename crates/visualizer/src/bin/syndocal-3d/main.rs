@@ -1,4 +1,9 @@
 //! Standalone stage editor. Show input is read-only, layouts are independent.
+// Opening the viewer from the Start menu or Syndocal must not bring a console.
+#![cfg_attr(
+    all(windows, not(debug_assertions), not(test)),
+    windows_subsystem = "windows"
+)]
 mod arrays;
 mod catalog;
 mod editing;
@@ -17,6 +22,7 @@ mod rig;
 mod room;
 mod segments;
 mod show;
+mod startup;
 mod structure;
 #[cfg(test)]
 mod tests;
@@ -385,6 +391,7 @@ struct Options {
     capture: Option<PathBuf>,
     bench: usize,
     smoke: bool,
+    follow_syndocal: bool,
 }
 fn options() -> Result<Options> {
     const USAGE: &str = concat!(
@@ -399,6 +406,7 @@ fn options() -> Result<Options> {
     let mut capture = None;
     let mut bench = 0;
     let mut smoke = false;
+    let mut follow_syndocal = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -460,6 +468,7 @@ fn options() -> Result<Options> {
                 size = [w.parse()?, h.parse()?];
             }
             "--smoke" => smoke = true,
+            startup::FOLLOW_ARGUMENT => follow_syndocal = true,
             "--version" => {
                 println!("Syndocal 3D 0.5.0");
                 std::process::exit(0);
@@ -482,13 +491,28 @@ fn options() -> Result<Options> {
         capture,
         bench,
         smoke,
+        follow_syndocal,
     })
 }
 
-fn main() -> Result<()> {
+fn main() -> std::process::ExitCode {
+    let terminal = startup::use_parent_terminal();
+    match start() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            if !terminal && !startup::is_automated() {
+                startup::show_failure(&error.to_string());
+            }
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn start() -> Result<()> {
     let mut opt = options()?;
     if opt.capture.is_none() && opt.bench == 0 {
-        return window::run(opt.viewer, opt.smoke);
+        return window::run(opt.viewer, opt.smoke, opt.follow_syndocal);
     }
     let mut gpu = gpu::Gpu::new(&wgpu::Instance::default(), None)?;
     let v = &mut opt.viewer;

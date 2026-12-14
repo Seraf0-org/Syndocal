@@ -40,6 +40,7 @@ import {
   mappingStageWorldToSvgPoint,
   type StageWorldBounds,
 } from "./stageGeometry";
+import { stageFixtureYawTowardOffset } from "./stageOverlayLayout";
 import { stageObjectDefaultColor } from "./stageObjects";
 import type {
   DmxUniversePreview,
@@ -198,12 +199,21 @@ export const createMappingRenderModel = (options: MappingRenderModelOptions) => 
       z: startPosition.z + delta.z,
     });
   };
-  const mappingFixtureYawFromPoint = (center: { x: number; z: number }, point: { x: number; z: number }) => {
+  const mappingFixtureYawFromPoint = (
+    center: { x: number; z: number },
+    point: { x: number; z: number },
+    fixture: PatchedFixtureSummary | undefined,
+  ) => {
     const dx = point.x - center.x;
     const dz = point.z - center.z;
     return Math.abs(dx) < 0.001 && Math.abs(dz) < 0.001
       ? null
-      : Number((((Math.atan2(dz, dx) * 180) / Math.PI + 90 + 360) % 360).toFixed(1));
+      : Number(stageFixtureYawTowardOffset(dx, dz, !fixture || mappingFixtureFacing(fixture).facesBeam).toFixed(1));
+  };
+  const mappingFixtureFacing = (fixture: PatchedFixtureSummary) => {
+    const cells = fixture.stage_layout?.cells.length || fixtureSegmentSkeleton(fixture).length;
+    const kind = fixtureVisualKind(fixture);
+    return { singleCell: cells <= 1, facesBeam: cells <= 1 || kind === "moving" || kind === "laser" };
   };
   const mappingFixtureYaw = (fixture: PatchedFixtureSummary) => {
     const drag = options.mappingDrag();
@@ -213,7 +223,11 @@ export const createMappingRenderModel = (options: MappingRenderModelOptions) => 
     const startRotation = drag.startRotations[fixture.id];
     const anchorRotation = drag.startRotations[drag.fixtureId];
     if (!startRotation || !anchorRotation) return fixture.rotation.yaw;
-    const targetYaw = mappingFixtureYawFromPoint(drag.centerWorld, drag.currentWorld);
+    const targetYaw = mappingFixtureYawFromPoint(
+      drag.centerWorld,
+      drag.currentWorld,
+      options.snapshot().fixtures.find((candidate) => candidate.id === drag.fixtureId),
+    );
     return targetYaw === null
       ? startRotation.yaw
       : mappingFixtureRotationWithYawDelta(startRotation, targetYaw - anchorRotation.yaw).yaw;
@@ -439,6 +453,7 @@ export const createMappingRenderModel = (options: MappingRenderModelOptions) => 
         segmentOrder,
         physicalCells,
         yaw,
+        ...mappingFixtureFacing(fixture),
         beamShape,
         segmentBeamShapes,
         beamDescription: beamShape?.description ?? "ビーム定義が無効です",

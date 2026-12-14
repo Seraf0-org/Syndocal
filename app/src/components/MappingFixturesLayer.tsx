@@ -9,6 +9,8 @@ import type { MappingStageTool } from "../mappingViewPresets";
 import type { MappingFixturePhysicalCell2d } from "../mappingRuntime";
 import { planStageFixtureLabels, type StageLabelViewport } from "../stageLabelLayout";
 import {
+  stageFixtureBodyDegrees,
+  stageFixtureFacingDegrees,
   stageFixtureYawHandleScreenSizePx,
   stageFixtureYawHandlePoint,
   stageFixtureYawHandleWorldRadius,
@@ -35,6 +37,10 @@ export interface MappingFixture2D {
   segmentRows: number;
   segmentOrder: MappingFixtureSegmentOrder;
   yaw: number;
+  /** Faces along its beam; a row of cells keeps its mark square to the row. */
+  facesBeam: boolean;
+  /** Drawn as one cell, so the body can turn the same way as the 3D view. */
+  singleCell: boolean;
   intensity: number;
   color: string;
   liveColorApplied?: boolean;
@@ -49,7 +55,7 @@ export interface MappingFixture2D {
 
 export type MappingPlacePreview2D = Pick<
   MappingFixture2D,
-  "label" | "dmxLabel" | "groupLabel" | "visualKind" | "width" | "height" | "yaw" | "color"
+  "label" | "dmxLabel" | "groupLabel" | "visualKind" | "width" | "height" | "yaw" | "facesBeam" | "singleCell" | "color"
 > & { x: number; z: number };
 
 type MappingFixturesLayerProps = {
@@ -170,7 +176,7 @@ export function MappingFixturesLayer(props: MappingFixturesLayerProps) {
                 data-live-segment-rows={fixture().segmentRows}
                 data-live-segment-order={fixture().segmentOrder}
                 data-stage-fixture-drag-threshold={MAPPING_FIXTURE_DRAG_THRESHOLD_PX}
-                transform={`translate(${fixture().x} ${fixture().z}) rotate(${fixture().yaw})`}
+                transform={`translate(${fixture().x} ${fixture().z}) rotate(${stageFixtureBodyDegrees(fixture())})`}
                 onPointerDown={(event) => props.onFixturePointerDown(event, drawnFixtureIdAt(event, fixture().id))}
                 onPointerEnter={() => setHoveredFixtureId(fixture().id)}
                 onPointerLeave={() =>
@@ -186,6 +192,7 @@ export function MappingFixturesLayer(props: MappingFixturesLayerProps) {
                 }}
               >
                 <StageFixtureGlyph
+                  facingRotation={stageFixtureFacingDegrees(fixture()) - stageFixtureBodyDegrees(fixture())}
                   visualKind={fixture().visualKind}
                   width={fixture().width}
                   height={fixture().height}
@@ -261,9 +268,10 @@ export function MappingFixturesLayer(props: MappingFixturesLayerProps) {
         {(preview) => (
           <g
             class={`stagePlacePreview kind-${preview().visualKind}`}
-            transform={`translate(${preview().x} ${preview().z}) rotate(${preview().yaw})`}
+            transform={`translate(${preview().x} ${preview().z}) rotate(${stageFixtureBodyDegrees(preview())})`}
           >
             <StageFixtureGlyph
+              facingRotation={stageFixtureFacingDegrees(preview()) - stageFixtureBodyDegrees(preview())}
               visualKind={preview().visualKind}
               width={preview().width}
               height={preview().height}

@@ -4,7 +4,6 @@ import { defaultWorkspaceLayout } from "../workspaceLayoutStorage";
 import { MappingEditableStageShell } from "./MappingEditableStageShell";
 import { MappingGroupRibbon, type MappingFilterStripsProps } from "./MappingFilterStrips";
 import { MappingHotkeyHelp } from "./MappingHotkeyHelp";
-import { ControlStagePickTools, type ControlStagePickToolsProps } from "./ControlStagePickTools";
 import { ControlStageSelections, type ControlStageSelectionsProps } from "./ControlStageSelections";
 import {
   MappingSetupContextPanel,
@@ -31,13 +30,13 @@ type MappingPersistentWorkspaceBandProps = {
   stageConfig: ComponentProps<typeof MappingStageConfigPanel>;
   selection: MappingSelectionPanelProps;
   savedSelections: ControlStageSelectionsProps;
-  pickTools: ControlStagePickToolsProps;
   hotkeyHelpOpen: boolean;
   poppedPanes: string[];
   paneOperationPending: (pane: "stage" | "timeline") => boolean;
   lowerSplitRatio: number;
   timelinePaneExpanded: boolean;
   onTogglePaneWindow: (pane: "stage" | "timeline") => void;
+  onOpenStageViewer: () => void;
   onLowerSplitRatio: (ratio: number) => void;
   onCloseHotkeyHelp: () => void;
   onOpenMapping: () => void;
@@ -150,7 +149,6 @@ export function MappingPersistentWorkspaceBand(props: MappingPersistentWorkspace
                     onClearSelection={props.selection.onClearSelection}
                     onOpenMapping={props.onOpenMapping}
                   />
-                  <ControlStagePickTools {...props.pickTools} />
                   <ControlStageSelections {...props.savedSelections} />
                   <MappingEditableStageShell {...props.editableStage}>
                     <MappingStageLayersPanel
@@ -208,6 +206,16 @@ export function MappingPersistentWorkspaceBand(props: MappingPersistentWorkspace
                   </div>
                   <Show when={props.workspace === "control"}>
                     <div class="controlContextHeaderTools controlContextHeaderPaneActions" aria-label="Workspace pane controls">
+                      <button
+                        type="button"
+                        class="timelinePaneExpandToggle panePopoutToggle"
+                        data-open-stage-viewer
+                        title="Open the stage in 3D"
+                        aria-label="Open the stage in 3D"
+                        onClick={() => props.onOpenStageViewer()}
+                      >
+                        <span data-no-localize>3D</span>
+                      </button>
                       <button
                         type="button"
                         class={`timelinePaneExpandToggle panePopoutToggle${props.poppedPanes.includes("stage") ? " expanded" : ""}`}

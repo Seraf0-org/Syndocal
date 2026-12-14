@@ -328,6 +328,7 @@ mod extensions;
 mod extensions_config;
 mod scene_edit_capture;
 mod scene_fx_preview;
+mod stage_viewer;
 mod midi_fader_input;
 mod midi_renderer_routed;
 mod renderer_control_forwarding;
@@ -25761,6 +25762,7 @@ const PREFLIGHT_ONLY_NONPROJECT_OR_INNER_RUNTIME_ROUTES: &[&str] = &[
     "load_stage_map_preset_file",
     "load_verified_fixture_profile",
     "open_pane_window",
+    "open_stage_viewer",
     "open_video_output_window",
     "play_video_layer_audio_monitor",
     "prepare_local_media_assets",
@@ -33724,6 +33726,15 @@ fn rotate_dj_link_token_for_state(state: &AppState) -> Result<String, String> {
         .lock()
         .map_err(|_| "DJ Link machine state lock was poisoned".to_string())?
         .arm_or_rotate(None)
+}
+
+/// Opens Syndocal 3D on the running show. It can read the show, not change it.
+#[tauri::command(async)]
+fn open_stage_viewer(
+    state: State<'_, AppState>,
+    viewer: State<'_, stage_viewer::StageViewer>,
+) -> Result<(), String> {
+    viewer.open(&state.engine)
 }
 
 #[tauri::command]
@@ -136886,6 +136897,7 @@ fn main() {
         .manage(ShowClockIpcState::with_engine(engine.clone()))
         .manage(PaneWindowLifecycleRegistry::default())
         .manage(scene_fx_preview::SceneFxPreviews::default())
+        .manage(stage_viewer::StageViewer::default())
         .manage(control_plane_query_state)
         .manage(main_window_close_shutdown::MainWindowCloseShutdown::default())
         .on_window_event(|window, event| {
@@ -137123,6 +137135,7 @@ fn main() {
             request_dj_link_operator_return_to_dj_control,
             rotate_dj_link_token,
             disconnect_remote_client,
+            open_stage_viewer,
             stop_remote_control,
             start_dmx_input,
             learn_dmx_control,

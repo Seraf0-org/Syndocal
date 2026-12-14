@@ -107,6 +107,7 @@
   overscroll-behavior: contain;
 }
 .topbarToolsPopover > section { display: grid; gap: 6px; }
+.topbarToolsPopover > section > button { min-height: 40px; }
 .topbarToolsPopover > section > strong { color: var(--theme-muted); font-size: var(--fs-text); font-weight: 400; }
 .topbarWorkspaceMenu .workspaceOperationsButton { width: 100%; text-align: left; }
 /* While locked, the lock state and Unlock sit in the header beside the disabled menu. */

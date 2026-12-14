@@ -34,6 +34,10 @@ export interface VisualizerFixture {
   height: number;
   inGroupFilter: boolean;
   yaw: number;
+  /** Faces along its beam; a row of cells keeps its mark square to the row. */
+  facesBeam: boolean;
+  /** Drawn as one cell, so the body can turn the same way as the 3D view. */
+  singleCell: boolean;
   beamPoints: string;
   intensity: number;
   color: string;

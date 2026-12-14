@@ -151,6 +151,8 @@ export const createMappingViewportModel = (options: MappingViewportModelOptions)
       width: size.width,
       height: size.height,
       yaw: fixture.rotation.yaw,
+      facesBeam: true,
+      singleCell: true,
       color: "rgba(255, 221, 116, 0.78)",
     };
   });

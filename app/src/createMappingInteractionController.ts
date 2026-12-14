@@ -79,7 +79,11 @@ interface MappingInteractionControllerOptions {
   setMappingStageCursorWorld: Setter<StagePoint | null>;
   mappingOutputHandleAngleDeg: (center: StagePoint, point: StagePoint) => number;
   mappingOutputHandleDistance: (center: StagePoint, point: StagePoint) => number;
-  mappingFixtureYawFromPoint: (center: StagePoint, point: StagePoint) => number | null;
+  mappingFixtureYawFromPoint: (
+    center: StagePoint,
+    point: StagePoint,
+    fixture: PatchedFixtureSummary | undefined,
+  ) => number | null;
   dragWorldDelta: (drag: MappingDragState) => StagePoint;
   snapStagePosition: (position: PatchFixtureRequest["position"]) => PatchFixtureRequest["position"];
   refreshSnapshot: () => Promise<EngineSnapshot | null>;
@@ -212,10 +216,9 @@ export function createMappingInteractionController(options: MappingInteractionCo
     const anchor = snapshot.fixtures.find((fixture) => fixture.id === selected.id);
     if (!anchor) return;
     const point = stageWorldPointFromPointer(event);
-    const dx = point.x - anchor.position.x;
-    const dz = point.z - anchor.position.z;
-    if (Math.abs(dx) < 0.001 && Math.abs(dz) < 0.001) return;
-    const yaw = Math.round(((Math.atan2(dz, dx) * 180) / Math.PI + 90 + 360) % 360);
+    const facing = options.mappingFixtureYawFromPoint(anchor.position, point, anchor);
+    if (facing === null) return;
+    const yaw = Math.round(facing) % 360;
     const selectionBaseline = [...options.selectedMappingFixtureIds()];
     const selectedIds = options.selectedMappingFixtureIdSet();
     const fixtureIds = [...new Set(selectedIds.has(anchor.id)
@@ -635,7 +638,11 @@ export function createMappingInteractionController(options: MappingInteractionCo
           options.setMappingDrag(null);
           return;
         }
-        const yaw = options.mappingFixtureYawFromPoint(drag.centerWorld, drag.currentWorld);
+        const yaw = options.mappingFixtureYawFromPoint(
+          drag.centerWorld,
+          drag.currentWorld,
+          fixturesById.get(drag.fixtureId),
+        );
         if (yaw === null || !Number.isFinite(yaw)) {
           options.setMappingDrag(null);
           return;

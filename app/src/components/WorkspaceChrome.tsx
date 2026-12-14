@@ -40,6 +40,7 @@ type WorkspaceChromeProps = {
   controlMode: ControlMode;
   touchControlDomain: ControlDomain;
   onControlDomain: (domain: ControlDomain) => unknown;
+  onOpenStageViewer: () => unknown;
   onOpenVideoLiveControls: () => void;
   blackout: boolean;
   videoBlackout: boolean;
@@ -780,6 +781,11 @@ export function WorkspaceChrome(props: WorkspaceChromeProps) {
           </div>
           <span class="topbarTempoHost" ref={headerTempoHost} data-topbar-tempo-placement="header" />
           <TopbarTools active={Boolean(props.controlLearnMode)}>
+            <section><strong>Stage view</strong>
+              <button type="button" data-tools-open-stage-viewer onClick={() => props.onOpenStageViewer()}>
+                Open the stage in 3D
+              </button>
+            </section>
             <section><strong>Tempo and clock</strong>
               <span class="topbarTempoHost" ref={toolsTempoHost} data-topbar-tempo-placement="tools" />
               <TopbarTempoSync clock={props.clock} uiLocale={props.uiLocale} />

@@ -26,6 +26,8 @@ type StageFixtureGlyphProps = {
   /** Stage units per CSS pixel; keeps the facing tick screen sized when set. */
   worldPerCssPixel?: number;
   showFacingMark?: boolean;
+  /** Turn of the facing mark inside the already rotated body (degrees). */
+  facingRotation?: number;
   segments?: FixtureLiveColorSegment[];
   physicalCells?: MappingFixturePhysicalCell2d[];
   /** Picked cells (1-based); null or absent when the fixture is picked whole. */
@@ -218,21 +220,23 @@ export function StageFixtureGlyph(props: StageFixtureGlyphProps) {
         )}
       </Show>
       <Show when={stageFixtureHasFacingTick(props.visualKind)}>
-        <line
-          class={props.facingLineClass ?? "stageFixtureCenterLine"}
-          x1="0"
-          y1="0"
-          x2="0"
-          y2={-tickLength()}
-        />
-        <Show when={props.showFacingMark !== false}>
-          <circle
-            class={props.facingMarkClass ?? "stageFixtureLaserMark"}
-            cx="0"
-            cy={-tickLength()}
-            r={facingMarkRadius()}
+        <g data-stage-fixture-facing transform={`rotate(${props.facingRotation ?? 0})`}>
+          <line
+            class={props.facingLineClass ?? "stageFixtureCenterLine"}
+            x1="0"
+            y1="0"
+            x2="0"
+            y2={-tickLength()}
           />
-        </Show>
+          <Show when={props.showFacingMark !== false}>
+            <circle
+              class={props.facingMarkClass ?? "stageFixtureLaserMark"}
+              cx="0"
+              cy={-tickLength()}
+              r={facingMarkRadius()}
+            />
+          </Show>
+        </g>
       </Show>
       <Show when={props.title}>
         {(title) => <title>{title()}</title>}

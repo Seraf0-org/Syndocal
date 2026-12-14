@@ -116,6 +116,7 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
     applyNamedWorkspace,
     deleteNamedWorkspace,
     togglePaneWindow,
+    openStageViewer,
     configureOperatorPolicy,
     clearOperatorPolicy,
     setOperatorSessionLock,
@@ -737,6 +738,7 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
       data-control-learn-busy={controlLearnBusy() ? "true" : undefined}
     >
       <WorkspaceChrome
+        onOpenStageViewer={openStageViewer}
         touchControlDomain={touchControlDomain()}
         onControlDomain={selectControlDomain}
         onOpenVideoLiveControls={openVideoLiveControls}

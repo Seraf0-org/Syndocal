@@ -8,7 +8,7 @@ import type { VisualizerFixtureBeam } from "../mappingRuntime";
 import { planStageFixtureLabels } from "../stageLabelLayout";
 import { stageViewBoxSize } from "../stageGeometry";
 import { stageObjectClass } from "../stageObjects";
-import { stageWorldPerCssPixel } from "../stageOverlayLayout";
+import { stageFixtureBodyDegrees, stageFixtureFacingDegrees, stageWorldPerCssPixel } from "../stageOverlayLayout";
 import type { StageObjectKind } from "../types";
 import {
   StageFixtureGlyph,
@@ -33,6 +33,10 @@ export interface StagePreviewFixture {
   segmentRows: number;
   segmentOrder: MappingFixtureSegmentOrder;
   yaw: number;
+  /** Faces along its beam; a row of cells keeps its mark square to the row. */
+  facesBeam: boolean;
+  /** Drawn as one cell, so the body can turn the same way as the 3D view. */
+  singleCell: boolean;
   beamPoints: string;
   beamDescription?: string;
   beams?: VisualizerFixtureBeam[];
@@ -325,7 +329,7 @@ export function StagePreview2D(props: StagePreview2DProps) {
               data-live-segment-columns={fixture().segmentColumns}
               data-live-segment-rows={fixture().segmentRows}
               data-live-segment-order={fixture().segmentOrder}
-              transform={`translate(${fixture().x} ${fixture().z}) rotate(${fixture().yaw})`}
+              transform={`translate(${fixture().x} ${fixture().z}) rotate(${stageFixtureBodyDegrees(fixture())})`}
               onPointerDown={(event) => {
                 event.stopPropagation();
                 props.onSelectFixture(fixture().id);
@@ -336,6 +340,7 @@ export function StagePreview2D(props: StagePreview2DProps) {
               }
             >
               <StageFixtureGlyph
+                facingRotation={stageFixtureFacingDegrees(fixture()) - stageFixtureBodyDegrees(fixture())}
                 visualKind={fixture().visualKind}
                 width={fixture().width}
                 height={fixture().height}

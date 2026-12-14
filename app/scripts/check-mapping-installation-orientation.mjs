@@ -20,6 +20,18 @@ for(const target of [{x:0,y:0,z:1},{x:1,y:0,z:0},{x:0,y:0,z:-1},{x:0,y:1,z:0},{x
   for(const axis of ['x','y','z'])near(direction[axis],target[axis]/length);
   assert.equal(angle.roll,0);
 }
+// The plan's facing mark and turn handle must leave a fixture the way its beam does.
+const {stageFixtureFacingDegrees:facing,stageFixtureYawTowardOffset:yawToward,stageFixtureYawHandlePoint:handle}=await import(await compile(new URL('../src/stageOverlayLayout.ts',import.meta.url)));
+for(const yaw of [0,30,90,135,180,270,315]){
+  const beam=rotate({x:0,y:0,z:1},{yaw,pitch:0,roll:0}),angle=facing({yaw,facesBeam:true})*Math.PI/180;
+  near(Math.sin(angle),beam.x);near(-Math.cos(angle),beam.z);
+  const point=handle({x:0,z:0,height:4,yaw,facesBeam:true},.1),length=Math.hypot(point.x,point.z);
+  near(point.x/length,beam.x);near(point.z/length,beam.z);
+  for(const facesBeam of [true,false]){
+    const mark=facing({yaw,facesBeam})*Math.PI/180;
+    near(yawToward(Math.sin(mark),-Math.cos(mark),facesBeam),yaw);
+  }
+}
 const tilted=rotate({x:1,y:0,z:0},{yaw:0,pitch:0,roll:90});near(tilted.x,0);near(tilted.y,1);
 assert.throws(()=>aim(origin,origin),/同じ位置/);
 assert.throws(()=>aim(origin,{x:NaN,y:0,z:1}),/有限/);

@@ -1113,7 +1113,7 @@ const localeInvariantText = new Set([
   "GO", "SET", "FLASH", "EDIT", "EDIT:", "LIVE", "BLIND", "HTP", "LTP", "RGB", "BPM", "PULSE", "PATCH", "A", "B", "R", "G", "X", "Y", "Z", "Pan", "Tilt",
   "Dimmer", "Color", "Position", "Beam", "Speed", "Size", "Phase",
   "Sine", "Cosine", "Triangle", "Saw", "Square", "Random", "Perlin", "Rainbow",
-  "STEPS", "COLOR FX", "CHASER FX", "MOVE FX", "VALUE FX", "CURVE FX", "2D MAPPING",
+  "STEPS", "COLOR FX", "CHASER FX", "MOVE FX", "VALUE FX", "CURVE FX", "2D MAPPING", "3D",
   "Phase %", "Position ms",
   "Art-Net", "USB-DMX", "USB-DMX + Art-Net", "USB-DMX · Art-Net · sACN", "U0", "sACN", "sACN / E1.31", "sACN E1.31", "Enttec USB PRO", "Syphon Server", "Spout Sender",
   "NDI Sender", "Bezier", "Linear", "Full", "Half", "Scale X", "Scale Y",

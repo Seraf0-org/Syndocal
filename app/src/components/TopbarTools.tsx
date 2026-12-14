@@ -27,8 +27,9 @@ export function TopbarTools(props: { active: boolean; children: JSX.Element }) {
     <details ref={root} class="topbarTools" classList={{ active: props.active }}>
       <summary ref={trigger} aria-label="Show tools" title="Playback, control mapping and audio input">Tools</summary>
       <div class="topbarToolsPopover" role="group" aria-label="Show tools" onClick={event => {
-        // A Learn choice exposes the controls to map and its instruction row.
-        if (event.target instanceof Element && event.target.closest("[data-control-learn-toggle]")) {
+        // A Learn choice exposes the controls to map and its instruction row;
+        // the 3D view opens in its own window.
+        if (event.target instanceof Element && event.target.closest("[data-control-learn-toggle], [data-tools-open-stage-viewer]")) {
           close();
           trigger.focus();
         }

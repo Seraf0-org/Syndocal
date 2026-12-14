@@ -931,9 +931,6 @@ import {
   fixtureCellModel,
   fixturePickUnits,
   fixtureReferenceCellControls,
-  invertPickUnits,
-  keepEveryPickUnit,
-  stepPickUnits,
   type FixturePickUnit,
 } from "./fixtureCells";
 import {
@@ -4261,6 +4258,13 @@ function createAppView() {
     const transition = paneLifecycleController.transitionOf(pane);
     if (transition && transition.phase !== "open") return;
     void (poppedPanes().includes(pane) ? closePaneWindow(pane) : openPaneWindow(pane));
+  };
+  const openStageViewer = async () => {
+    try {
+      await invoke("open_stage_viewer");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
   };
   const paneWindowOperationPending = (pane: "stage" | "timeline") =>
     Boolean(pendingPaneWindowOperations()[pane]);
@@ -11530,20 +11534,6 @@ function createAppView() {
     });
     const count = applyMappingPickUnits(next);
     setMessage(count === 0 ? "Cleared the pick." : `Picked ${count} cell${count === 1 ? "" : "s"}.`);
-  };
-  const invertMappingPick = () => {
-    const count = applyMappingPickUnits(
-      invertPickUnits(pickUnitsOfFixtures(mappingFilteredFixtures()), expandedMappingPick()),
-    );
-    setMessage(`Inverted the pick (${count} picked).`);
-  };
-  const keepEveryMappingPick = (step: 2 | 3 | 4) => {
-    const picked = expandedMappingPick();
-    const count = applyMappingPickUnits(keepEveryPickUnit(picked, step));
-    setMessage(`Kept every ${step === 2 ? "2nd" : step === 3 ? "3rd" : "4th"} pick (${count} of ${picked.length}).`);
-  };
-  const stepMappingPick = (direction: -1 | 1) => {
-    applyMappingPickUnits(stepPickUnits(pickUnitsOfFixtures(snapshot().fixtures), expandedMappingPick(), direction));
   };
 
   const openSceneFxFromMapping = () => {
@@ -28511,9 +28501,6 @@ function createAppView() {
     fixtureSelectionRows,
     fixturePickedCells,
     pickMappingFixtureCell,
-    invertMappingPick,
-    keepEveryMappingPick,
-    stepMappingPick,
     isAdditiveMappingSelectionEvent,
     setPickedAttribute,
     activeFixtureSelectionId,
@@ -28525,6 +28512,7 @@ function createAppView() {
     lowerSplitRatio,
     timelinePaneExpanded,
     togglePaneWindow,
+    openStageViewer,
     paneWindowOperationPending,
     setLowerSplitRatio,
     setWorkspaceTab,
@@ -29333,6 +29321,7 @@ function createAppView() {
     applyNamedWorkspace,
     deleteNamedWorkspace,
     togglePaneWindow,
+    openStageViewer,
     configureOperatorPolicy,
     clearOperatorPolicy,
     setOperatorSessionLock,

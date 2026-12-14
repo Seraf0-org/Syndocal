@@ -6368,12 +6368,8 @@ async function runControlStageChromeViewport(client, viewport) {
     ["controlSavedSelectionListPresent", () =>
       control.visibleControlStageSelectionListCount === 1 &&
       control.visibleControlStageSelectionCreateCount === 1],
-    // Daslight's selection column left of the stage: all, invert, 1/2 1/3
-    // 1/4 and previous/next cell, stacked in one column inside the pane.
-    ["controlPickToolColumnBesideStage", () =>
-      control.visibleControlStagePickToolColumnCount === 1 &&
-      control.visibleControlStagePickToolCount === 7 &&
-      control.controlStagePickToolsStackedLeftOfStage === true],
+    // The stage starts at the pane edge: no selection column beside it.
+    ["controlPickToolColumnAbsent", () => control.visibleControlStagePickToolColumnCount === 0],
     ["controlToolRowHasThirteenItemsAndTwelveSvgIcons", () =>
       control.visibleControlStageToolRowCount === 1 &&
       control.visibleControlStageToolItemCount === 13 &&
@@ -10594,22 +10590,6 @@ async function measure(client, label) {
       ),
       visibleControlStageSelectionCreateCount: visibleCount('[data-control-stage-selection-create]'),
       visibleControlStagePickToolColumnCount: visibleCount('[data-control-stage-pick-tools]'),
-      visibleControlStagePickToolCount: visibleCount('[data-control-stage-pick-tools] [data-control-stage-pick-tool]'),
-      controlStagePickToolsStackedLeftOfStage: (() => {
-        const column = visibleElements('[data-control-stage-pick-tools]')[0];
-        const stage = visibleElements('.controlStageViewport > svg[data-persistent-band-part="stage"]')[0];
-        if (!column || !stage) return false;
-        const tools = visibleElements('[data-control-stage-pick-tools] [data-control-stage-pick-tool]')
-          .map((tool) => tool.getBoundingClientRect());
-        const columnRect = column.getBoundingClientRect();
-        const stageRect = stage.getBoundingClientRect();
-        const lefts = tools.map((rect) => rect.left);
-        return tools.length === 7
-          && Math.max(...lefts) - Math.min(...lefts) <= 1
-          && tools.every((rect, index) => index === 0 || rect.top >= tools[index - 1].bottom - 0.5)
-          && tools.every((rect) => rect.bottom <= columnRect.bottom + 0.5)
-          && columnRect.right <= stageRect.left + 0.5;
-      })(),
       controlStageToolItemsShareOneRow: (() => {
         const items = visibleElements('[data-control-stage-tool-item], [data-control-stage-mapping-link]');
         if (items.length !== 14) return false;

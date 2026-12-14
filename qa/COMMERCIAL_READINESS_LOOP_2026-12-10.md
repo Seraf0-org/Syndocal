@@ -1067,3 +1067,43 @@ The four gates noted above as failing on the parent commit were diagnosed:
   group canvas and clip slots now open the right disclosure, since Layer groups
   start closed; cue audio allows the two read-only guards (`standby_sync_status`,
   `agent_authority_status_v1`) that the viewport checks already allowed.
+
+## Opening Syndocal 3D from Syndocal (2026-12-14)
+
+- The viewer was installed but nothing in Syndocal opened it. The stage header has
+  a "3D" button and Tools has "Open the stage in 3D". Either starts the viewer
+  already connected to the open show; pressing again brings it forward.
+- The app starts only the viewer beside its own executable. It serves the stage on
+  a loopback-only port with a fresh PIN and ignores every command sent back, so
+  the viewer can read the show and cannot operate it. Web Remote is separate and
+  stays as the operator left it.
+- The viewer closes with Syndocal unless its 3D layout is unsaved or it shows
+  another source. The release viewer no longer opens a console window.
+- The engine republishes its snapshot many times a second. A viewer read that landed
+  on one of those moments was answered as busy, so the viewer stalled on "Editor
+  busy". The viewer's feed now tries again for up to 0.2 s before saying so.
+- Changed acceptance: one command, `open_stage_viewer`, joins the frozen
+  inventories (515 to 516 frontend commands) with a new fingerprint. "3D" joins
+  the terms that read the same in every language.
+
+## The plan's facing mark follows the beam (2026-12-14)
+
+- At yaw 0 the beam leaves down the plan, in 2D and in 3D, but the facing mark and
+  the turn handle pointed up. They agreed only at 90 and 270 degrees. Both now
+  point the way the beam leaves, and dragging the handle aims the beam.
+- A fixture drawn as a row of cells (bars, strobes) keeps its handle square to the
+  row: stored cell offsets, also from Daslight, turn clockwise on the plan. The two
+  agree at 90 and 270 degrees. At other angles the plan and the 3D view still turn
+  a bar opposite ways; changing that would reorder cells in saved shows.
+- Changed acceptance: the installation orientation check also requires the mark,
+  the handle and its drag to match the beam at seven angles.
+
+## No selection column beside the CONTROL stage (2026-12-14)
+
+- The owner asked for the column left of the EDIT stage to go: select all, invert,
+  keep every 2nd/3rd/4th and previous/next cell. The stage takes its width.
+- Select all stays on the stage header and Ctrl/Cmd+A. Invert, keep every Nth and
+  stepping the pick are removed, with their code.
+- Changed acceptance: the stage chrome check requires the column to be absent
+  instead of present with seven tools. The cell pick checks for the removed
+  operations are gone with them.

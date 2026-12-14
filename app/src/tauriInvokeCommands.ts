@@ -243,6 +243,7 @@ export const FRONTEND_TAURI_INVOKE_COMMANDS = [
   "mtc_output_status_v1",
   "new_project",
   "open_pane_window",
+  "open_stage_viewer",
   "open_video_output_window",
   "patch_fixtures",
   "play_video_layer_audio_monitor",

@@ -50,6 +50,10 @@ export interface VisualizerFixture {
   segmentRows: number;
   segmentOrder: MappingFixtureSegmentOrder;
   yaw: number;
+  /** Faces along its beam; a row of cells keeps its mark square to the row. */
+  facesBeam: boolean;
+  /** Drawn as one cell, so the body can turn the same way as the 3D view. */
+  singleCell: boolean;
   beamShape: import("./mappingFixtureBeam").MappingBeamShape | null;
   segmentBeamShapes: Array<import("./mappingFixtureBeam").MappingBeamShape | null>;
   beamDescription?: string;

@@ -26,7 +26,7 @@ const [fixtures,setFixtures]=createSignal([make(1,20),make(2,350),make(3,120)]);
 const [drag,setDrag]=createSignal(null);
 render(()=>{const model=createMappingRenderModel({mappingDrag:drag,mappingShowGeometry:()=>false,mappingFilteredFixtures:fixtures,liveFixtures:fixtures,
  mappingViewportBox:()=>({x:0,z:0,width:100,height:100}),dmxPreviews:()=>[],stageWorldBounds:()=>({minX:-100,maxX:100,minZ:-100,maxZ:100}),
- selectedMappingFixtureIdSet:()=>new Set([1,2]),selectedFixtureGroupFilter:()=>null,selectedFixtureId:()=>1,faderValues:()=>({}),snapshot:()=>({video:{outputs:[]},stage_objects:[]}),
+ selectedMappingFixtureIdSet:()=>new Set([1,2]),selectedFixtureGroupFilter:()=>null,selectedFixtureId:()=>1,faderValues:()=>({}),snapshot:()=>({fixtures:fixtures(),video:{outputs:[]},stage_objects:[]}),
  selectedStageObjectId:()=>null,snapStagePoint:p=>p,snapStagePosition:p=>p,snapStageLength:n=>n});
  window.proof={
   start:()=>setDrag({kind:'fixtureYaw',pointerId:1,projectEpoch:1,fixtureId:1,fixtureIds:[1,2],

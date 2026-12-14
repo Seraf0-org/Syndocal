@@ -1,3 +1,4 @@
+use super::startup::Input;
 use super::*;
 use muda::{Menu, MenuItem, Submenu};
 use std::{sync::Arc, time::Duration};
@@ -184,6 +185,11 @@ fn key(k: KeyCode) -> &'static str {
     }
 }
 
+fn connect(v: &mut Viewer, url: &str) -> Result<()> {
+    v.source = Some(follow::Source::Editor(link::Link::start(url.trim())?));
+    Ok(())
+}
+
 fn action(
     id: &str,
     v: &mut Viewer,
@@ -199,8 +205,7 @@ fn action(
                     .and_then(|mut c| c.get_text())
                     .map_err(|_| "Copy a Web Remote URL in Syndocal first")?,
             );
-            let link = link::Link::start(url.trim())?;
-            v.source = Some(follow::Source::Editor(link));
+            connect(v, &url)?;
         }
         "unlink" => v.source = None,
         "shapes" => {
@@ -317,11 +322,21 @@ fn action(
     Ok(())
 }
 
-pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
-    let events = EventLoopBuilder::<muda::MenuEvent>::with_user_event().build();
+pub fn run(mut v: Viewer, smoke: bool, follow_syndocal: bool) -> Result<()> {
+    let events = EventLoopBuilder::<Input>::with_user_event().build();
     let proxy = events.create_proxy();
+    if follow_syndocal {
+        let proxy = proxy.clone();
+        std::thread::Builder::new()
+            .name("syndocal-3d-start".into())
+            .spawn(move || {
+                startup::follow(std::io::stdin().lock(), |input| {
+                    let _ = proxy.send_event(input);
+                })
+            })?;
+    }
     muda::MenuEvent::set_event_handler(Some(move |event| {
-        let _ = proxy.send_event(event);
+        let _ = proxy.send_event(Input::Menu(event));
     }));
     let window = Arc::new(
         WindowBuilder::new()
@@ -390,8 +405,8 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
     let mut cursor = None;
     let mut dirty = true;
     let mut message = String::new();
-    let handler = move |event: Event<'_, muda::MenuEvent>,
-                        _: &tao::event_loop::EventLoopWindowTarget<muda::MenuEvent>,
+    let handler = move |event: Event<'_, Input>,
+                        _: &tao::event_loop::EventLoopWindowTarget<Input>,
                         flow: &mut ControlFlow| {
         let _keep_menu = &bar;
         if matches!(flow, ControlFlow::ExitWithCode(_)) {
@@ -400,7 +415,32 @@ pub fn run(mut v: Viewer, smoke: bool) -> Result<()> {
         let mut command = String::new();
         let mut file = None;
         match event {
-            Event::UserEvent(e) => command = e.id.0,
+            Event::UserEvent(Input::Menu(e)) => command = e.id.0,
+            Event::UserEvent(Input::Follow(url)) => {
+                // Syndocal sends this again when its 3D button is pressed
+                // while the viewer is already open.
+                selected_drag = None;
+                message = connect(&mut v, &url)
+                    .err()
+                    .map(|e| e.to_string())
+                    .unwrap_or_default();
+                sync_note = if message.is_empty() {
+                    "Connecting…".into()
+                } else {
+                    String::new()
+                };
+                window.set_minimized(false);
+                window.set_focus();
+                dirty = true;
+            }
+            Event::UserEvent(Input::SyndocalClosed) => {
+                // Close together with Syndocal, but never over an unsaved
+                // layout or a show that was opened here instead.
+                if matches!(v.source, Some(follow::Source::Editor(_))) && !v.editor.dirty {
+                    *flow = ControlFlow::Exit;
+                }
+                return;
+            }
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => {
                     if !editing::may_discard(&v) {

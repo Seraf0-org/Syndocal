@@ -65,9 +65,6 @@ try {
     fixtureReferenceCellControls,
     expandPickUnitsToCells,
     collapsePickUnits,
-    invertPickUnits,
-    keepEveryPickUnit,
-    stepPickUnits,
   } = await server.ssrLoadModule("/src/fixtureCells.ts");
 
   assert.equal(fixtureCellCount(bar), 3, "a three-pixel bar has three cells");
@@ -128,13 +125,6 @@ try {
     collapsePickUnits([unit(1, 3), unit(2, null), unit(1, 1)], cellCountOf),
     { fixtureIds: [1, 2], cellPicks: [{ fixtureId: 1, cell: 3 }, { fixtureId: 1, cell: 1 }] },
   );
-  assert.deepEqual(invertPickUnits(universe, [unit(1, 2), unit(2, null)]), [unit(1, 1), unit(1, 3)]);
-  assert.deepEqual(keepEveryPickUnit(universe, 2), [unit(1, 1), unit(1, 3)], "½ keeps the 1st and 3rd");
-  assert.deepEqual(keepEveryPickUnit(universe, 3), [unit(1, 1), unit(2, null)], "⅓ keeps the 1st and 4th");
-  assert.deepEqual(stepPickUnits(universe, [unit(1, 2)], -1), [unit(1, 1)], "↓ steps back one cell");
-  assert.deepEqual(stepPickUnits(universe, [unit(1, 1)], -1), [unit(2, null)], "↓ wraps to the last cell in patch order");
-  assert.deepEqual(stepPickUnits(universe, [unit(1, 3)], 1), [unit(2, null)], "↑ crosses into the next fixture");
-  assert.deepEqual(stepPickUnits(universe, [unit(2, null)], 1), [unit(1, 1)]);
 
   // A COLOR FX made while cells are picked runs over those cells, in pick
   // order, like Daslight's BEAMS; without a cell pick it keeps scene targets.

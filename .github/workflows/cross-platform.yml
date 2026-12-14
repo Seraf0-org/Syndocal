@@ -484,7 +484,8 @@ jobs:
           $viewerShortcut = Join-Path $env:APPDATA 'Microsoft/Windows/Start Menu/Programs/Syndocal 3D.lnk'
           if (-not (Test-Path $viewer)) { throw 'NSIS did not install syndocal-3d.exe.' }
           if (-not (Test-Path $viewerShortcut)) { throw 'NSIS did not add Syndocal 3D to the Start menu.' }
-          $viewerVersion = & $viewer --version
+          # PowerShell waits for a window program only when its output is piped.
+          $viewerVersion = (& $viewer --version | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $viewerVersion -notlike 'Syndocal 3D *') { throw 'Installed Syndocal 3D does not start.' }
           if ((Get-Item $viewer).VersionInfo.ProductName -ne 'Syndocal') { throw 'Installed Syndocal 3D has no product details.' }
           if (-not (Get-ChildItem "$installDir/avcodec-*.dll" -ErrorAction SilentlyContinue)) {

@@ -57,9 +57,6 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
     fixtureSelectionRows,
     fixturePickedCells,
     pickMappingFixtureCell,
-    invertMappingPick,
-    keepEveryMappingPick,
-    stepMappingPick,
     isAdditiveMappingSelectionEvent,
     setPickedAttribute,
     activeFixtureSelectionId,
@@ -70,6 +67,7 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
     lowerSplitRatio,
     timelinePaneExpanded,
     togglePaneWindow,
+    openStageViewer,
     paneWindowOperationPending,
     setLowerSplitRatio,
     setWorkspaceTab,
@@ -587,6 +585,7 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
           lowerSplitRatio={lowerSplitRatio()}
           timelinePaneExpanded={timelinePaneExpanded()}
           onTogglePaneWindow={togglePaneWindow}
+          onOpenStageViewer={openStageViewer}
           paneOperationPending={paneWindowOperationPending}
           onLowerSplitRatio={setLowerSplitRatio}
           onOpenMapping={() => {
@@ -885,14 +884,6 @@ export function PersistentWorkspaceView(props: { model: PersistentWorkspaceViewM
               if (fixture && mappingStageTool() === "rotate") selectMappingFixture(fixture, event);
               beginMappingFixtureDrag(event, fixtureId);
             },
-          }}
-          pickTools={{
-            canPick: mappingFilteredFixtures().length > 0,
-            hasPick: selectedMappingFixtures().length > 0,
-            onSelectAll: pickVisibleMappingFixtures,
-            onInvert: invertMappingPick,
-            onKeepEvery: keepEveryMappingPick,
-            onStep: stepMappingPick,
           }}
           savedSelections={{
             rows: fixtureSelectionRows(),

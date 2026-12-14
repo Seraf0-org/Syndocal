@@ -172,6 +172,7 @@ const baseManifest = {
     schemaVersion: 1, state: "declared-unsigned", unsignedReason: "SignPath approval pending", signpath: null,
     components: [
       { path: "payload/syndocal.exe", sha256: hash(executableBytes), ownership: "project", authenticode: "not-signed", certificateThumbprint: null },
+      { path: "payload/syndocal-3d.exe", sha256: hash(executableBytes), ownership: "project", authenticode: "not-signed", certificateThumbprint: null },
       { path: "payload/uninstall.exe", sha256: hash(executableBytes), ownership: "project", authenticode: "not-signed", certificateThumbprint: null },
       { path: "installer/" + payloadName, sha256: hash(payloadBytes), ownership: "project", authenticode: "not-signed", certificateThumbprint: null },
     ],

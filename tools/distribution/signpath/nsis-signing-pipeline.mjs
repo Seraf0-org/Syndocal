@@ -45,6 +45,8 @@ export function patchScript(text, { work, mode, payload, output }) {
   requireThat((text.match(/^\s*WriteUninstaller "\$INSTDIR\\uninstall\.exe"\s*$/gm) || []).length === 1, 'Unexpected uninstaller generation');
   let patched = replaceOnce(text, /^!define MAINBINARYSRCPATH ".*"$/m,
     () => `!define MAINBINARYSRCPATH ${quote(path.join(payload, 'syndocal.exe'))}`, 'main binary definition');
+  patched = replaceOnce(patched, /^!define VIEWERBINARYSRCPATH ".*"$/m,
+    () => `!define VIEWERBINARYSRCPATH ${quote(path.join(payload, 'syndocal-3d.exe'))}`, 'viewer binary definition');
   patched = replaceOnce(patched, /^!define OUTFILE ".*"$/m, () => `!define OUTFILE ${quote(output)}`, 'output definition');
   const command = `${quote(process.execPath)} ${quote(self)} hook ${mode} ${quote(work)} ${quote(payload)} "%1"`;
   patched = replaceOnce(patched, /^!define UNINSTALLERSIGNCOMMAND ".*"$/m,
@@ -106,6 +108,8 @@ export function prepare({ script, makensis, work }) {
   const text = fs.readFileSync(script, 'utf8');
   const main = /^!define MAINBINARYSRCPATH "([^"]+)"$/m.exec(text)?.[1];
   requireThat(main && fs.existsSync(main), 'Missing generated main binary');
+  const viewer = /^!define VIEWERBINARYSRCPATH "([^"]+)"$/m.exec(text)?.[1];
+  requireThat(viewer && fs.existsSync(viewer), 'Missing staged Syndocal 3D binary');
   // Snapshot every literal File resource; upstream files stay in place and must
   // remain byte-identical until the second packaging pass.
   const resources = [...text.matchAll(/^\s*File\s+.*"([^"\r\n]+)"\s*$/gm)]
@@ -115,7 +119,7 @@ export function prepare({ script, makensis, work }) {
   const extraInputs = [...text.matchAll(/^!include "([^"\r\n]+)"/gm)].map(match => match[1])
     .filter(name => !name.includes('$'))
     .map(name => path.resolve(path.dirname(script), name)).filter(name => fs.existsSync(name));
-  for (const macro of ['WEBVIEW2BOOTSTRAPPERPATH', 'WEBVIEW2INSTALLERPATH']) {
+  for (const macro of ['WEBVIEW2BOOTSTRAPPERPATH', 'WEBVIEW2INSTALLERPATH', 'VIEWERNOTICESSRCPATH']) {
     const value = new RegExp(`^!define ${macro} "([^"\\r\\n]+)"$`, 'm').exec(text)?.[1];
     if (value) extraInputs.push(path.resolve(path.dirname(script), value));
   }
@@ -129,7 +133,8 @@ export function prepare({ script, makensis, work }) {
     }
   }
   fs.copyFileSync(main, path.join(work, 'payload', 'syndocal.exe'));
-  fs.writeFileSync(path.join(work, 'receipt.json'), JSON.stringify({ schemaVersion: 1, script, scriptSha256: hash(text), makensis, makensisSha256: hash(fs.readFileSync(makensis)), resources, mainImageSha256: imageHash(fs.readFileSync(main)) }, null, 2));
+  fs.copyFileSync(viewer, path.join(work, 'payload', 'syndocal-3d.exe'));
+  fs.writeFileSync(path.join(work, 'receipt.json'), JSON.stringify({ schemaVersion: 1, script, scriptSha256: hash(text), makensis, makensisSha256: hash(fs.readFileSync(makensis)), resources, mainImageSha256: imageHash(fs.readFileSync(main)), viewerImageSha256: imageHash(fs.readFileSync(viewer)) }, null, 2));
   compile(work, 'capture', path.join(work, 'payload'), path.join(work, 'unsigned-installer.exe'));
   requireThat(fs.existsSync(path.join(work, 'payload', 'uninstall.exe')), 'Uninstaller capture hook did not run');
 }
@@ -140,7 +145,8 @@ export function packageSigned({ work, 'signed-payload': payload, output, 'certif
   requireThat(typeof thumbprint === 'string' && /^[A-Fa-f0-9]{40}$/.test(thumbprint), 'package requires --certificate-thumbprint (40 hex characters)');
   const receipt = JSON.parse(fs.readFileSync(path.join(work, 'receipt.json'), 'utf8'));
   requireThat(imageHash(fs.readFileSync(path.join(payload, 'syndocal.exe'))) === receipt.mainImageSha256, 'Signed main binary does not match captured input');
-  for (const name of ['syndocal.exe', 'uninstall.exe']) {
+  requireThat(imageHash(fs.readFileSync(path.join(payload, 'syndocal-3d.exe'))) === receipt.viewerImageSha256, 'Signed Syndocal 3D binary does not match captured input');
+  for (const name of ['syndocal.exe', 'syndocal-3d.exe', 'uninstall.exe']) {
     const file = path.join(payload, name);
     const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '$s=Get-AuthenticodeSignature -LiteralPath $env:SIGNPATH_VERIFY_FILE; if($s.Status -ne "Valid" -or $s.SignerCertificate.Subject -notmatch "(^|,\\s*)CN=SignPath Foundation(,|$)" -or $s.SignerCertificate.Thumbprint -ne $env:SIGNPATH_VERIFY_THUMBPRINT -or $null -eq $s.TimeStamperCertificate){throw "Expected timestamped valid SignPath Foundation signature with configured certificate thumbprint"}'],
       { env: { ...process.env, SIGNPATH_VERIFY_FILE: file, SIGNPATH_VERIFY_THUMBPRINT: thumbprint }, stdio: 'inherit', windowsHide: true });

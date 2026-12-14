@@ -76,8 +76,17 @@ function slashRelativePath(root, path, label) {
   return pathFromRoot;
 }
 
+// Built from this source with every bundle, so neither file can carry a pinned
+// hash: the executable must be an x64 image and the notices must be readable.
+const viewerExecutableName = "syndocal-3d.exe";
+const viewerNoticesPath = "licenses/Syndocal-3D-THIRD-PARTY.txt";
+
 function approvedArtifactFiles(inventory) {
-  const approved = new Map([["syndocal.exe", Object.freeze({ kind: "executable" })]]);
+  const approved = new Map([
+    ["syndocal.exe", Object.freeze({ kind: "executable" })],
+    [viewerExecutableName, Object.freeze({ kind: "viewer" })],
+    [viewerNoticesPath, Object.freeze({ kind: "viewer-notices" })],
+  ]);
   for (const runtime of [...inventory.runtime_dlls, inventory.recording_encoder, ...(inventory.ndi_runtime?.dll ? [inventory.ndi_runtime.dll] : [])]) {
     approved.set(runtime.filename, Object.freeze({ kind: "runtime", runtime }));
   }
@@ -374,6 +383,11 @@ export function assertExtractedWindowsArtifactContents(
 
   const executable = assertSyndocalExecutable(join(realRoot, "syndocal.exe"), label + " syndocal.exe", [realRoot]);
   assertPeImageDelayLoadsNdi(executable.bytes, label + " syndocal.exe");
+  assertSyndocalExecutable(join(realRoot, viewerExecutableName), label + " " + viewerExecutableName, [realRoot]);
+  const viewerNotices = readVerifiedRegularFile(join(realRoot, viewerNoticesPath), label + " Syndocal 3D notices", { allowedRoots: [realRoot] });
+  if (!/^== wgpu \S+ /mu.test(viewerNotices.bytes.toString("utf8"))) {
+    throw new Error(label + " Syndocal 3D notices do not list its third-party packages.");
+  }
   for (const runtime of [...verifiedInventory.runtime_dlls, verifiedInventory.recording_encoder, ...(verifiedInventory.ndi_runtime?.dll ? [verifiedInventory.ndi_runtime.dll] : [])]) {
     verifyPinnedRuntimeFile(
       join(realRoot, runtime.filename),
@@ -1252,6 +1266,14 @@ function selfTest() {
     };
     writeFileSync(join(clean, "syndocal.exe"), fixturePe(0, 0x0022), { flag: "wx" });
     rejects(
+      () => assertExtractedWindowsArtifactContents(clean, "missing viewer artifact", inventory),
+      /missing approved artifact file: syndocal-3d\.exe/,
+    );
+    const viewerBytes = fixturePe(0x3d, 0x0022, false);
+    writeFileSync(join(clean, viewerExecutableName), viewerBytes, { flag: "wx" });
+    mkdirSync(join(clean, "licenses"));
+    writeFileSync(join(clean, viewerNoticesPath), "\n== wgpu 1.0.0   MIT ==\n", { flag: "wx" });
+    rejects(
       () => assertExtractedWindowsArtifactContents(clean, "clean extracted artifact", inventory),
       /missing approved artifact file: avcodec-62\.dll/,
     );
@@ -1302,9 +1324,21 @@ function selfTest() {
       /must delay-import exactly/,
     );
     writeFileSync(join(clean, "syndocal.exe"), fixturePe(0, 0x0022));
+    writeFileSync(join(clean, viewerExecutableName), "not a program");
+    rejects(
+      () => assertExtractedWindowsArtifactContents(clean, "damaged viewer artifact", cleanInventory),
+      /syndocal-3d\.exe is not a Windows PE executable/,
+    );
+    writeFileSync(join(clean, viewerExecutableName), viewerBytes);
+    writeFileSync(join(clean, viewerNoticesPath), "");
+    rejects(
+      () => assertExtractedWindowsArtifactContents(clean, "empty viewer notices artifact", cleanInventory),
+      /notices do not list/,
+    );
+    writeFileSync(join(clean, viewerNoticesPath), "\n== wgpu 1.0.0   MIT ==\n");
     pass(
-      cleanResult.fileCount === 17 && cleanResult.ffmpegRuntimeCount === 8 && cleanResult.ndiRuntimeCount === 1 && cleanResult.commonResourceCount === 7,
-      "clean materialized artifact passes the exact approved seventeen-file tree including bundled NDI runtime and license",
+      cleanResult.fileCount === 19 && cleanResult.ffmpegRuntimeCount === 8 && cleanResult.ndiRuntimeCount === 1 && cleanResult.commonResourceCount === 7,
+      "clean materialized artifact passes the exact approved nineteen-file tree including Syndocal 3D, bundled NDI runtime and license",
     );
 
     const notices = cleanInventory.common_resources.find((resource) => resource.destination === "THIRD_PARTY_NOTICES.md");
@@ -1570,7 +1604,7 @@ function selfTest() {
         components: [
           { path: "payload/uninstall.exe", sha256: candidateExecutableHash, ownership: "project", authenticode: "not-signed", certificateThumbprint: null },
           { path: "installer/" + candidateNames.nsis, sha256: hashBytes(candidateArtifactBytes.nsis), ownership: "project", authenticode: "not-signed", certificateThumbprint: null },
-          ...readdirSync(clean).filter((name) => /\.(exe|dll)$/iu.test(name)).map((name) => ({ path: "payload/" + name, sha256: hashBytes(readVerifiedRegularFile(join(clean, name), "sign fixture", { allowedRoots: [clean] }).bytes), ownership: name === "syndocal.exe" ? "project" : "upstream", authenticode: "not-signed", certificateThumbprint: null })),
+          ...readdirSync(clean).filter((name) => /\.(exe|dll)$/iu.test(name)).map((name) => ({ path: "payload/" + name, sha256: hashBytes(readVerifiedRegularFile(join(clean, name), "sign fixture", { allowedRoots: [clean] }).bytes), ownership: ["syndocal.exe", viewerExecutableName].includes(name) ? "project" : "upstream", authenticode: "not-signed", certificateThumbprint: null })),
         ],
       },
       artifacts: [

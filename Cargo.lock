@@ -6015,6 +6015,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tao",
+ "tauri-winres",
  "tungstenite",
  "wgpu",
  "zeroize",

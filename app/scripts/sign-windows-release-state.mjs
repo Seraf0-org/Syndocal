@@ -53,6 +53,7 @@ export function validateWindowsSigningState(value) {
   }
   if (!paths.has("payload/syndocal.exe") || value.components.filter((c) => c.path.startsWith("installer/")).length !== 1) throw new Error("Signing declaration requires exactly one installer and payload/syndocal.exe.");
   if (value.components.some((c) => (c.path.startsWith("installer/") || c.path === "payload/syndocal.exe") && c.ownership !== "project")) throw new Error("Installer and application executable must be project owned.");
+  if (!value.components.some((c) => c.ownership === "project" && c.path === "payload/syndocal-3d.exe")) throw new Error("Final NSIS release requires the project-owned Syndocal 3D executable in the component inventory.");
   if (!value.components.some((c) => c.ownership === "project" && c.path === "payload/uninstall.exe")) throw new Error("Final NSIS release requires its generated uninstaller in the component inventory.");
   return value;
 }
@@ -116,7 +117,7 @@ export function collectWindowsSigningComponents({ installer, payloadRoot, invent
     ...(inventory.ndi_runtime?.dll ? [inventory.ndi_runtime.dll] : []),
   ].map((entry) => [entry.filename, entry.sha256]));
   const records = [];
-  const requiredPayload = new Set(["syndocal.exe", "uninstall.exe", ...pinned.keys()]);
+  const requiredPayload = new Set(["syndocal.exe", "syndocal-3d.exe", "uninstall.exe", ...pinned.keys()]);
   const add = (file, path) => {
     const record = readVerifiedRegularFile(file, "signing component " + path, { allowedRoots: [path.startsWith("payload/") ? root : dirname(resolve(installer))] });
     if (path.startsWith("payload/") && !requiredPayload.has(path.slice(8))) throw new Error("Unapproved PE component in final NSIS payload: " + path);

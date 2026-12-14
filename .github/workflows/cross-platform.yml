@@ -475,6 +475,13 @@ jobs:
           $installer = Start-Process $nsis.FullName -ArgumentList '/S', "/D=$installDir" -Wait -PassThru
           if ($installer.ExitCode -ne 0) { throw "NSIS install failed with code $($installer.ExitCode)." }
           if (-not (Test-Path "$installDir/syndocal.exe")) { throw 'NSIS did not install syndocal.exe.' }
+          $viewer = Join-Path $installDir 'syndocal-3d.exe'
+          $viewerShortcut = Join-Path $env:APPDATA 'Microsoft/Windows/Start Menu/Programs/Syndocal 3D.lnk'
+          if (-not (Test-Path $viewer)) { throw 'NSIS did not install syndocal-3d.exe.' }
+          if (-not (Test-Path $viewerShortcut)) { throw 'NSIS did not add Syndocal 3D to the Start menu.' }
+          $viewerVersion = & $viewer --version
+          if ($LASTEXITCODE -ne 0 -or $viewerVersion -notlike 'Syndocal 3D *') { throw 'Installed Syndocal 3D does not start.' }
+          if ((Get-Item $viewer).VersionInfo.ProductName -ne 'Syndocal') { throw 'Installed Syndocal 3D has no product details.' }
           if (-not (Get-ChildItem "$installDir/avcodec-*.dll" -ErrorAction SilentlyContinue)) {
             throw 'NSIS did not install FFmpeg DLLs beside syndocal.exe.'
           }
@@ -500,6 +507,10 @@ jobs:
           if (Test-Path $uninstaller) {
             $uninstall = Start-Process $uninstaller -ArgumentList '/S' -Wait -PassThru
             if ($uninstall.ExitCode -ne 0) { throw "NSIS uninstall failed with code $($uninstall.ExitCode)." }
+            # The uninstaller continues from a temporary copy after this exit.
+            $limit = (Get-Date).AddSeconds(30)
+            while (((Test-Path $viewer) -or (Test-Path $viewerShortcut)) -and (Get-Date) -lt $limit) { Start-Sleep -Milliseconds 250 }
+            if ((Test-Path $viewer) -or (Test-Path $viewerShortcut)) { throw 'NSIS uninstall left Syndocal 3D behind.' }
           }
 
       - name: Smoke-test Linux AppImage

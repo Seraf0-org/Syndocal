@@ -43,6 +43,8 @@ ${StrLoc}
 !define HEADERIMAGE "{{header_image}}"
 !define MAINBINARYNAME "{{main_binary_name}}"
 !define MAINBINARYSRCPATH "{{main_binary_path}}"
+!define VIEWERBINARYSRCPATH "{{main_binary_path}}.viewer"
+!define VIEWERNOTICESSRCPATH "{{main_binary_path}}.viewer-notices"
 !define BUNDLEID "{{bundle_id}}"
 !define COPYRIGHT "{{copyright}}"
 !define OUTFILE "{{out_file}}"
@@ -626,6 +628,15 @@ Section Install
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
 
+  ; Copy Syndocal 3D and its third-party notices
+  StrCpy $SyndocalViewerInstalled 0
+  ${If} ${FileExists} "$INSTDIR\syndocal-3d.exe"
+    StrCpy $SyndocalViewerInstalled 1
+  ${EndIf}
+  File "/oname=syndocal-3d.exe" "${VIEWERBINARYSRCPATH}"
+  CreateDirectory "$INSTDIR\licenses"
+  File "/oname=licenses\Syndocal-3D-THIRD-PARTY.txt" "${VIEWERNOTICESSRCPATH}"
+
   ; Copy resources
   {{#each resources_dirs}}
     CreateDirectory "$INSTDIR\\{{this}}"
@@ -700,6 +711,7 @@ Section Install
   ; Create start menu shortcut
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     Call CreateOrUpdateStartMenuShortcut
+    Call CreateViewerStartMenuShortcut
   !insertmacro MUI_STARTMENU_WRITE_END
 
   ; Create desktop shortcut for silent and passive installers
@@ -763,6 +775,8 @@ Section Uninstall
   ; Delete the app directory and its content from disk
   ; Copy main executable
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
+  Delete "$INSTDIR\syndocal-3d.exe"
+  Delete "$INSTDIR\licenses\Syndocal-3D-THIRD-PARTY.txt"
 
   ; Delete resources
   {{#each resources}}
@@ -804,6 +818,8 @@ Section Uninstall
 
     ; Remove start menu shortcut
     !insertmacro MUI_STARTMENU_GETFOLDER Application $AppStartMenuFolder
+    !insertmacro SYNDOCAL_REMOVE_VIEWER_SHORTCUT "$SMPROGRAMS\$AppStartMenuFolder\Syndocal 3D.lnk"
+    !insertmacro SYNDOCAL_REMOVE_VIEWER_SHORTCUT "$SMPROGRAMS\Syndocal 3D.lnk"
     !insertmacro IsShortcutTarget "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
     Pop $0
     ${If} $0 = 1
@@ -929,6 +945,24 @@ Function CreateOrUpdateStartMenuShortcut
   !else
     CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
     !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+  !endif
+FunctionEnd
+
+Function CreateViewerStartMenuShortcut
+  ${If} $NoShortcutMode = 1
+    Return
+  ${EndIf}
+  ; An update keeps the user's shortcuts, but the first version that brings
+  ; Syndocal 3D has to add its own.
+  ${If} $UpdateMode = 1
+  ${AndIf} $SyndocalViewerInstalled = 1
+    Return
+  ${EndIf}
+  !if "${STARTMENUFOLDER}" != ""
+    CreateDirectory "$SMPROGRAMS\$AppStartMenuFolder"
+    !insertmacro SYNDOCAL_CREATE_VIEWER_SHORTCUT "$SMPROGRAMS\$AppStartMenuFolder\Syndocal 3D.lnk"
+  !else
+    !insertmacro SYNDOCAL_CREATE_VIEWER_SHORTCUT "$SMPROGRAMS\Syndocal 3D.lnk"
   !endif
 FunctionEnd
 

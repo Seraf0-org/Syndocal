@@ -30,6 +30,7 @@ try {
   assert.equal(imageHash(odd), imageHash(padded));
   const script = `Unicode true
 !define MAINBINARYSRCPATH "${path.join(source, 'syndocal.exe')}"
+!define VIEWERBINARYSRCPATH "${path.join(source, 'syndocal.exe.viewer')}"
 !define OUTFILE "unused.exe"
 !define UNINSTALLERSIGNCOMMAND ""
 OutFile "\${OUTFILE}"
@@ -52,6 +53,8 @@ SectionEnd
   const args = { work: path.join(root, 'work'), mode: 'capture', payload: path.join(root, 'work', 'payload'), output: path.join(root, 'installer.exe') };
   const patched = patchScript(script, args);
   assert.ok(patched.includes('hook capture'));
+  assert.ok(patched.includes(`!define VIEWERBINARYSRCPATH "${path.join(args.payload, 'syndocal-3d.exe')}"`));
+  assert.throws(() => patchScript(script.replace('VIEWERBINARYSRCPATH', 'OTHER'), args), /viewer binary definition/);
   assert.ok(patched.includes("!uninstfinalize '${UNINSTALLERSIGNCOMMAND}' = 0"));
   assert.throws(() => patchScript(script.replace('WriteUninstaller', 'NotWriteUninstaller'), args), /Unexpected/);
   assert.throws(() => patchScript(script + '\n!define OUTFILE "duplicate.exe"', args), /exactly one/);
@@ -59,11 +62,13 @@ SectionEnd
   const makensis = process.env.SIGNPATH_TEST_MAKENSIS;
   if (makensis) {
     fs.writeFileSync(path.join(source, 'syndocal.exe'), raw);
+    fs.writeFileSync(path.join(source, 'syndocal.exe.viewer'), raw);
     const scriptPath = path.join(source, 'installer.nsi');
     // Tauri writes installer.nsi with a UTF-8 BOM (hosted run 43659003646).
     fs.writeFileSync(scriptPath, '﻿' + script);
     prepare({ script: scriptPath, makensis: path.resolve(makensis), work: args.work });
     assert.ok(fs.statSync(path.join(args.work, 'payload', 'uninstall.exe')).size > 512);
+    assert.deepEqual(fs.readFileSync(path.join(args.work, 'payload', 'syndocal-3d.exe')), raw);
     assert.ok(fs.statSync(path.join(args.work, 'unsigned-installer.exe')).size > 512);
     const originalUninstaller = fs.readFileSync(path.join(args.work, 'payload', 'uninstall.exe'));
     const paddedLength = Math.ceil(originalUninstaller.length / 8) * 8;
@@ -91,6 +96,6 @@ SectionEnd
     assert.equal(invoke().status, 0);
     const changed = fs.readFileSync(captured); changed[300] ^= 1; fs.writeFileSync(captured, changed);
     assert.notEqual(invoke().status, 0);
-    console.log(`NSIS pipeline: ${process.env.SIGNPATH_TEST_7ZIP ? 17 : 15} assertions passed, two real makensis packaging passes and synthetic certificate-table replacement exercised`);
-  } else console.log('NSIS pipeline: 10 assertions passed; set SIGNPATH_TEST_MAKENSIS for packaging smoke');
+    console.log(`NSIS pipeline: ${process.env.SIGNPATH_TEST_7ZIP ? 20 : 18} assertions passed, two real makensis packaging passes and synthetic certificate-table replacement exercised`);
+  } else console.log('NSIS pipeline: 12 assertions passed; set SIGNPATH_TEST_MAKENSIS for packaging smoke');
 } finally { fs.rmSync(root, { recursive: true, force: true }); }

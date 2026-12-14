@@ -15,7 +15,7 @@ if (mode === "installer") {
   assert.equal(signature.thumbprint, process.env.SIGNPATH_CERTIFICATE_THUMBPRINT);
   console.log("Returned NSIS image matches the uploaded CI-built installer and configured Foundation certificate.");
 } else if (mode === "payload") {
-  for (const name of ["syndocal.exe", "uninstall.exe"]) {
+  for (const name of ["syndocal.exe", "syndocal-3d.exe", "uninstall.exe"]) {
     assert.ok(readFileSync(join(actual, name)).equals(readFileSync(join(expected, name))), "Installed bytes differ from approved CI payload: " + name);
   }
   console.log("Installed project bytes match the exact approved CI payload.");

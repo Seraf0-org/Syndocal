@@ -1027,3 +1027,20 @@ The four gates noted above as failing on the parent commit were diagnosed:
 - Covered by the new `check:fixture-value-columns` and by
   `check:scene-edit-faders`; the web harness cannot write scene values, so the
   live edit on the stage was checked natively.
+
+## Syndocal 3D in the Windows installers (owner 2026-12-14)
+
+- The NSIS and MSI installers add `syndocal-3d.exe`, its third-party notices and
+  a Start menu shortcut, and remove all three. macOS and Linux packages are
+  unchanged.
+- `app/scripts/build-viewer.mjs` builds the viewer from the same source at bundle
+  time and stages it beside `syndocal.exe`. It is not a Tauri resource: those are
+  pinned by hash and must exist before every compile.
+- A running viewer is closed first. Setup asks in every visible mode, because the
+  viewer can hold an unsaved 3D layout; a silent install closes it.
+- An update adds the shortcut only when the installed version had no viewer.
+- Changed acceptance: the approved payload is nineteen files instead of seventeen.
+  The viewer is a required project binary in the signing inventory, so a package
+  without it, or with a damaged one, is rejected. The signed route signs it too.
+- The product version stays `1.2.0-rc.3`. A published build needs the next
+  candidate number with its tag and evidence.

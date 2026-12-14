@@ -84,4 +84,8 @@ def package():
 
 
 if __name__ == "__main__":
-    package()
+    # The Syndocal installer bundles the viewer and needs only its notices.
+    if sys.argv[1:2] == ["--notices"]:
+        notices(Path(sys.argv[2]))
+    else:
+        package()

@@ -19,6 +19,7 @@ try {
   const runtime = Buffer.from("MZ pinned upstream fixture");
   writeFileSync(installer, bytes);
   writeFileSync(join(payloadRoot, "syndocal.exe"), bytes);
+  writeFileSync(join(payloadRoot, "syndocal-3d.exe"), bytes);
   writeFileSync(join(payloadRoot, "uninstall.exe"), bytes);
   writeFileSync(join(payloadRoot, "runtime.dll"), runtime);
   writeFileSync(join(payloadRoot, "ffmpeg.exe"), runtime);
@@ -69,6 +70,8 @@ try {
   mutateReject(signed, (s) => { s.signpath.requestIds[1] = s.signpath.requestIds[0]; }, /request IDs/);
   mutateReject(signed, (s) => { s.components.find((c) => c.path === "payload/syndocal.exe").authenticode = "not-signed"; }, /Mixed/);
   mutateReject(signed, (s) => { s.components = s.components.filter((c) => c.path !== "payload/uninstall.exe"); }, /generated uninstaller/);
+  mutateReject(signed, (s) => { s.components = s.components.filter((c) => c.path !== "payload/syndocal-3d.exe"); }, /Syndocal 3D/);
+  mutateReject(signed, (s) => { s.components.find((c) => c.path === "payload/syndocal-3d.exe").authenticode = "not-signed"; }, /Mixed/);
   mutateReject(signed, (s) => { s.components.find((c) => c.ownership === "upstream").authenticode = "valid"; }, /Mixed/);
   mutateReject(unsigned, (s) => { s.components.push(structuredClone(s.components[0])); }, /duplicated/);
   mutateReject(unsigned, (s) => { s.components[0].path = "payload/../bad.exe"; }, /invalid/);
@@ -86,10 +89,10 @@ try {
   writeFileSync(join(payloadRoot, "surprise.dll"), bytes);
   rejects(() => verifyWindowsSigningTree(unsigned, options), /Unapproved PE component/);
   rmSync(join(payloadRoot, "surprise.dll"));
-  for (const missing of ["runtime.dll", "ffmpeg.exe", "uninstall.exe"]) {
+  for (const missing of ["runtime.dll", "ffmpeg.exe", "syndocal-3d.exe", "uninstall.exe"]) {
     rmSync(join(payloadRoot, missing));
     rejects(() => verifyWindowsSigningTree(unsigned, options), /missing required PE component/);
-    writeFileSync(join(payloadRoot, missing), missing === "uninstall.exe" ? bytes : runtime);
+    writeFileSync(join(payloadRoot, missing), ["syndocal-3d.exe", "uninstall.exe"].includes(missing) ? bytes : runtime);
   }
   writeFileSync(join(payloadRoot, "runtime.dll"), bytes);
   rejects(() => verifyWindowsSigningTree(unsigned, options), /Pinned upstream runtime bytes changed/);

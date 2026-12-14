@@ -21,7 +21,7 @@ test("approved NDI redistributable retains its vendor signature in either releas
     const declaration = { schemaVersion: 1, state, unsignedReason: projectSigned ? null : "Signing approval pending", signpath: projectSigned
       ? { organizationId: "org", projectSlug: "project", signingPolicySlug: "release", certificateThumbprint: projectThumbprint,
         requestIds: ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"] } : null,
-      components: ["installer/setup.exe", "payload/syndocal.exe", "payload/uninstall.exe"].map(path => ({ path,
+      components: ["installer/setup.exe", "payload/syndocal.exe", "payload/syndocal-3d.exe", "payload/uninstall.exe"].map(path => ({ path,
         ownership: "project", sha256: "a".repeat(64), authenticode: projectSigned ? "valid" : "not-signed",
         certificateThumbprint: projectSigned ? projectThumbprint : null })).concat([vendor]) };
     validateWindowsSigningState(declaration);

@@ -10,8 +10,8 @@ provided by [SignPath.io](https://signpath.io), certificate by
 ## Scope and release states
 
 The 1.2.0 public Windows format is the x64 NSIS installer. The signing set is
-Syndocal's application executable, its generated NSIS uninstaller and the final
-NSIS installer. The normal workflow does not distribute the optional ASIO bridge. NDI runtime is a separately licensed upstream component and is not signed using the project subscription. A future ASIO profile requires its own licensing, source, exact component
+Syndocal's application executable, the bundled Syndocal 3D executable, the
+generated NSIS uninstaller and the final NSIS installer. The normal workflow does not distribute the optional ASIO bridge. NDI runtime is a separately licensed upstream component and is not signed using the project subscription. A future ASIO profile requires its own licensing, source, exact component
 inventory, Foundation eligibility review and signing configuration before use.
 MSI, portable archives, unrelated products and arbitrary uploaded binaries are
 outside this policy.

@@ -8,6 +8,9 @@
     <pe-file path="syndocal.exe" product-name="Syndocal" product-version="${version}">
       <authenticode-sign />
     </pe-file>
+    <pe-file path="syndocal-3d.exe" product-name="Syndocal" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
     <pe-file path="uninstall.exe" product-name="Syndocal" product-version="${version}">
       <authenticode-sign />
     </pe-file>

@@ -40,7 +40,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const workflow = readFileSync(".github/workflows/windows-release-signpath.yml", "utf8");
   validateWorkflow(workflow);
   validateXml(readFileSync("tools/distribution/signpath/artifact-configuration.xml", "utf8"), ["Syndocal_${version}_x64-setup.exe"]);
-  validateXml(readFileSync("tools/distribution/signpath/payload-artifact-configuration.xml", "utf8"), ["syndocal.exe", "uninstall.exe"]);
+  validateXml(readFileSync("tools/distribution/signpath/payload-artifact-configuration.xml", "utf8"), ["syndocal.exe", "syndocal-3d.exe", "uninstall.exe"]);
   let tests = 3;
   if (process.argv.includes("--self-test")) {
     for (const [before, after] of [["github.ref_protected", "true"], ["contents: read", "contents: write"], ["runs-on: windows-2022", "runs-on: self-hosted"], ["  workflow_dispatch:", "  push:"], ["--bundles nsis", "--bundles nsis,msi"], ["persist-credentials: false", "persist-credentials: true"], ["github-artifact-id: ${{ steps.payload.outputs.artifact-id }}", "github-artifact-id: 123"], ["id: sign-installer", "continue-on-error: true\n        id: sign-installer"], ["id: sign-installer", "id: wrong-installer"], [action, "signpath/github-action-submit-signing-request@v3"]]) {

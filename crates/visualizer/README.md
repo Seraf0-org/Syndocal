@@ -4,6 +4,7 @@ Syndocal 用の独立したステージエディター兼照明プレビュー�
 
 ## 起動
 
+- Windows の Syndocal 本体をインストーラーで入れると、一緒にインストールされます。スタートメニューの「Syndocal 3D」から起動します。以下は単体で配布している版の手順です。
 - Windows x86-64 では ZIP 全体を展開し、`syndocal-3d.exe` を起動します。未署名のため SmartScreen が警告する場合があります。
 - macOS 12 以降の Apple Silicon では ZIP を展開し、`Syndocal 3D.app` を開きます。アドホック署名のみで、Developer ID 署名と公証はありません。Gatekeeper が起動を制限する場合があります。
 - Linux x86-64 ではアーカイブを展開し、ディレクトリ内で `./syndocal-3d` を実行します。Ubuntu 22.04 をビルド基準とし、GTK 3、ALSA、udev、対応 GPU ドライバーが必要です。

@@ -121,7 +121,7 @@ Foundation makes the eligibility decision; this table is not its approval.
 
 CI builds the current source with no binary inputs. Tauri's rendered NSIS script
 is reused to capture the uninstaller through `!uninstfinalize`. A single payload
-request signs `syndocal.exe` and `uninstall.exe`; the helper compares their PE
+request signs `syndocal.exe`, `syndocal-3d.exe` and `uninstall.exe`; the helper compares their PE
 images and recompiles only the installer script, preserving resources and exact
 signed bytes. A second request signs the outer installer. Its image is compared
 with the uploaded installer; installed application/uninstaller bytes are compared

@@ -1,8 +1,9 @@
 // Browser plugin not available. Focused Chromium CDP fixture; no native/output APIs.
+import { closeHeadlessBrowser, createBrowserProfile, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
@@ -39,7 +40,7 @@ const plugin = {
 };
 const delay = (ms) => new Promise((done) => setTimeout(done, ms));
 async function until(check) { const limit = Date.now() + 30000; let last; while (Date.now() < limit) { try { const value = await check(); if (value) return value; } catch (error) { last = error; } await delay(75); } throw new Error(`Fixture timed out: ${last?.message ?? "no result"}`); }
-let server, browser, profile, socket;
+let server, profile, socket;
 const pending = new Map();
 let id = 0;
 const errors = [];
@@ -50,10 +51,8 @@ async function evaluate(expression) { const value = await send("Runtime.evaluate
 try {
   server = await createServer({ root, server: { host: "127.0.0.1", port: vitePort, strictPort: vitePort !== 0 }, plugins: [plugin], optimizeDeps: { entries: [] }, clearScreen: false });
   await server.listen();
-  const profileRoot = resolve(root, "../target/qa/browser-profiles");
-  await mkdir(profileRoot, { recursive: true });
-  profile = await mkdtemp(join(profileRoot, "syndocal-fx-thumbnail-"));
-  browser = spawn(browserPath, ["--headless=new", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + cdpPort, `--user-data-dir=${profile}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
+  profile = await createBrowserProfile(resolve(root, "../target/qa/browser-profiles"), "syndocal-fx-thumbnail-");
+  spawn(browserPath, ["--headless=new", ...isolatedBrowserArguments, "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + cdpPort, `--user-data-dir=${profile}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
   const port = cdpPort || await until(async () => Number((await readFile(join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0]));
   const page = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((entry) => entry.type === "page"));
   socket = new WebSocket(page.webSocketDebuggerUrl);
@@ -70,9 +69,10 @@ try {
   assert.equal(errors.length, 0, JSON.stringify(errors));
   console.log("FX thumbnail browser: all 14 canonical shaders rendered to PNG, source cache reused, complex shader safely fell back; no framework overlay or runtime exceptions.");
 } finally {
-  socket?.close();
-  for (const call of pending.values()) clearTimeout(call.timer);
-  if (browser && browser.exitCode === null) { const exited = new Promise((done) => browser.once("exit", done)); browser.kill(); await Promise.race([exited, delay(3000)]); }
-  await server?.close();
-  if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  try {
+    await closeHeadlessBrowser({ profile, socket, requestClose: () => send("Browser.close") });
+  } finally {
+    for (const call of pending.values()) clearTimeout(call.timer);
+    await server?.close();
+  }
 }

@@ -2,6 +2,7 @@
 // scene-block marker is clicked under the scene-block-large fixture.
 // Usage: node scripts/profile-marker-click.mjs [appUrl]
 // Prints the top functions by self time from the V8 sampling profile.
+import { closeHeadlessBrowser, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,7 +25,7 @@ const port = 9333;
 const child = spawn(chrome, [
   `--remote-debugging-port=${port}`,
   `--user-data-dir=${profileDir}`,
-  "--headless=new",
+  "--headless=new", ...isolatedBrowserArguments,
   "--disable-gpu",
   "--no-first-run",
   "--window-size=1920,1080",
@@ -120,6 +121,6 @@ try {
 } finally {
   try { ws?.close(); } catch {}
   child.kill();
-  await sleep(500);
+  await closeHeadlessBrowser({ profile: profileDir });
   try { rmSync(profileDir, { recursive: true, force: true }); } catch {}
 }

@@ -1,3 +1,4 @@
+import { closeHeadlessBrowser, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -201,7 +202,7 @@ const launchBrowser = async (profilePrefix, reservedPort, label) => {
   const nextProfileDir = await mkdtemp(join(tmpdir(), profilePrefix));
   await assertPortUnused(reservedPort, label);
   const nextBrowser = spawn(browserPath, [
-    "--headless=new",
+    "--headless=new", ...isolatedBrowserArguments,
     "--disable-gpu",
     "--no-first-run",
     "--no-default-browser-check",
@@ -648,6 +649,7 @@ try {
   console.log("PHASE A pure-browser fixture Cue Audio: Setup ownership, Timeline navigation, 44px controls, internal scroll, and no duplicate route passed");
   client.close();
   client = null;
+  await closeHeadlessBrowser({ profile: profileDir });
   await stopChild(browser, "phase A browser", browserEndpoint);
   browser = null;
   browserEndpoint = null;
@@ -708,6 +710,7 @@ try {
   console.log("PHASE B plain-default strict Tauri: production authority startup, allowlisted IPC, owner/Program Audio, unknown rejection, and trusted Refresh passed");
 } finally {
   client?.close();
+  await closeHeadlessBrowser({ profile: profileDir });
   await stopChild(browser, "active browser", browserEndpoint);
   await stopChild(vite, "Vite");
   if (profileDir) await rm(profileDir, { recursive: true, force: true });

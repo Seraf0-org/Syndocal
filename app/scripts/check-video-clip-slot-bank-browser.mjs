@@ -1,3 +1,4 @@
+import { closeHeadlessBrowser, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -211,7 +212,7 @@ try {
   await waitFor(async () => (await fetch(baseUrl)).ok, "Vite fixture server");
   profileDir = await mkdtemp(join(tmpdir(), "syndocal-clip-slot-browser-"));
   chrome = spawn(chromePath, [
-    "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+    "--headless=new", ...isolatedBrowserArguments, "--disable-gpu", "--no-first-run", "--no-default-browser-check",
     `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${profileDir}`, "about:blank",
   ], { stdio: "ignore" });
   const target = await waitFor(async () => {
@@ -300,6 +301,7 @@ try {
 } finally {
   try { await client?.send("Browser.close"); } catch { /* A failed browser probe may already have closed CDP. */ }
   client?.close();
+  await closeHeadlessBrowser({ profile: profileDir });
   await stopChild(chrome);
   await stopChild(vite);
   if (profileDir) {

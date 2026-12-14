@@ -1,5 +1,6 @@
 // Chrome trace around a single marker class flip: attributes the long task to
 // style recalc vs layout vs other. Usage: node scripts/trace-marker-flip.mjs
+import { closeHeadlessBrowser, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,7 +18,7 @@ const dir = mkdtempSync(join(tmpdir(), "syndocal-trace-"));
 const port = 9334;
 const child = spawn(chrome, [
   `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`,
-  "--headless=new", "--disable-gpu", "--no-first-run", "--window-size=1920,1080", "about:blank",
+  "--headless=new", ...isolatedBrowserArguments, "--disable-gpu", "--no-first-run", "--window-size=1920,1080", "about:blank",
 ], { stdio: "ignore" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -86,6 +87,6 @@ try {
 } finally {
   try { ws?.close(); } catch {}
   child.kill();
-  await sleep(400);
+  await closeHeadlessBrowser({ profile: dir });
   try { rmSync(dir, { recursive: true, force: true }); } catch {}
 }

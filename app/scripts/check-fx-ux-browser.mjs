@@ -2,10 +2,11 @@
 // audition and rejection explanations. It mounts the real components with a
 // reactive in-memory layer so the whole operator flow runs without Tauri.
 // Screenshots go to SYNDOCAL_FX_UX_SCREENSHOT_DIR (default target/qa/fx-ux-12).
+import { closeHeadlessBrowser, createBrowserProfile, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
@@ -156,7 +157,7 @@ async function until(check, label = "condition", timeout = 30_000) {
   while (Date.now() < limit) { try { const value = await check(); if (value) return value; } catch (error) { last = error; } await delay(60); }
   throw new Error(`Timed out: ${label}${last ? ` (${last.message})` : ""}`);
 }
-let server, browser, profile, socket;
+let server, profile, socket;
 const pending = new Map(); const errors = []; let nextId = 0;
 const send = (method, params = {}, timeout = 20_000) => new Promise((done, reject) => {
   const id = ++nextId; const timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)); }, timeout);
@@ -195,10 +196,8 @@ const geometry = (selector) => evaluate(`[...document.querySelectorAll(${JSON.st
 try {
   server = await createServer({ root: appRoot, server: { host: "127.0.0.1", port: vitePort, strictPort: vitePort !== 0 }, plugins: [plugin], clearScreen: false, logLevel: "error" });
   await server.listen();
-  const profileRoot = resolve(appRoot, "../target/qa/browser-profiles");
-  await mkdir(profileRoot, { recursive: true });
-  profile = await mkdtemp(join(profileRoot, "syndocal-fx-ux-"));
-  browser = spawn(browserPath, ["--headless=new", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + cdpPort, `--user-data-dir=${profile}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
+  profile = await createBrowserProfile(resolve(appRoot, "../target/qa/browser-profiles"), "syndocal-fx-ux-");
+  spawn(browserPath, ["--headless=new", ...isolatedBrowserArguments, "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + cdpPort, `--user-data-dir=${profile}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
   const port = cdpPort || await until(async () => Number((await readFile(join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0]), "DevTools port");
   const page = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((entry) => entry.type === "page"), "DevTools page");
   socket = new WebSocket(page.webSocketDebuggerUrl);
@@ -683,9 +682,10 @@ try {
   assert.deepEqual(errors, [], JSON.stringify(errors));
   console.log(`FX UX browser: parameters (labels, units, ranges, colour picker, reset), presets, Randomize, Preview-only audition with A/B and one-click explicit Take, rejection cards and problems dialog in EN/JA and two themes; tempo-synced beat/bar units (live BPM, zero clock-driven writes, range limit, Hz capture, audition draft), drag-and-drop stage reorder in the Perform FX tab and the Full FX editor, and always-visible category chips; evidence ${evidenceDir}`);
 } finally {
-  socket?.close();
-  for (const call of pending.values()) clearTimeout(call.timer);
-  if (browser && browser.exitCode === null) { const exited = new Promise((done) => browser.once("exit", done)); browser.kill(); await Promise.race([exited, delay(3000)]); }
-  await server?.close();
-  if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  try {
+    await closeHeadlessBrowser({ profile, socket, requestClose: () => send("Browser.close") });
+  } finally {
+    for (const call of pending.values()) clearTimeout(call.timer);
+    await server?.close();
+  }
 }

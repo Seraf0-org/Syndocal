@@ -401,11 +401,16 @@ jobs:
       - name: Check release metadata
         run: pnpm --dir app run check:release
 
+      # One command per step: PowerShell reports only a script's last exit code.
+      - name: Test MSI extension choices
+        run: node app/scripts/build-msi-extensions.mjs --test
+
+      - name: Check generated installer hooks
+        run: node tools/distribution/generate-installer-hooks.mjs
+
       - name: Test installer lifecycle and cleanup boundaries
-        run: |
-          node app/scripts/build-msi-extensions.mjs --test
-          node tools/distribution/generate-installer-hooks.mjs
-          node --test app/scripts/test-installer-lifecycle-policy.mjs tools/distribution/test-windows-cleanup.mjs tools/distribution/test-windows-uninstall.mjs
+        run: >-
+          node --test app/scripts/test-headless-browser-lib.mjs app/scripts/test-installer-lifecycle-policy.mjs tools/distribution/test-windows-cleanup.mjs tools/distribution/test-windows-uninstall.mjs
 
       - name: Stop checkout Syndocal before native bundle build
         if: runner.os == 'Windows'

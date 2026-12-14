@@ -1,6 +1,7 @@
 // Browser plugin not available. Use the repository's owned Chromium/CDP harness.
 // Flow: Edit inspector -> select group -> drag canvas -> one ticket/Undo record
 // and updated inspector values. IPC/history is a strict in-memory backend fixture.
+import { closeHeadlessBrowser, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -85,7 +86,7 @@ try {
   server=await createServer({root:appRoot,cacheDir:join(evidence,'vite-cache'),server:{host:'127.0.0.1',port:vitePort,strictPort:true},plugins:[plugin],clearScreen:false});await server.listen();
   const executable=[process.env.CHROME_PATH,'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].filter(Boolean).find(existsSync);assert.ok(executable);
   profile=await mkdtemp(join(tmpdir(),'syndocal-group-canvas-'));
-  browser=spawn(executable,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check',`--remote-debugging-port=${cdpPort}`,`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:'ignore'});
+  browser=spawn(executable,['--headless=new', ...isolatedBrowserArguments,'--disable-gpu','--no-first-run','--no-default-browser-check',`--remote-debugging-port=${cdpPort}`,`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:'ignore'});
   browser.on('error',error=>{throw error});
   const target=await waitFor(async()=>{const r=await fetch(`http://127.0.0.1:${cdpPort}/json/list`,{signal:AbortSignal.timeout(1000)});return(await r.json()).find(t=>t.type==='page');},'browser');
   cdp=new Cdp();await cdp.connect(target.webSocketDebuggerUrl);await cdp.send('Runtime.enable');await cdp.send('Page.enable');
@@ -139,6 +140,7 @@ try {
 } finally {
   if(cdp?.socket.readyState===WebSocket.OPEN){await cdp.send('Browser.close').catch(()=>{});cdp.socket.close();}
   if(browser&&browser.exitCode===null){await waitFor(()=>browser.exitCode!==null||browser.signalCode!==null,'owned browser exit',5000).catch(()=>browser.kill());}
+  await closeHeadlessBrowser({ profile });
   await server?.close();
   if(profile){const target=resolve(profile);assert.equal(dirname(target),resolve(tmpdir()));assert.ok(basename(target).startsWith('syndocal-group-canvas-'));await rm(target,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
 }

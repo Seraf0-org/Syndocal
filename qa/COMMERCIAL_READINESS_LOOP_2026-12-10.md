@@ -1049,3 +1049,17 @@ The four gates noted above as failing on the parent commit were diagnosed:
   local bundle started from a Chromium-based desktop app. Cargo and Tauri have
   neither option. Every Cargo feature form is still rejected beside them, and a
   command line that names the toolchain is audited unchanged.
+
+## Browser checks clean up after themselves (2026-12-14)
+
+- Headless Edge relaunches itself, so the spawned process exits at once. Several
+  checks took that as "already closed" and left about 13 processes per run.
+- `app/scripts/headless-browser-lib.mjs` now ends every process that uses the
+  run's own profile, and nothing else. FX UX, FX thumbnail, Perform first show and
+  the monitor benchmark also clear what a killed run left behind.
+- Edge signed test profiles in with the Windows account and synced the owner's
+  extensions. Their welcome tabs covered the page under test and made screenshots
+  time out. Spawned test browsers now run without sign-in, sync or extensions.
+- CI ran three commands in one PowerShell step, which reports only the last exit
+  code and hid a line-ending mismatch in the generated installer hook. The hook
+  sources are now LF and each command has its own step.

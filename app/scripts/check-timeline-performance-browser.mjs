@@ -1,3 +1,4 @@
+import { closeHeadlessBrowser, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -996,7 +997,7 @@ try {
   }
   await waitFor(async () => (await fetch(baseUrl)).ok, "Vite fixture server");
   profileDir = await mkdtemp(join(tmpdir(), "syndocal-timeline-performance-"));
-  browser = spawn(browserPath, ["--headless=new", "--disable-gpu", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--no-first-run", "--no-default-browser-check", `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${profileDir}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
+  browser = spawn(browserPath, ["--headless=new", ...isolatedBrowserArguments, "--disable-gpu", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--no-first-run", "--no-default-browser-check", `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${profileDir}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
   const target = await waitFor(async () => {
     const response = await fetch(`http://${host}:${cdpPort}/json/new?${encodeURIComponent(baseUrl)}`, { method: "PUT" });
     return response.ok ? response.json() : null;
@@ -2228,6 +2229,7 @@ try {
     }, "Timeline browser shutdown", 5_000);
   } finally {
     client?.close();
+    await closeHeadlessBrowser({ profile: profileDir });
     await stopChild(vite);
     if (profileDir) await rm(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }

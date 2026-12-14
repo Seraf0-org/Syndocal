@@ -5,10 +5,11 @@
 //     targets the selected layer.
 // It mounts the real components with in-memory callbacks; no Tauri backend,
 // native window, file picker or output is involved.
+import { closeHeadlessBrowser, createBrowserProfile, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
@@ -106,7 +107,7 @@ async function until(check, label = "condition", timeout = 30_000) {
   while (Date.now() < limit) { try { const value = await check(); if (value) return value; } catch (error) { last = error; } await delay(60); }
   throw new Error(`Timed out: ${label}${last ? ` (${last.message})` : ""}`);
 }
-let server, browser, profile, socket;
+let server, profile, socket;
 const pending = new Map(); const errors = []; let nextId = 0;
 const send = (method, params = {}, timeout = 20_000) => new Promise((done, reject) => {
   const id = ++nextId; const timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)); }, timeout);
@@ -126,10 +127,8 @@ const drop = (selector, uriList) => evaluate(`(()=>{const t=document.querySelect
 try {
   server = await createServer({ root: appRoot, server: { host: "127.0.0.1", port: vitePort, strictPort: vitePort !== 0 }, plugins: [plugin], clearScreen: false, logLevel: "error" });
   await server.listen();
-  const profileRoot = resolve(appRoot, "../target/qa/browser-profiles");
-  await mkdir(profileRoot, { recursive: true });
-  profile = await mkdtemp(join(profileRoot, "syndocal-perform-first-show-"));
-  browser = spawn(browserPath, ["--headless=new", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + cdpPort, `--user-data-dir=${profile}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
+  profile = await createBrowserProfile(resolve(appRoot, "../target/qa/browser-profiles"), "syndocal-perform-first-show-");
+  spawn(browserPath, ["--headless=new", ...isolatedBrowserArguments, "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + cdpPort, `--user-data-dir=${profile}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
   const port = cdpPort || await until(async () => Number((await readFile(join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0]), "DevTools port");
   const page = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((entry) => entry.type === "page"), "DevTools page");
   socket = new WebSocket(page.webSocketDebuggerUrl);
@@ -227,12 +226,10 @@ try {
   assert.deepEqual(errors, [], JSON.stringify(errors).slice(0, 2000));
   console.log(`Perform first show browser: drop-path parsing, empty Perform pick/drop/busy/desktop/non-empty states (EN/JA), one Video BO toggle with on/off state (EN/JA), Add effect opens Browser, full FX editor targets the selected layer; evidence ${evidenceDir}`);
 } finally {
-  // Close Chromium through CDP first: a killed launcher can leave its child
-  // processes holding the profile and keep this script alive.
-  if (socket?.readyState === WebSocket.OPEN) await send("Browser.close", {}, 5_000).catch(() => {});
-  socket?.close();
-  for (const call of pending.values()) clearTimeout(call.timer);
-  if (browser && browser.exitCode === null) { const exited = new Promise((done) => browser.once("exit", done)); browser.kill(); await Promise.race([exited, delay(3000)]); }
-  await server?.close();
-  if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  try {
+    await closeHeadlessBrowser({ profile, socket, requestClose: () => send("Browser.close", {}, 5_000) });
+  } finally {
+    for (const call of pending.values()) clearTimeout(call.timer);
+    await server?.close();
+  }
 }

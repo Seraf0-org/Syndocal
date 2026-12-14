@@ -1,5 +1,6 @@
 // Browser plugin not available; use the repository's raw Chromium CDP approach.
 // This browser fixture verifies layout/control routing, never native or physical output.
+import { closeHeadlessBrowser, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import ts from "typescript";
 import { spawn } from "node:child_process";
@@ -191,7 +192,7 @@ try {
   const origin = server.resolvedUrls.local[0];
   const port = await reserveBrowserCheckPort("SYNDOCAL_CDP_PORT");
   profile = await mkdtemp(join(tmpdir(), "syndocal-ia-check-"));
-  browser = spawn(browserPath, ["--headless=new", "--disable-gpu", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--no-first-run", "--no-default-browser-check", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
+  browser = spawn(browserPath, ["--headless=new", ...isolatedBrowserArguments, "--disable-gpu", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--no-first-run", "--no-default-browser-check", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
   const targets = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) });
     if (!response.ok) return null;
@@ -419,6 +420,7 @@ try {
       }
     }
   }
+  await closeHeadlessBrowser({ profile });
   await server?.close();
   if (browserExitError) throw browserExitError;
   if(profile){assert.equal(resolve(dirname(profile)),resolve(tmpdir()));assert.ok(basename(profile).startsWith("syndocal-ia-check-"));await rm(profile,{recursive:true,force:true,maxRetries:15,retryDelay:250});}

@@ -1,3 +1,4 @@
+import { closeHeadlessBrowser, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -151,12 +152,13 @@ try {
   await server.environments.client.depsOptimizer?.scanProcessing;
   await server.transformRequest(fixturePath);
   profile = await mkdtemp(join(evidence, "browser-profile-"));
-  browser = spawn(browserPath, ["--headless=new", "--disable-gpu", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + cdpPort, "--user-data-dir=" + profile, "about:blank"], { windowsHide: true, stdio: "ignore" });
+  browser = spawn(browserPath, ["--headless=new", ...isolatedBrowserArguments, "--disable-gpu", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + cdpPort, "--user-data-dir=" + profile, "about:blank"], { windowsHide: true, stdio: "ignore" });
   let spawnError;
   browser.on("error", error => { spawnError = error; });
   const target = await waitFor(async () => {
     if (spawnError) throw spawnError;
-    if (browser.exitCode !== null) throw new Error("Owned browser exited before CDP was ready");
+    // Exit code 0 is the launcher handing over to the relaunched browser.
+    if (browser.exitCode) throw new Error("Owned browser exited before CDP was ready");
     const targets = await (await fetch("http://127.0.0.1:" + cdpPort + "/json/list")).json();
     return targets.find(candidate => candidate.type === "page");
   }, "owned browser page");
@@ -265,6 +267,7 @@ try {
     try { await waitFor(() => browser.exitCode !== null || browser.signalCode !== null, "owned browser exit", 5000); }
     catch { browser.kill(); }
   }
+  await closeHeadlessBrowser({ profile });
   if (server) await server.close();
   if (profile) {
     assert.equal(dirname(resolve(profile)), evidence);

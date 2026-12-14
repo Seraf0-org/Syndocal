@@ -1,3 +1,4 @@
+import { isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -1424,7 +1425,7 @@ try {
   }, "Vite fixture server");
   profileDir = await mkdtemp(join(tmpdir(), browserProfilePrefix));
   browser = spawn(browserPath, [
-    "--headless=new",
+    "--headless=new", ...isolatedBrowserArguments,
     "--disable-gpu",
     "--no-first-run",
     "--no-default-browser-check",

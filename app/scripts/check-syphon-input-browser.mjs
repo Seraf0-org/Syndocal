@@ -1,3 +1,4 @@
+import { closeHeadlessBrowser, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -127,7 +128,7 @@ try {
     server: { host: "127.0.0.1", port, strictPort: true }, plugins: [fixturePlugin] });
   await server.listen(); await server.environments.client.depsOptimizer?.scanProcessing; await server.transformRequest(fixturePath);
   profile = await mkdtemp(join(evidence, "browser-profile-"));
-  browser = spawn(browserPath, ["--headless=new", "--disable-gpu", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + cdpPort, "--user-data-dir=" + profile, "about:blank"], { windowsHide: true, stdio: "ignore" });
+  browser = spawn(browserPath, ["--headless=new", ...isolatedBrowserArguments, "--disable-gpu", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + cdpPort, "--user-data-dir=" + profile, "about:blank"], { windowsHide: true, stdio: "ignore" });
   const target = await waitFor(async () => {
     const targets = await (await fetch("http://127.0.0.1:" + cdpPort + "/json/list")).json();
     return targets.find(candidate => candidate.type === "page");
@@ -180,6 +181,7 @@ try {
   if (browser && browser.exitCode === null && browser.signalCode === null) {
     try { await waitFor(() => browser.exitCode !== null || browser.signalCode !== null, "owned browser exit", 5000); } catch { browser.kill(); }
   }
+  await closeHeadlessBrowser({ profile });
   if (server) await server.close();
   if (profile) { assert.equal(dirname(resolve(profile)), evidence); assert.ok(basename(profile).startsWith("browser-profile-")); await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
   await writeFile(join(evidence, "result.json"), JSON.stringify({ status: results.length === 4 ? "pass" : "fail", results, cleanup: "owned browser/Vite closed; owned profile removed" }, null, 2));

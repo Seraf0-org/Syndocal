@@ -1,9 +1,10 @@
 // Browser plugin not available. Focused Chromium decode/draw microbenchmark;
 // real Tauri IPC/render/output measurements are separate native QA evidence.
+import { closeHeadlessBrowser, createBrowserProfile, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,9 +12,9 @@ const executable = [process.env.CHROME_PATH, "C:/Program Files/Google/Chrome/App
 assert(executable, "Chromium is required");
 const server = createServer(); await new Promise(done => server.listen(0, "127.0.0.1", done));
 const port = server.address().port; await new Promise(done => server.close(done));
-const profile = await mkdtemp(join(tmpdir(), "syndocal-task17-decode-"));
-const browser = spawn(executable, ["--headless=new", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
-let socket;
+const profile = await createBrowserProfile(tmpdir(), "syndocal-task17-decode-");
+spawn(executable, ["--headless=new", ...isolatedBrowserArguments, "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
+let socket, requestClose;
 try {
   let tab;
   for (let attempt = 0; attempt < 200; attempt++) {
@@ -26,6 +27,7 @@ try {
   const pending = new Map(); let id = 0;
   socket.addEventListener("message", event => { const message = JSON.parse(event.data); if (message.id) { pending.get(message.id)?.(message); pending.delete(message.id); } });
   const call = (method, params) => new Promise((done, reject) => { const requestId = ++id; pending.set(requestId, message => message.error ? reject(message.error) : done(message.result)); socket.send(JSON.stringify({ id: requestId, method, params })); });
+  requestClose = () => call("Browser.close", {});
   const expression = `(async () => {
     const width = 320, height = 180;
     const source = document.createElement('canvas'); source.width = width; source.height = height;
@@ -57,7 +59,5 @@ try {
   await mkdir(join(evidence, ".."), { recursive: true }); await writeFile(evidence, JSON.stringify(result.result.value, null, 2) + "\n");
   console.log(JSON.stringify(result.result.value, null, 2));
 } finally {
-  socket?.close(); browser.kill();
-  await new Promise(done => browser.once("exit", done));
-  await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  await closeHeadlessBrowser({ profile, socket, requestClose: () => requestClose?.() });
 }

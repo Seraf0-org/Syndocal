@@ -14,6 +14,7 @@
 // renderer emits as apply_timeline_advanced_authoritative requests with
 // request.kind "split_items" / "move_items_to_lanes". No fixture callback is
 // installed and there is no catch-all success path.
+import { closeHeadlessBrowser, isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -626,7 +627,7 @@ try {
   await assertListenerOwnership(vitePort, vite.pid, null, "Vite fixture server");
   profileDir = await mkdtemp(join(tmpdir(), profileMarker));
   await assertListenPortFree(cdpPort, "browser CDP endpoint");
-  browser = spawn(browserPath, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${profileDir}`, "about:blank"], { stdio: "ignore" });
+  browser = spawn(browserPath, ["--headless=new", ...isolatedBrowserArguments, "--disable-gpu", "--no-first-run", "--no-default-browser-check", `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${profileDir}`, "about:blank"], { stdio: "ignore" });
   const target = await waitFor(async () => {
     // Liveness is proven only by the CDP endpoint answering AND every listener
     // carrying this run's unique profile dir; the spawned PID may already be
@@ -985,6 +986,7 @@ try {
   console.log("PROOF BOUNDARY: browser IPC request-contract evidence only -- no native Tauri, backend coordinator, persistence, or hardware completion is claimed.");
 } finally {
   client?.close();
+  await closeHeadlessBrowser({ profile: profileDir });
   await stopChild(browser, "headless browser");
   await stopChild(vite, "Vite fixture server");
   await terminateVerifiedGateListeners();

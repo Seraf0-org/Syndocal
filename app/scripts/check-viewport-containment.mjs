@@ -1,3 +1,4 @@
+import { isolatedBrowserArguments } from "./headless-browser-lib.mjs";
 import { execSync, spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -40360,7 +40361,7 @@ async function main() {
     await waitForHttp(appUrl, "Syndocal dev server");
 
     const browserArgs = [
-      "--headless=new",
+      "--headless=new", ...isolatedBrowserArguments,
       "--no-sandbox",
       "--disable-gpu",
       "--disable-background-timer-throttling",

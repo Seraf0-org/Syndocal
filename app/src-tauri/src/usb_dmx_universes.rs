@@ -139,12 +139,31 @@ fn validate_universe(universe: u16) -> Result<(), String> {
     Ok(())
 }
 
-/// The same physical cable, by any stable identity.
+/// A serial that Windows never got from the device: a cable without a USB
+/// serial descriptor gets a location instance such as `6&1824F623&0&2`, and
+/// the enumerator reports only its first fragment (`6`). Every such cable on
+/// the same hub level reports the same fragment, so it says nothing about
+/// which cable it is; the location instance identifies the cable instead.
+pub(super) fn serial_is_location_fragment(identity: &SerialDmxMachineBindingIdentityV2) -> bool {
+    let prefix = format!("{}&", identity.serial_number);
+    identity
+        .windows_device_instance_id
+        .as_deref()
+        .is_some_and(|instance| {
+            instance
+                .split(['\\', '+'])
+                .any(|segment| segment.len() > prefix.len() && segment.starts_with(&prefix))
+        })
+}
+
+/// The same physical cable, by any stable identity. A matching VID/PID/serial
+/// counts only when both serials come from the device itself.
 pub(super) fn same_cable(
     left: &SerialDmxMachineBindingIdentityV2,
     right: &SerialDmxMachineBindingIdentityV2,
 ) -> bool {
     let same = |left: &Option<String>, right: &Option<String>| matches!((left, right), (Some(left), Some(right)) if left.eq_ignore_ascii_case(right));
+    let device_serials = !serial_is_location_fragment(left) && !serial_is_location_fragment(right);
     left.port_name.eq_ignore_ascii_case(&right.port_name)
         || same(
             &left.windows_device_instance_id,
@@ -154,7 +173,8 @@ pub(super) fn same_cable(
             &left.macos_device_instance_id,
             &right.macos_device_instance_id,
         )
-        || (left.usb_vid == right.usb_vid
+        || (device_serials
+            && left.usb_vid == right.usb_vid
             && left.usb_pid == right.usb_pid
             && left.serial_number == right.serial_number)
 }

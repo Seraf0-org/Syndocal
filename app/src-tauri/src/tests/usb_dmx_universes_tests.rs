@@ -86,6 +86,21 @@ fn usb_dmx_universe_bindings_accept_zero_and_reject_duplicates_shared_cables_and
     // identity for binding purposes (a port swap could otherwise swap universes).
     let clone = port("COM7", r"FTDIBUS\C\0000", "A-SERIAL");
     assert!(validate_bindings(&[binding(1, &a), binding(2, &clone)]).is_err());
+    // Two serial-less FTDI cables: Windows gives each a location instance and
+    // the enumerator reports the same fragment "6" for both. They are two
+    // cables, told apart by instance; the same instance is still one cable.
+    let first = port(
+        "COM5",
+        r"FTDIBUS\VID_0403+PID_6001+6&1824F623&0&2\0000",
+        "6",
+    );
+    let second = port("COM4", r"FTDIBUS\VID_0403+PID_6001+6&A7E8F9C&0&1\0000", "6");
+    assert!(serial_is_location_fragment(&binding(0, &first).identity));
+    assert!(!serial_is_location_fragment(&binding(1, &a).identity));
+    assert!(validate_bindings(&[binding(0, &first), binding(1, &second)]).is_ok());
+    let mut first_renumbered = first.clone();
+    first_renumbered.name = "COM9".to_string();
+    assert!(validate_bindings(&[binding(0, &first), binding(1, &first_renumbered)]).is_err());
     let cables = (1..=4)
         .map(|index| {
             port(

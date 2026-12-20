@@ -50,3 +50,11 @@ f=fixture({usbStatus:{...empty,bindings:[binding(),{...binding(1),identity:{...p
 await applyDmxUniverseTable({network:[],usb:[{universe:0,enabled:true,port:port2},{universe:1,enabled:true,port}]},f.ctx);
 assert.deepEqual(f.calls,['authority','stop 0','stop 1','clear 0','clear 1','bind 0','bind 1','start 0','start 1','refresh']);
 console.log('USB cable transfers/swaps clear stopped assignments before new bindings: PASS');
+// Two serial-less FTDI cables report the same location fragment "6" as serial;
+// they stay two cables, told apart by instance. A real cloned serial stays one cable.
+{const {sameUsbDmxCable}=load('usbDmxIdentity');
+ const loc=(name,instance)=>({...port,name,serial_number:'6',windows_device_instance_id:`FTDIBUS\\VID_0403+PID_6001+${instance}\\0000`});
+ const com5=loc('COM5','6&1824F623&0&2'),com4=loc('COM4','6&A7E8F9C&0&1');
+ assert.equal(sameUsbDmxCable({...com5,port_name:com5.name},com4),false);
+ assert.equal(sameUsbDmxCable({...com5,port_name:com5.name},{...com5,name:'COM9'}),true);
+ assert.equal(sameUsbDmxCable({...port,port_name:port.name},{...port,name:'COM9',windows_device_instance_id:'USB-clone'}),true);}

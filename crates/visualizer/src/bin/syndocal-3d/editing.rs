@@ -5,7 +5,10 @@ use super::{
     pick::{self, Pick},
     Mode, Result, Viewer,
 };
-use crate::{catalog::Kind, structure::Support};
+use crate::{
+    catalog::Kind,
+    structure::{DeckStyle, RiserStyle, Support},
+};
 use protocol::StageObjectKind;
 use std::path::PathBuf;
 
@@ -117,9 +120,19 @@ impl Viewer {
                             },
                             style.support(id, &o.label)
                         );
+                    } else if o.kind == StageObjectKind::Stage {
+                        let kind = match style.deck_style(id, &o.label) {
+                            DeckStyle::Accordion => "Accordion",
+                            DeckStyle::Skirted => "Skirted",
+                        };
+                        info = format!(" · {kind} · {:.2} m", style.stage_height(id));
+                    } else if o.kind == StageObjectKind::Riser {
+                        info = format!(" · {}", style.riser_style(id, &o.label).label());
                     }
-                    if let Some(h) = style.heights.get(&id) {
-                        info.push_str(&format!(" · top {h:.2} m"));
+                    if o.kind != StageObjectKind::Stage {
+                        if let Some(h) = style.heights.get(&id) {
+                            info.push_str(&format!(" · top {h:.2} m"));
+                        }
                     }
                     format!(
                         "{}{info}   X {:.2}   Z {:.2}   {:.2} × {:.2}   {:.0}°",
@@ -224,6 +237,63 @@ impl Viewer {
                         self.editor.selected = Some(next.insert(kind, self.stage.center));
                     }
                     "tower" => self.editor.selected = Some(next.insert_tower(self.stage.center)),
+                    "prop-console" => {
+                        self.editor.selected = Some(next.insert_prop(
+                            "M32R",
+                            RiserStyle::Console,
+                            [0.52, 0.62],
+                            self.stage.center,
+                        ))
+                    }
+                    "prop-speaker" => {
+                        self.editor.selected = Some(next.insert_prop(
+                            "PA Speaker",
+                            RiserStyle::Speaker,
+                            [0.44, 0.42],
+                            self.stage.center,
+                        ))
+                    }
+                    "prop-sub" => {
+                        self.editor.selected = Some(next.insert_prop(
+                            "Subwoofer",
+                            RiserStyle::Subwoofer,
+                            [0.68, 0.64],
+                            self.stage.center,
+                        ))
+                    }
+                    "prop-stairs" => {
+                        self.editor.selected = Some(next.insert_prop(
+                            "Stairs",
+                            RiserStyle::Stairs,
+                            [1.0, 0.9],
+                            self.stage.center,
+                        ))
+                    }
+                    "prop-mist" => {
+                        self.editor.selected = Some(next.insert_prop(
+                            "MM-500S",
+                            RiserStyle::Mist,
+                            [0.47, 0.24],
+                            self.stage.center,
+                        ))
+                    }
+                    "stage-50" | "stage-80" | "stage-100" => {
+                        let Some(Pick::Object(n)) = selected else {
+                            return Err("Select a stage first".into());
+                        };
+                        let h = match id {
+                            "stage-50" => 0.50,
+                            "stage-80" => 0.80,
+                            _ => 1.00,
+                        };
+                        next.set_stage_height(n, h);
+                    }
+                    "deck-style" => {
+                        let Some(Pick::Object(n)) = selected else {
+                            return Err("Select a stage or riser first".into());
+                        };
+                        next.toggle_stage_style(n);
+                    }
                     "both" | "start-post" | "end-post" | "suspend" | "rail" | "flat" => {
                         let Some(Pick::Object(n)) = selected else {
                             return Err("Select a truss first".into());
@@ -313,6 +383,140 @@ impl Viewer {
             gpu.upload(&mut self.stage);
         }
         Ok(())
+    }
+
+    pub fn ui_action(
+        &mut self,
+        act: crate::ui::UiAction,
+        gpu: &mut Gpu,
+    ) -> Result<Option<&'static str>> {
+        use crate::ui::UiAction;
+        match act {
+            UiAction::Command(cmd) => return Ok(Some(cmd)),
+            UiAction::ToggleUi | UiAction::SetFilter(_) => return Ok(None),
+            UiAction::Select(pick) => {
+                if self.mode != Mode::Demo {
+                    self.editing()?;
+                }
+                self.editor.selected = Some(pick);
+                return Ok(None);
+            }
+            UiAction::InspectSelected => {
+                if let Some(Pick::Lamp(id)) = self.editor.selected {
+                    if let Some(idx) = self.show.source_ids.iter().position(|&s| s == id) {
+                        self.inspect(idx)?;
+                    }
+                }
+                return Ok(None);
+            }
+            UiAction::Nudge {
+                delta,
+                yaw,
+                pitch,
+                size,
+            } => {
+                self.editing()?;
+                let pick = self
+                    .editor
+                    .selected
+                    .ok_or("Select a fixture or stage object first")?;
+                let before = Layout::of(&self.show);
+                let mut next = before.clone();
+                next.move_by(pick, delta, yaw, pitch, size);
+                if before != next {
+                    self.editor.remember(before);
+                    if self.place(&next) {
+                        gpu.upload(&mut self.stage);
+                    }
+                }
+            }
+            UiAction::HeightStep(step) => {
+                self.editing()?;
+                let Some(Pick::Object(n)) = self.editor.selected else {
+                    return Err("Select a stage object first".into());
+                };
+                let before = Layout::of(&self.show);
+                let mut next = before.clone();
+                next.change_height(n, self.stage.rig.truss_height, step);
+                if before != next {
+                    self.editor.remember(before);
+                    if self.place(&next) {
+                        gpu.upload(&mut self.stage);
+                    }
+                }
+            }
+            UiAction::SetDeckStyle(style) => {
+                self.editing()?;
+                let Some(Pick::Object(n)) = self.editor.selected else {
+                    return Err("Select a stage first".into());
+                };
+                let before = Layout::of(&self.show);
+                let mut next = before.clone();
+                next.set_deck_style(n, style);
+                if before != next {
+                    self.editor.remember(before);
+                    if self.place(&next) {
+                        gpu.upload(&mut self.stage);
+                    }
+                }
+            }
+            UiAction::SetRiserStyle(style) => {
+                self.editing()?;
+                let Some(Pick::Object(n)) = self.editor.selected else {
+                    return Err("Select a riser first".into());
+                };
+                let before = Layout::of(&self.show);
+                let mut next = before.clone();
+                next.set_riser_style(n, style);
+                if before != next {
+                    self.editor.remember(before);
+                    if self.place(&next) {
+                        gpu.upload(&mut self.stage);
+                    }
+                }
+            }
+            UiAction::CycleModel(dir) => {
+                self.editing()?;
+                let Some(Pick::Lamp(n)) = self.editor.selected else {
+                    return Err("Select a fixture first".into());
+                };
+                let Some(idx) = self.show.source_ids.iter().position(|&s| s == n) else {
+                    return Ok(None);
+                };
+                let current = Kind::for_lamp(&self.show, idx);
+                let pos = Kind::ALL
+                    .iter()
+                    .position(|&k| k == current)
+                    .unwrap_or(0) as isize;
+                let total = Kind::ALL.len() as isize;
+                let next_idx = ((pos + dir as isize) % total + total) % total;
+                let before = Layout::of(&self.show);
+                let mut next = before.clone();
+                next.style.models.insert(n, Kind::ALL[next_idx as usize]);
+                if before != next {
+                    self.editor.remember(before);
+                    if self.place(&next) {
+                        gpu.upload(&mut self.stage);
+                    }
+                }
+            }
+            UiAction::ModelAuto => {
+                self.editing()?;
+                let Some(Pick::Lamp(n)) = self.editor.selected else {
+                    return Err("Select a fixture first".into());
+                };
+                let before = Layout::of(&self.show);
+                let mut next = before.clone();
+                next.style.models.remove(&n);
+                if before != next {
+                    self.editor.remember(before);
+                    if self.place(&next) {
+                        gpu.upload(&mut self.stage);
+                    }
+                }
+            }
+        }
+        Ok(None)
     }
 }
 

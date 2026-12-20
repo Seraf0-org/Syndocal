@@ -477,7 +477,7 @@ fn full_rig_shares_four_floor_posts() {
     layout.insert(protocol::StageObjectKind::Stage, [10., 0., 0.]);
     v.place(&layout);
     assert_eq!(v.stage.posts.len(), 1);
-    assert_eq!(v.stage.posts[0].foot[1], -0.42);
+    assert_eq!(v.stage.posts[0].foot[1], -0.50);
 }
 
 #[test]
@@ -613,5 +613,127 @@ fn legacy_numbered_controls_and_named_geometries_keep_local_levels() {
         assert_eq!(cells.cells.len(), 2);
         assert_eq!(cells.rgb(0), [1., 0., 0.]);
         assert!((cells.rgb(1)[1] - 0.66_f32.powi(2) * 128. / 255.).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn stage_height_presets_deck_styles_and_props_round_trip() {
+    let mut v = demo();
+    v.open(Path::new(SAMPLE)).unwrap();
+    let mut layout = layout::Layout::of(&v.show);
+    let pick::Pick::Object(stage_id) = layout.insert(protocol::StageObjectKind::Stage, [0., 0., 0.])
+    else {
+        unreachable!()
+    };
+    let pick::Pick::Object(console_id) = layout.insert_prop(
+        "M32R",
+        structure::RiserStyle::Console,
+        [0.52, 0.62],
+        [2., 0., 4.],
+    ) else {
+        unreachable!()
+    };
+    assert_eq!(layout.style.stage_height(stage_id), 0.50);
+    layout.set_stage_height(stage_id, 0.80);
+    assert_eq!(layout.style.stage_height(stage_id), 0.80);
+    layout.toggle_stage_style(stage_id);
+    assert_eq!(
+        layout.style.deck_style(stage_id, "Stage"),
+        structure::DeckStyle::Skirted
+    );
+    assert_eq!(
+        layout.style.riser_style(console_id, "M32R"),
+        structure::RiserStyle::Console
+    );
+    let path = std::env::temp_dir().join(format!(
+        "syndocal-3d-stage-{}-{}.s3d",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    layout.save(&path).unwrap();
+    let loaded = layout::Layout::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(loaded == layout);
+    v.place(&loaded);
+    // Reject invalid deck/riser style keys pointing to non-matching object kinds.
+    let mut bad = layout.clone();
+    bad.style
+        .decks
+        .insert(console_id, structure::DeckStyle::Skirted);
+    let bad_path = std::env::temp_dir().join(format!("syndocal-3d-bad-{}.s3d", std::process::id()));
+    bad.save(&bad_path).unwrap();
+    assert!(layout::Layout::read(&bad_path).is_err());
+    std::fs::remove_file(&bad_path).unwrap();
+}
+
+#[test]
+fn smoke_machine_emits_no_optical_beam_and_vl2027_profiles_resolve_accurately() {
+    let mut v = demo();
+    v.open(Path::new(SAMPLE)).unwrap();
+    for (name, expected) in [
+        ("1 channel smoke", catalog::Kind::Smoke),
+        ("MM-500S 超音波ミスト", catalog::Kind::UltrasonicMist),
+    ] {
+        v.show.patch.fixtures[0].profile_name = name.into();
+        v.reload();
+        assert_eq!(catalog::Kind::for_lamp(&v.show, 0), expected);
+        v.set_mode(Mode::Cue(0)).unwrap();
+        v.update(0.);
+        assert!(v.lights.is_empty());
+    }
+
+    let vl2027 = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../projects/VL2027-Lighting.sdc"
+    ));
+    if vl2027.exists() {
+        v.open(vl2027).unwrap();
+        let kinds: Vec<_> = (0..v.show.patch.fixtures.len())
+            .map(|i| catalog::Kind::for_lamp(&v.show, i))
+            .collect();
+        assert_eq!(
+            kinds
+                .iter()
+                .filter(|&&k| k == catalog::Kind::Mega64Ep)
+                .count(),
+            7
+        );
+        assert_eq!(
+            kinds
+                .iter()
+                .filter(|&&k| k == catalog::Kind::Mega64Plus)
+                .count(),
+            5
+        );
+        assert!(
+            !kinds.contains(&catalog::Kind::Spot),
+            "No VL2027 fixture should fall back to generic Moving Spot"
+        );
+        let stage = v
+            .show
+            .patch
+            .stage_objects
+            .iter()
+            .find(|o| o.kind == protocol::StageObjectKind::Stage)
+            .unwrap();
+        assert_eq!(v.show.style.stage_height(stage.id), 0.50);
+        assert_eq!(
+            v.show.style.deck_style(stage.id, &stage.label),
+            structure::DeckStyle::Accordion
+        );
+        let m32r = v
+            .show
+            .patch
+            .stage_objects
+            .iter()
+            .find(|o| o.label == "M32R")
+            .unwrap();
+        assert_eq!(
+            v.show.style.riser_style(m32r.id, &m32r.label),
+            structure::RiserStyle::Console
+        );
     }
 }

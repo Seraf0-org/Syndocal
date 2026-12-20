@@ -203,6 +203,135 @@ pub fn megapar(fork: &mut Batch, head: &mut Batch, plus: bool) {
     );
 }
 
+/// ADJ MEGA 64 Profile Plus / Eliminator MEGA 64 Profile EP.
+/// Compact sit-flat 12 × 4W Quad (RGB+UV) LED PAR (261 × 260 × 110 mm) with
+/// dual scissor yoke, 9+3 TIR collimator optics, and side-exiting DMX/IEC bays.
+pub fn mega64(fork: &mut Batch, head: &mut Batch, plus: bool) {
+    for s in [-1., 1.] {
+        strap(fork, 118. + s * 1.6, -130.0, s * 42., 20., 2.6);
+    }
+    pivot(fork, 108., 127.0, 14.);
+
+    // Sculpted circular front bezel + stepped sit-flat housing.
+    spin(
+        head,
+        ORIGIN,
+        Z,
+        48,
+        &[
+            [0., -22.],
+            [105., -22.],
+            [110., -14.],
+            [114., 26.],
+            [114., 38.],
+            [116., 41.],
+            [116., 45.],
+            [112., 48.],
+            [97., 48.],
+            [95., 45.],
+        ],
+        BODY,
+    );
+    spin(head, ORIGIN, Z, 48, &[[95., 45.], [0., 45.]], BLACK);
+
+    // Fluted perimeter cooling ribs around the barrel & 6 stainless bezel screws.
+    for i in 0..36 {
+        let (s, c) = (i as f32 * TAU / 36.).sin_cos();
+        let end = |r: f32, z| metres([r * c, r * s, z]);
+        head.tube(end(109., -12.), end(114.2, 34.), 0.0009, EDGE.0, 6);
+    }
+    for i in 0..6 {
+        let (s, c) = (i as f32 * TAU / 6.).sin_cos();
+        screw(head, [104.5 * s, 104.5 * c, 48.], Z);
+    }
+
+    // 12 × 4W Quad TIR optical collimators: outer ring of 9 + inner triangle of 3.
+    let mut optics = Vec::with_capacity(12);
+    for i in 0..9 {
+        let a = i as f32 * TAU / 9.;
+        optics.push([a.cos() * 68., a.sin() * 68.]);
+    }
+    for i in 0..3 {
+        let a = i as f32 * TAU / 3. + std::f32::consts::FRAC_PI_6;
+        optics.push([a.cos() * 27., a.sin() * 27.]);
+    }
+    for [x, y] in optics {
+        let p = [x, y, 0.];
+        spin(
+            head,
+            p,
+            Z,
+            20,
+            &[[16.5, 44.5], [16.5, 47.2], [15.0, 48.0], [13.5, 46.8]],
+            RIM,
+        );
+        spin(
+            head,
+            p,
+            Z,
+            20,
+            &[[13.5, 46.8], [12.4, 48.2], [12.0, 48.5]],
+            ALLOY,
+        );
+        lens(head, [x, y, 52.0], 12.0, 4.0, 16, [1.; 3]);
+    }
+    // Central emitter reference cap (keeps optical origin on Z axis at 52 mm).
+    spin(
+        head,
+        ORIGIN,
+        Z,
+        16,
+        &[[7., 44.5], [7., 47.0], [5.5, 47.5], [0., 47.5]],
+        EDGE,
+    );
+    lens(head, [0., 0., 52.0], 2.2, 0.8, 12, [0.9, 0.94, 1.]);
+
+    // Sit-flat rear chassis box with side-exiting DMX & IEC connector bays.
+    case(head, [0., 0., -33.], [138., 96., 32.], 8., 3., BODY);
+    for s in [-1., 1.] {
+        // Side-mounted connector pods flush inside the sit-flat envelope.
+        case(head, [s * 84., 0., -31.], [44., 110., 30.], 6., 2., BODY);
+        for t in [-1., 1.] {
+            // Rear rubberized feet so the fixture can sit flat pointing straight up.
+            spin(
+                head,
+                [s * 92., t * 38., -46.],
+                BACK,
+                12,
+                &[[8., -1.], [8., 6.], [6.5, 8.], [0., 8.]],
+                BLACK,
+            );
+        }
+        // Top & bottom side-facing XLR DMX ports (+Y / -Y of the side pod).
+        socket(head, [s * 82., 55. * s, -31.], mul(Y, s), RIM, true);
+        // Opposed IEC power inlet / pass-through port.
+        piece(head, [-s * 82., s * 56., -31.], [28., 4., 18.], BLACK);
+        for dx in [-6., 0., 6.] {
+            piece(head, [-s * 82. + dx, s * 58., -31.], [2., 2., 6.], ALLOY);
+        }
+    }
+    // Rear OLED/LED menu display, 4 navigation buttons & model strip.
+    piece(head, [0., 22., -49.5], [52., 20., 3.], GLASS);
+    for i in 0..4 {
+        piece(head, [-24. + 16. * i as f32, -2., -49.5], [10., 7., 4.], EDGE);
+    }
+    piece(
+        head,
+        [0., -28., -49.],
+        [if plus { 32. } else { 52. }, 6., 2.],
+        if plus { BLUE } else { GREY },
+    );
+    // Safety eye loop at rear bottom.
+    spin(
+        head,
+        [0., -42., -48.],
+        BACK,
+        12,
+        &[[6., -1.], [6., 5.], [3.5, 5.], [3.5, 1.]],
+        RIM,
+    );
+}
+
 // Sawtooth glass section, with a small convex centre and an annular return
 // between adjacent optical zones. Rings share their edge with the next zone.
 fn stepped_lens(b: &mut Batch, r: f32, z: f32, zones: usize) {
@@ -728,9 +857,11 @@ mod tests {
     #[test]
     fn optical_origins_and_mounts_match_the_fixture_pivots() {
         type Builder = fn(&mut Batch, &mut Batch);
-        let models: [(Builder, V, f32, usize); 6] = [
+        let models: [(Builder, V, f32, usize); 8] = [
             (|f, h| megapar(f, h, false), [110., 121.2, 50.], 46., 108),
             (|f, h| megapar(f, h, true), [110., 121.2, 50.], 46., 108),
+            (|f, h| mega64(f, h, false), [128., 131.3, 56.], 52., 1),
+            (|f, h| mega64(f, h, true), [128., 131.3, 56.], 52., 1),
             (saber, [67.5, 119., 110.], 84., 1),
             (pinspot, [64., 104., 86.], 78., 1),
             (fresnel, [119.05, 173.3, 233.8], 122., 1),

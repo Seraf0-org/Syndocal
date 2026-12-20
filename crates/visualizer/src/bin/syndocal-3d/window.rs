@@ -57,7 +57,16 @@ fn menus(window: &Window) -> Result<Menu> {
             "ステージ",
             &[
                 ("deck", "ステージを追加"),
+                ("stage-50", "ステージ高さを50cm（低）にする"),
+                ("stage-80", "ステージ高さを80cm（高）にする"),
+                ("stage-100", "ステージ高さを100cmにする"),
+                ("deck-style", "ステージ／ひな壇のモデル切替"),
                 ("riser", "ひな壇を追加"),
+                ("prop-console", "音響卓（M32R）を追加"),
+                ("prop-speaker", "PAスピーカーを追加"),
+                ("prop-sub", "サブウーファーを追加"),
+                ("prop-stairs", "ステージ階段を追加"),
+                ("prop-mist", "超音波ミスト（MM-500S）を追加"),
                 ("truss", "横トラスを追加（両端に柱）"),
                 ("tower", "床から垂直トラス柱を追加"),
                 ("flat", "平トラス／ボックストラスを切替"),
@@ -85,6 +94,7 @@ fn menus(window: &Window) -> Result<Menu> {
                 ("inspect", "Next fixture close-up      5"),
                 ("back", "Previous fixture      6"),
                 ("orbit", "Cinematic orbit      C"),
+                ("toggle-ui", "インスペクター／プレビュー切替      V"),
                 ("full", "Full screen      F11"),
             ],
         ),
@@ -170,6 +180,7 @@ fn key(k: KeyCode) -> &'static str {
         Digit3 => "top",
         Digit4 => "side",
         KeyC => "orbit",
+        KeyV => "toggle-ui",
         F11 => "full",
         Escape => "esc",
         KeyB => "work",
@@ -404,6 +415,10 @@ pub fn run(mut v: Viewer, smoke: bool, follow_syndocal: bool) -> Result<()> {
     let mut next_poll = Instant::now();
     let mut cursor = None;
     let mut dirty = true;
+    let mut ui = ui::InspectorUi::new(true);
+    let mut ui_dirty = true;
+    let mut last_ui_dims = [0u32; 2];
+    let mut pre_fullscreen_ui = true;
     let mut message = String::new();
     let handler = move |event: Event<'_, Input>,
                         _: &tao::event_loop::EventLoopWindowTarget<Input>,
@@ -449,7 +464,10 @@ pub fn run(mut v: Viewer, smoke: bool, follow_syndocal: bool) -> Result<()> {
                     *flow = ControlFlow::Exit;
                     return;
                 }
-                WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => dirty = true,
+                WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                    dirty = true;
+                    ui_dirty = true;
+                }
                 WindowEvent::DroppedFile(path) => {
                     command = if path
                         .extension()
@@ -480,22 +498,56 @@ pub fn run(mut v: Viewer, smoke: bool, follow_syndocal: bool) -> Result<()> {
                     if !pressed {
                         drag = false;
                         selected_drag = None;
-                    } else if button == MouseButton::Left && v.editor.enabled && v.inspect.is_none()
-                    {
-                        drag = false;
-                        if let Some((x, y)) = cursor {
-                            let size = window.inner_size();
-                            if size.width > 0 && size.height > 0 {
-                                selected_drag = v.begin_drag(
-                                    [x as f32, y as f32],
-                                    [size.width, size.height],
-                                    shift,
-                                );
-                                dirty = true;
+                    } else if let Some((x, y)) = cursor {
+                        let size = window.inner_size();
+                        let dims = [size.width, size.height];
+                        let pos = [x as f32, y as f32];
+                        if button == MouseButton::Left {
+                            if let Some(act) = ui.click(pos) {
+                                drag = false;
+                                selected_drag = None;
+                                match act {
+                                    ui::UiAction::ToggleUi => command = "toggle-ui".into(),
+                                    ui::UiAction::SetFilter(f) => {
+                                        ui.filter = f;
+                                        ui_dirty = true;
+                                        dirty = true;
+                                    }
+                                    other => match v.ui_action(other, &mut gpu) {
+                                        Ok(Some(cmd)) => command = cmd.into(),
+                                        Ok(None) => {
+                                            message.clear();
+                                            ui_dirty = true;
+                                            dirty = true;
+                                        }
+                                        Err(e) => {
+                                            message = e.to_string();
+                                            ui_dirty = true;
+                                            dirty = true;
+                                        }
+                                    },
+                                }
+                            } else if ui.contains(dims, pos) {
+                                drag = false;
+                                selected_drag = None;
+                            } else if v.editor.enabled && v.inspect.is_none() {
+                                drag = false;
+                                let vp = ui.viewport(dims);
+                                if vp[2] > 0 && vp[3] > 0 {
+                                    selected_drag = v.begin_drag(
+                                        [pos[0] - vp[0] as f32, pos[1] - vp[1] as f32],
+                                        [vp[2], vp[3]],
+                                        shift,
+                                    );
+                                    ui_dirty = true;
+                                    dirty = true;
+                                }
+                            } else {
+                                drag = true;
                             }
+                        } else if !ui.contains(dims, pos) {
+                            drag = true;
                         }
-                    } else {
-                        drag = true;
                     }
                 }
                 WindowEvent::Focused(false) => {
@@ -504,10 +556,20 @@ pub fn run(mut v: Viewer, smoke: bool, follow_syndocal: bool) -> Result<()> {
                     selected_drag = None;
                 }
                 WindowEvent::CursorMoved { position, .. } => {
+                    let size = window.inner_size();
+                    let dims = [size.width, size.height];
+                    let vp = ui.viewport(dims);
                     if let Some(g) = &mut selected_drag {
-                        if v.move_drag(g, [position.x as f32, position.y as f32]) {
+                        if v.move_drag(
+                            g,
+                            [
+                                position.x as f32 - vp[0] as f32,
+                                position.y as f32 - vp[1] as f32,
+                            ],
+                        ) {
                             gpu.upload(&mut v.stage);
                         }
+                        ui_dirty = true;
                         dirty = true;
                     } else if let Some((x, y)) = cursor {
                         if drag {
@@ -515,6 +577,9 @@ pub fn run(mut v: Viewer, smoke: bool, follow_syndocal: bool) -> Result<()> {
                             v.yaw -= (position.x - x) as f32 * 0.006;
                             v.elevation =
                                 (v.elevation + (position.y - y) as f32 * 0.006).clamp(-0.08, 1.568);
+                            dirty = true;
+                        } else if ui.hover([position.x as f32, position.y as f32]) {
+                            ui_dirty = true;
                             dirty = true;
                         }
                     }
@@ -526,6 +591,15 @@ pub fn run(mut v: Viewer, smoke: bool, follow_syndocal: bool) -> Result<()> {
                         MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60.,
                         _ => 0.,
                     };
+                    let size = window.inner_size();
+                    let dims = [size.width, size.height];
+                    if let Some((x, y)) = cursor {
+                        if ui.scroll(dims, [x as f32, y as f32], dy) {
+                            ui_dirty = true;
+                            dirty = true;
+                            return;
+                        }
+                    }
                     v.orbit = false;
                     v.zoom = (v.zoom * (-dy * 0.1).exp()).clamp(0.15, 5.);
                     dirty = true;
@@ -550,6 +624,9 @@ pub fn run(mut v: Viewer, smoke: bool, follow_syndocal: bool) -> Result<()> {
                                     gpu.upload(&mut v.stage);
                                 }
                                 dirty |= revised != follow::Change::None || !sync_note.is_empty();
+                                if revised != follow::Change::None {
+                                    ui_dirty = true;
+                                }
                                 sync_note.clear();
                             }
                             Err(e) => {
@@ -603,11 +680,20 @@ pub fn run(mut v: Viewer, smoke: bool, follow_syndocal: bool) -> Result<()> {
                     }
                 };
                 v.update(dt);
-                gpu.render(
+                let vp = ui.viewport(dims);
+                if ui_dirty || last_ui_dims != dims {
+                    let pixels = ui.render(dims, &v, true);
+                    gpu.upload_ui(dims, pixels);
+                    last_ui_dims = dims;
+                    ui_dirty = false;
+                }
+                gpu.render_with_ui(
                     &frame.texture.create_view(&Default::default()),
-                    v.camera(dims),
+                    vp,
+                    v.camera([vp[2], vp[3]]),
                     &mut v.lights,
                     &v.stage.rig,
+                    true,
                 );
                 frame.present();
                 frames += 1;
@@ -680,6 +766,10 @@ pub fn run(mut v: Viewer, smoke: bool, follow_syndocal: bool) -> Result<()> {
             if editing::may_discard(&v) {
                 *flow = ControlFlow::Exit;
             }
+        } else if command == "toggle-ui" {
+            ui.open = !ui.open;
+            ui_dirty = true;
+            dirty = true;
         } else if !command.is_empty() {
             selected_drag = None;
             if matches!(
@@ -688,6 +778,16 @@ pub fn run(mut v: Viewer, smoke: bool, follow_syndocal: bool) -> Result<()> {
             ) {
                 sync_note.clear();
             }
+            if command == "full" {
+                if window.fullscreen().is_none() {
+                    pre_fullscreen_ui = ui.open;
+                    ui.open = false;
+                } else {
+                    ui.open = pre_fullscreen_ui;
+                }
+            } else if command == "esc" && window.fullscreen().is_some() {
+                ui.open = pre_fullscreen_ui;
+            }
             message = action(&command, &mut v, &mut gpu, &window, file)
                 .err()
                 .map(|e| e.to_string())
@@ -695,6 +795,7 @@ pub fn run(mut v: Viewer, smoke: bool, follow_syndocal: bool) -> Result<()> {
             if command == "link" && message.is_empty() {
                 sync_note = "Connecting…".into();
             }
+            ui_dirty = true;
             dirty = true;
         }
     };

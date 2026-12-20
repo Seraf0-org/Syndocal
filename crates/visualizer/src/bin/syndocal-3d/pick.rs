@@ -81,7 +81,10 @@ impl Bounds {
                 let b = style.bottoms.get(&o.id).copied().unwrap_or(0.);
                 ((h + b) * 0.5, h - b)
             }
-            Object::Stage => (-0.21, 0.42),
+            Object::Stage => {
+                let h = style.stage_height(o.id);
+                (-h * 0.5, h)
+            }
         };
         Self {
             center: [o.x, y, o.z],

@@ -22,10 +22,13 @@ mod rig;
 mod room;
 mod segments;
 mod show;
+mod stage_models;
 mod startup;
 mod structure;
 #[cfg(test)]
 mod tests;
+mod ui;
+mod ui_text;
 mod watch;
 mod window;
 use geometry::{add, mul, Batch, Light, Stage};
@@ -392,6 +395,7 @@ struct Options {
     bench: usize,
     smoke: bool,
     follow_syndocal: bool,
+    show_ui: bool,
 }
 fn options() -> Result<Options> {
     const USAGE: &str = concat!(
@@ -407,6 +411,7 @@ fn options() -> Result<Options> {
     let mut bench = 0;
     let mut smoke = false;
     let mut follow_syndocal = false;
+    let mut show_ui = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -427,6 +432,7 @@ fn options() -> Result<Options> {
                 v.apply_layout(&l, true);
             }
             "--work" => v.work = true,
+            "--ui" => show_ui = true,
             "--primitives" => v.primitives()?,
             "--fixture" => v.inspect(
                 args.next()
@@ -492,6 +498,7 @@ fn options() -> Result<Options> {
         bench,
         smoke,
         follow_syndocal,
+        show_ui,
     })
 }
 
@@ -524,6 +531,17 @@ fn start() -> Result<()> {
         wgpu::TextureUsages::COPY_SRC,
     );
     let view = target.create_view(&Default::default());
+    let mut ui = opt.show_ui.then(|| ui::InspectorUi::new(true));
+    if let Some(panel) = &ui {
+        if v.mode != Mode::Demo && !v.show.patch.stage_objects.is_empty() {
+            v.editor.enabled = true;
+            v.editor.selected = Some(pick::Pick::Object(v.show.patch.stage_objects[0].id));
+        }
+        let _ = panel;
+    }
+    let vp = ui
+        .as_ref()
+        .map_or([0, 0, opt.size[0], opt.size[1]], |u| u.viewport(opt.size));
     let mut samples = Vec::new();
     for i in 0..if opt.bench > 0 { 132 } else { 1 } {
         let start = Instant::now();
@@ -537,7 +555,18 @@ fn start() -> Result<()> {
                 v.lights.push(l);
             }
         }
-        gpu.render(&view, v.camera(opt.size), &mut v.lights, &v.stage.rig);
+        if let Some(panel) = &mut ui {
+            let pixels = panel.render(opt.size, v, false);
+            gpu.upload_ui(opt.size, pixels);
+        }
+        gpu.render_with_ui(
+            &view,
+            vp,
+            v.camera([vp[2], vp[3]]),
+            &mut v.lights,
+            &v.stage.rig,
+            ui.is_some(),
+        );
         gpu.device.poll(wgpu::PollType::wait())?;
         if i >= 12 {
             samples.push(start.elapsed().as_secs_f64() * 1e3);

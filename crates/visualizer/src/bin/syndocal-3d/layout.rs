@@ -91,6 +91,8 @@ impl Layout {
                 self.style.bottoms.retain(|id, _| ids.contains(id));
                 self.style.heights.retain(|id, _| ids.contains(id));
                 self.style.supports.retain(|id, _| ids.contains(id));
+                self.style.decks.retain(|id, _| ids.contains(id));
+                self.style.risers.retain(|id, _| ids.contains(id));
             }
             Some(Pick::Lamp(id)) => {
                 let Some(p) = source.fixtures.get(&id) else {
@@ -178,11 +180,78 @@ impl Layout {
             .insert(o.id, crate::structure::Support::Tower);
         pick
     }
+    pub fn insert_prop(
+        &mut self,
+        label: &str,
+        style: crate::structure::RiserStyle,
+        [width, depth]: [f32; 2],
+        center: V,
+    ) -> Pick {
+        let pick = self.insert(StageObjectKind::Riser, center);
+        let count = self.objects.len();
+        let o = self.objects.last_mut().unwrap();
+        o.width = width;
+        o.depth = depth;
+        o.label = format!("{label} {count}");
+        self.style.risers.insert(o.id, style);
+        pick
+    }
+    pub fn set_stage_height(&mut self, id: u64, height: f32) {
+        if self
+            .objects
+            .iter()
+            .any(|o| o.id == id && o.kind == StageObjectKind::Stage)
+        {
+            self.style.heights.insert(id, height.clamp(0.20, 2.0));
+        }
+    }
+    pub fn set_deck_style(&mut self, id: u64, style: crate::structure::DeckStyle) {
+        if self
+            .objects
+            .iter()
+            .any(|o| o.id == id && o.kind == StageObjectKind::Stage)
+        {
+            self.style.decks.insert(id, style);
+        }
+    }
+    pub fn set_riser_style(&mut self, id: u64, style: crate::structure::RiserStyle) {
+        if self
+            .objects
+            .iter()
+            .any(|o| o.id == id && o.kind == StageObjectKind::Riser)
+        {
+            self.style.risers.insert(id, style);
+        }
+    }
+    pub fn toggle_stage_style(&mut self, id: u64) {
+        let Some(o) = self.objects.iter().find(|o| o.id == id) else {
+            return;
+        };
+        match o.kind {
+            StageObjectKind::Stage => {
+                let next = match self.style.deck_style(id, &o.label) {
+                    crate::structure::DeckStyle::Accordion => crate::structure::DeckStyle::Skirted,
+                    crate::structure::DeckStyle::Skirted => crate::structure::DeckStyle::Accordion,
+                };
+                self.style.decks.insert(id, next);
+            }
+            StageObjectKind::Riser => {
+                let next = self.style.riser_style(id, &o.label).next();
+                self.style.risers.insert(id, next);
+            }
+            _ => {}
+        }
+    }
     pub fn change_height(&mut self, id: u64, default: f32, step: f32) {
         let Some(o) = self.objects.iter().find(|o| o.id == id) else {
             return;
         };
         use StageObjectKind::*;
+        if o.kind == Stage {
+            let next = (self.style.stage_height(id) + step).clamp(0.20, 2.0);
+            self.style.heights.insert(id, next);
+            return;
+        }
         let (top, min) = match o.kind {
             Truss => (
                 default + o.width.min(o.depth).clamp(0.18, 0.6) * 0.5,
@@ -191,7 +260,7 @@ impl Layout {
             Riser => (0.52, 0.05),
             Mask => (default, 0.05),
             Screen => ((o.width * 9. / 16.).max(1.), 0.05),
-            Stage => return,
+            Stage => unreachable!(),
         };
         let bottom = self.style.bottoms.get(&id).copied().unwrap_or(0.);
         self.style.heights.insert(
@@ -221,6 +290,8 @@ impl Layout {
         self.style.bottoms.remove(&id);
         self.style.supports.remove(&id);
         self.style.heights.remove(&id);
+        self.style.decks.remove(&id);
+        self.style.risers.remove(&id);
     }
     pub fn read(path: &Path) -> Result<Self> {
         let mut data = Vec::new();
@@ -254,6 +325,26 @@ impl Layout {
                         .objects
                         .iter()
                         .any(|o| o.id == *id && o.kind == StageObjectKind::Truss)
+                })
+            || layout
+                .style
+                .decks
+                .keys()
+                .any(|id| {
+                    !layout
+                        .objects
+                        .iter()
+                        .any(|o| o.id == *id && o.kind == StageObjectKind::Stage)
+                })
+            || layout
+                .style
+                .risers
+                .keys()
+                .any(|id| {
+                    !layout
+                        .objects
+                        .iter()
+                        .any(|o| o.id == *id && o.kind == StageObjectKind::Riser)
                 })
             || layout.style.heights.keys().any(|id| {
                 !layout.objects.iter().any(|o| {

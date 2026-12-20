@@ -87,7 +87,10 @@ fn distribution(kind: Kind, radius: f32, b: &visualizer::BeamNode) -> (f32, [f32
     let valid = |a: &f32| *a > 0. && *a < 179.;
     let beam = b.beam_angle_deg.filter(valid);
     let field = b.field_angle_deg.filter(valid);
-    if matches!(kind, Kind::Par | Kind::MegaParEp | Kind::MegaParPlus) {
+    if matches!(
+        kind,
+        Kind::Par | Kind::MegaParEp | Kind::MegaParPlus | Kind::Mega64Ep | Kind::Mega64Plus
+    ) {
         let half = slope(beam.or(field).unwrap_or(30.));
         let curve = field
             .map(slope)
@@ -480,7 +483,7 @@ impl Rig {
                     front
                 }
             };
-            if inspecting || (lamp.cells.is_none() && rgb == [0.; 3]) {
+            if inspecting || kind.is_effect() || (lamp.cells.is_none() && rgb == [0.; 3]) {
                 continue;
             }
             let (end, profile) = distribution(kind, radius, b);

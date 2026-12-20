@@ -81,7 +81,7 @@ fn shell(b: &mut Batch, p: V, size: V, c: f32, f: Surface) {
 // side, including the convex caps used for the individual bar lenses.
 fn section(b: &mut Batch, p: V, n: V, ends: [[f32; 2]; 2], sides: usize, f: Surface) {
     let [[r, z], [r2, z2]] = ends;
-    let u = unit(cross(Y, n));
+    let u = unit(cross(if n[1].abs() > 0.95 { Z } else { Y }, n));
     let v = cross(n, u);
     let point = |i: usize, outer: bool| {
         let (sin, cos) = (TAU * (i % sides) as f32 / sides as f32).sin_cos();
@@ -510,6 +510,308 @@ pub fn matrix(b: &mut Batch) {
     }
 }
 
+/// DMX smoke / haze machine with front brass vapor nozzle, rear cutaway fluid
+/// reservoir bottle, side cooling louvers, top carry handle, and hanging yoke.
+pub fn smoke(b: &mut Batch) {
+    const BRASS: Surface = ([0.62, 0.44, 0.14], 6.);
+    const BOTTLE: Surface = ([0.16, 0.20, 0.24], 0.);
+    const FLUID: Surface = ([0.04, 0.16, 0.28], 5.);
+    const ROCKER: Surface = ([0.88, 0.08, 0.04], 3.);
+    const READY: Surface = ([0.08, 0.92, 0.45], 3.);
+
+    // Main rugged steel forward chassis + recessed rear tank cradle.
+    shell(b, [0., 0., 28.], [214., 160., 224.], 10., CASE);
+    // Lower base tray extending back under the fluid tank bay.
+    shell(b, [0., -64., -112.], [214., 32., 76.], 6., EDGE);
+    // Front & rear beveled end collars.
+    shell(b, [0., 0., 143.], [218., 164., 8.], 11., EDGE);
+    for s in [-1., 1.] {
+        // Side tank-cage guard walls.
+        block(b, [s * 102., -20., -112.], [8., 96., 70.], CASE);
+        // Side cooling louver vents along the forward heater housing.
+        for i in 0..9 {
+            block(
+                b,
+                [s * 107.5, -28. + i as f32 * 9.5, 42.],
+                [2., 4., 118.],
+                DARK,
+            );
+        }
+        // Corner front faceplate rivets.
+        for t in [-1., 1.] {
+            disc(b, [s * 94., t * 68., 147.5], Z, 3.2, ALLOY);
+            // Four non-slip rubber floor feet (bottom = -102 mm).
+            block(b, [s * 80., -91., t * 104. + 10.], [24., 22., 24.], DARK);
+        }
+        // Side hanging yoke arms + knurled pivot knobs.
+        knob(b, [s * 107., 8., 22.], mul(X, s), 16., 24., DARK);
+        block(b, [s * 121., 76., 22.], [6., 144., 26.], EDGE);
+    }
+    // Top yoke crossbar + folding carry handle on top of the heater cover.
+    block(b, [0., 148., 22.], [248., 6., 26.], EDGE);
+    block(b, [0., 151.5, 22.], [12., 1., 10.], DARK);
+    for s in [-1., 1.] {
+        block(b, [s * 48., 92., 58.], [10., 24., 16.], STEEL);
+    }
+    block(b, [0., 103., 58.], [106., 10., 18.], DARK);
+
+    // Front circular blast cavity, perforated heat-guard collar & machined brass nozzle.
+    let nozzle = [0., 4., 147.];
+    for ends in [
+        [[46., 0.], [46., 8.]],
+        [[46., 8.], [42., 11.]],
+        [[42., 11.], [38., 11.]],
+        [[38., 11.], [38., 2.]],
+    ] {
+        section(b, nozzle, Z, ends, 32, STEEL);
+    }
+    section(b, nozzle, Z, [[38., 2.], [0., 2.]], 32, DARK);
+    for ends in [
+        [[14., 2.], [12., 18.]],
+        [[12., 18.], [8., 21.]],
+        [[8., 21.], [5., 21.]],
+        [[5., 21.], [5., 14.]],
+    ] {
+        section(b, nozzle, Z, ends, 24, BRASS);
+    }
+    section(b, nozzle, Z, [[5., 14.], [0., 14.]], 24, DARK);
+    // High-temperature amber caution triangle badge next to nozzle.
+    b.0.extend(
+        [[56., 26., 148.], [86., 26., 148.], [71., 52., 148.]]
+            .map(|v| vertex(mm(v), Z, [0.90, 0.54, 0.02], 0.)),
+    );
+    tile(b, [71., 39., 148.5], 2.5, 9., DARK);
+    tile(b, [71., 31., 148.5], 2.6, 2.6, DARK);
+
+    // Translucent frosted polyethylene fog-fluid reservoir bottle with blue fluid fill.
+    shell(b, [0., -14., -112.], [152., 66., 60.], 12., FLUID);
+    shell(b, [0., 38., -112.], [152., 42., 60.], 12., BOTTLE);
+    // Upper bottle shoulder & threaded neck + ribbed black cap.
+    block(b, [0., 64., -112.], [44., 12., 44.], BOTTLE);
+    block(b, [0., 76., -112.], [48., 14., 48.], DARK);
+    // Silicone fluid feed tube arching from cap into the rear pump bulkhead.
+    let mut prev = [0., 83., -112.];
+    for i in 1..=6 {
+        let t = i as f32 / 6.;
+        let next = [0., 83. + (t * std::f32::consts::PI).sin() * 14. - t * 28., -112. + t * 30.];
+        b.tube(mm(prev), mm(next), 0.004, ALLOY.0, 8);
+        prev = next;
+    }
+
+    // Rear lower control & I/O panel (DMX XLR in/out, IEC power, red rocker, display).
+    for x in [-72., -44.] {
+        dmx(b, [x, -64., -150.], 11.);
+    }
+    block(b, [66., -64., -152.], [26., 18., 6.], DARK);
+    block(b, [30., -64., -152.], [18., 12., 4.], ROCKER);
+    disc(b, [12., -64., -151.], REAR, 3.5, READY);
+    display(b, [-12., -62., -151.], 32.);
+}
+
+/// Seiko Giken MM-500S external-tank ultrasonic mist generator.
+/// Real dimensions: W 470 × D 240 × H 330 mm body (+ 45° white U-PVC elbow duct).
+pub fn mm500s(b: &mut Batch) {
+    const NAVY: Surface = ([0.055, 0.140, 0.285], 0.);
+    const NAVY_DARK: Surface = ([0.038, 0.100, 0.210], 0.);
+    const LID: Surface = ([0.155, 0.168, 0.184], 0.);
+    const LATCH: Surface = ([0.205, 0.218, 0.232], 0.);
+    const PVC: Surface = ([0.74, 0.76, 0.78], 0.);
+    const PVC_SHADE: Surface = ([0.62, 0.64, 0.67], 0.);
+    const PLUG_BLUE: Surface = ([0.14, 0.24, 0.62], 0.);
+    const SWITCH_RED: Surface = ([0.86, 0.08, 0.05], 3.);
+    const LABEL_WHITE: Surface = ([0.76, 0.78, 0.80], 0.);
+
+    // 1. Main deep-navy polyethylene body (W 470 × D 240 × H 262 mm, y = -148..+114).
+    // Extruded along Y so corners on X/Z are cleanly rounded.
+    let rounded_xz = |hx: f32, hz: f32, r: f32| -> [[f32; 2]; 12] {
+        let mut pts = [[0.; 2]; 12];
+        let corners = [
+            (hx - r, hz - r, 0.),
+            (-hx + r, hz - r, std::f32::consts::FRAC_PI_2),
+            (-hx + r, -hz + r, std::f32::consts::PI),
+            (hx - r, -hz + r, 3. * std::f32::consts::FRAC_PI_2),
+        ];
+        for (c, (cx, cz, a0)) in corners.into_iter().enumerate() {
+            for k in 0..3 {
+                let a = a0 + (k as f32) * std::f32::consts::FRAC_PI_2 * 0.5;
+                pts[c * 3 + k] = [cx + r * a.cos(), cz + r * a.sin()];
+            }
+        }
+        pts
+    };
+    let body_prof = rounded_xz(235., 120., 22.);
+    extrusion(b, [0., -18., 0.], [X, REAR], &body_prof, 260., NAVY);
+    // Molded upper rim flange around the top of the blue tank.
+    let rim_prof = rounded_xz(239., 124., 23.);
+    extrusion(b, [0., 106., 0.], [X, REAR], &rim_prof, 18., NAVY_DARK);
+
+    // 2. Four corner caster housings + dark rubber roller wheels (bottom = -165 mm).
+    for sx in [-1., 1.] {
+        for sz in [-1., 1.] {
+            let cx = sx * 190.;
+            let cz = sz * 82.;
+            block(b, [cx, -153., cz], [36., 12., 34.], NAVY_DARK);
+            section(
+                b,
+                [cx, -155., cz],
+                Z,
+                [[10., -7.], [10., 7.]],
+                12,
+                DARK,
+            );
+            section(b, [cx, -155., cz + 7.], Z, [[10., 0.], [0., 0.]], 12, DARK);
+            section(b, [cx, -155., cz - 7.], REAR, [[10., 0.], [0., 0.]], 12, DARK);
+        }
+    }
+
+    // 3. Sculpted two-zone dark-grey top lid (y = +115..+165 mm).
+    let lid_prof = rounded_xz(237., 122., 22.);
+    extrusion(b, [0., 125., 0.], [X, REAR], &lid_prof, 20., LID);
+    // Left raised nozzle deck (x = -232..-14, y = +135..+165).
+    let left_deck = rounded_xz(108., 114., 16.);
+    extrusion(b, [-123., 150., 0.], [X, REAR], &left_deck, 30., LID);
+    // Center stepped bridge + translucent level sensor cap.
+    block(b, [12., 143., 0.], [56., 18., 216.], LID);
+    section(b, [12., 152., 0.], Y, [[11., 0.], [11., 7.]], 16, LABEL_WHITE);
+    section(b, [12., 159., 0.], Y, [[11., 0.], [0., 0.]], 16, GLASS);
+    // Right raised deck with molded recessed rectangular storage tray.
+    let right_deck = rounded_xz(96., 114., 16.);
+    extrusion(b, [134., 146., 0.], [X, REAR], &right_deck, 22., LID);
+    // Tray perimeter rim walls rising to y = +165 mm.
+    for sz in [-1., 1.] {
+        block(b, [134., 160., sz * 92.], [168., 10., 24.], LID);
+    }
+    for sx in [-1., 1.] {
+        block(b, [134. + sx * 76., 160., 0.], [24., 10., 164.], LID);
+    }
+    block(b, [134., 156.5, 0.], [128., 2., 158.], EDGE);
+
+    // 4. Four heavy-duty grey snap-lock lid latches (2 front, 2 rear) + blue guide ribs.
+    for sz in [-1., 1.] {
+        for sx in [-1., 1.] {
+            let lx = sx * 145.;
+            let lz = sz * 123.;
+            // Upper hinge shoulder on grey lid.
+            block(b, [lx, 134., lz - sz * 2.], [36., 24., 14.], LATCH);
+            // Main latch clasp body straddling the blue rim.
+            block(b, [lx, 102., lz + sz * 4.], [30., 56., 12.], LATCH);
+            // Lower pull lip & catch tab.
+            block(b, [lx, 74., lz + sz * 7.], [28., 10., 12.], LID);
+            // Flanking molded blue rib guides on the body.
+            for gx in [-1., 1.] {
+                block(b, [lx + gx * 20., 84., sz * 121.], [5., 66., 6.], NAVY_DARK);
+            }
+        }
+    }
+
+    // 5. Iconic 45° curved white U-PVC elbow mist outlet duct on left top deck.
+    let duct_x = -126.;
+    let duct_r = 55.;
+    let inner_r = 48.;
+    // Base collar ring seated into the left grey lid.
+    section(b, [duct_x, 162., 0.], Y, [[59., 0.], [59., 40.]], 32, PVC);
+    section(b, [duct_x, 202., 0.], Y, [[59., 0.], [duct_r, 4.]], 32, PVC_SHADE);
+
+    // Smooth curved 45° elbow bending toward -X (+Y -> 45° toward -X).
+    let bend_cx = duct_x - 108.;
+    let bend_cy = 204.;
+    let bend_r = 108.;
+    let steps = 8usize;
+    let sides = 28usize;
+    let max_ang = std::f32::consts::FRAC_PI_4;
+    let ring_pt = |ang: f32, rad: f32, j: usize| -> (V, V) {
+        let (sa, ca) = ang.sin_cos();
+        let center = [bend_cx + bend_r * ca, bend_cy + bend_r * sa, 0.];
+        let radial_x = [ca, sa, 0.];
+        let radial_z = Z;
+        let phi = TAU * (j % sides) as f32 / sides as f32;
+        let (sp, cp) = phi.sin_cos();
+        let n = add(mul(radial_x, cp), mul(radial_z, sp));
+        (add(center, mul(n, rad)), n)
+    };
+    for s in 0..steps {
+        let a0 = max_ang * s as f32 / steps as f32;
+        let a1 = max_ang * (s + 1) as f32 / steps as f32;
+        for j in 0..sides {
+            let (p00, n00) = ring_pt(a0, duct_r, j);
+            let (p01, n01) = ring_pt(a0, duct_r, j + 1);
+            let (p11, n11) = ring_pt(a1, duct_r, j + 1);
+            let (p10, n10) = ring_pt(a1, duct_r, j);
+            b.0.extend([
+                vertex(mm(p00), n00, PVC.0, 0.),
+                vertex(mm(p10), n10, PVC.0, 0.),
+                vertex(mm(p11), n11, PVC.0, 0.),
+                vertex(mm(p00), n00, PVC.0, 0.),
+                vertex(mm(p11), n11, PVC.0, 0.),
+                vertex(mm(p01), n01, PVC.0, 0.),
+            ]);
+        }
+    }
+    // Expanded upper socket bell & hollow dark mist bore at the 45° outlet tip.
+    let (sa, ca) = max_ang.sin_cos();
+    let tip_center = [bend_cx + bend_r * ca, bend_cy + bend_r * sa, 0.];
+    let tip_axis = [-sa, ca, 0.];
+    let bell_r = 59.5;
+    section(b, tip_center, tip_axis, [[duct_r, 0.], [bell_r, 3.]], 32, PVC_SHADE);
+    section(b, tip_center, tip_axis, [[bell_r, 3.], [bell_r, 42.]], 32, PVC);
+    section(b, tip_center, tip_axis, [[bell_r, 42.], [inner_r, 42.]], 32, PVC_SHADE);
+    section(b, tip_center, tip_axis, [[inner_r, 42.], [inner_r, 12.]], 32, DARK);
+    section(b, tip_center, tip_axis, [[inner_r, 12.], [0., 12.]], 32, DARK);
+
+    // 6. Front face (+Z): water-level circular sight glass & MM-500S nameplate plaque.
+    let win = [0., 68., 120.];
+    section(b, win, Z, [[24., 0.], [24., 5.]], 24, LATCH);
+    section(b, win, Z, [[24., 5.], [17., 5.]], 24, LATCH);
+    section(b, win, Z, [[17., 4.], [0., 4.]], 24, GLASS);
+    // Silver/white & dark-grey two-tone nameplate badge.
+    block(b, [0., 6., 121.], [98., 50., 2.], DARK);
+    tile(b, [-17., 6., 122.4], 60., 44., LABEL_WHITE);
+    tile(b, [30., 6., 122.4], 32., 44., EDGE);
+    // Crisp model title bars mimicking the MM-500S label print.
+    tile(b, [-16., 16., 122.8], 46., 4., DARK);
+    tile(b, [-18., 4., 122.8], 42., 9., DARK);
+
+    // 7. Right side face (+X): blue air-intake duct with steel worm-gear clamp,
+    //    illuminated red round power switch, and lower cable gland / drain plug.
+    let intake = [235., -52., 0.];
+    section(b, intake, X, [[54., 0.], [54., 42.]], 32, NAVY);
+    section(b, intake, X, [[54., 42.], [48., 42.]], 32, NAVY_DARK);
+    section(b, intake, X, [[48., 42.], [48., 8.]], 32, DARK);
+    section(b, intake, X, [[48., 8.], [0., 8.]], 32, DARK);
+    // Stainless steel worm-gear hose clamp band + top tension screw block.
+    section(b, intake, X, [[56.2, 12.], [56.2, 24.]], 32, ALLOY);
+    block(b, [253., 6., 0.], [16., 14., 22.], ALLOY);
+    block(b, [253., 6., 14.], [10., 10., 8.], STEEL);
+    // Illuminated red round rocker power switch (upper-right).
+    let sw = [235., 66., 34.];
+    section(b, sw, X, [[15., 0.], [15., 5.]], 18, DARK);
+    section(b, sw, X, [[11., 5.], [11., 9.]], 18, SWITCH_RED);
+    section(b, sw, X, [[11., 9.], [0., 9.]], 18, SWITCH_RED);
+    // Lower-front waterproof cable gland & blue drain cap.
+    let gland = [235., -112., 76.];
+    section(b, gland, X, [[13., 0.], [13., 8.]], 12, DARK);
+    section(b, gland, X, [[9., 8.], [9., 16.]], 12, PLUG_BLUE);
+    section(b, gland, X, [[9., 16.], [0., 16.]], 12, PLUG_BLUE);
+
+    // 8. Rear face (-Z): recessed vertical plumbing bay with white Water Inlet
+    //    (external tank hose fitting) & dark-grey Overflow Outlet bulkhead nuts.
+    block(b, [0., -24., -121.], [72., 166., 4.], NAVY_DARK);
+    // Upper Water Inlet (dark hex bulkhead nut + white PVC threaded connector).
+    let inlet = [0., 18., -122.];
+    section(b, inlet, REAR, [[22., 0.], [22., 10.]], 6, EDGE);
+    section(b, inlet, REAR, [[22., 10.], [13., 10.]], 6, EDGE);
+    section(b, inlet, REAR, [[13., 10.], [13., 22.]], 16, PVC);
+    section(b, inlet, REAR, [[13., 22.], [7., 22.]], 16, PVC_SHADE);
+    section(b, inlet, REAR, [[7., 22.], [0., 22.]], 16, DARK);
+    // Lower Overflow / Drain Outlet (dark hex bulkhead nut + dark barb fitting).
+    let drain = [0., -70., -122.];
+    section(b, drain, REAR, [[21., 0.], [21., 10.]], 6, EDGE);
+    section(b, drain, REAR, [[21., 10.], [13., 10.]], 6, EDGE);
+    section(b, drain, REAR, [[13., 10.], [13., 20.]], 16, DARK);
+    section(b, drain, REAR, [[13., 20.], [8., 20.]], 16, EDGE);
+    section(b, drain, REAR, [[8., 20.], [0., 20.]], 16, DARK);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -523,6 +825,8 @@ mod tests {
             (xenon, 0.55, 0.19, 0.100),
             (blinder4, 0.54, 0.28, 0.119),
             (matrix, 0.57, 0.215, 0.098),
+            (smoke, 0.262, 0.102, 0.0),
+            (mm500s, 0.554, 0.165, 0.0),
         ] {
             let mut b = Batch::default();
             build(&mut b);

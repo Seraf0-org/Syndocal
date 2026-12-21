@@ -68,6 +68,9 @@ impl Batch {
         }
     }
     pub fn tube(&mut self, a: V, b: V, r: f32, color: V, steps: u32) {
+        self.tube_mat(a, b, r, color, 0., steps);
+    }
+    pub fn tube_mat(&mut self, a: V, b: V, r: f32, color: V, material: f32, steps: u32) {
         let axis = unit(sub(b, a));
         let u = unit(cross(axis, if axis[1].abs() > 0.95 { Z } else { Y }));
         let v = cross(axis, u);
@@ -79,7 +82,7 @@ impl Batch {
                 [add(a, prev), add(b, prev), add(b, next), add(a, next)],
                 unit(add(prev, next)),
                 color,
-                0.,
+                material,
             );
             prev = next;
         }
@@ -96,22 +99,23 @@ impl Batch {
             )
         };
         for sign in [-1., 1.] {
-            self.tube(at(0., sign), at(1., sign), r, STEEL, 10);
+            self.tube_mat(at(0., sign), at(1., sign), r, STEEL, 6., 10);
         }
         let bays = (len / (width * 0.87)).ceil().clamp(1., 160.) as usize;
         let mut sign = 1.;
         for i in 0..bays {
-            self.tube(
+            self.tube_mat(
                 at(i as f32 / bays as f32, sign),
                 at((i + 1) as f32 / bays as f32, -sign),
                 r * 0.34,
                 STEEL,
+                6.,
                 6,
             );
             sign = -sign;
         }
         for t in [0., 1.] {
-            self.tube(at(t, -1.), at(t, 1.), r * 0.55, TRIM, 6);
+            self.tube_mat(at(t, -1.), at(t, 1.), r * 0.55, TRIM, 6., 6);
         }
     }
     pub fn truss(&mut self, center: V, axis: V, side: V, length: f32, width: f32) {
@@ -127,14 +131,14 @@ impl Batch {
         };
         for (i, &a) in corners.iter().enumerate() {
             let b = corners[(i + 1) % 4];
-            self.tube(p(0., a), p(1., a), (width * 0.073).min(0.028), STEEL, 8);
+            self.tube_mat(p(0., a), p(1., a), (width * 0.073).min(0.028), STEEL, 6., 8);
             for t in [0., 1.] {
-                self.tube(p(t, a), p(t, b), width * 0.044, STEEL, 6);
+                self.tube_mat(p(t, a), p(t, b), width * 0.044, STEEL, 6., 6);
             }
             for j in 0..bays {
                 let t = (j + j % 2) as f32 / bays as f32;
                 let u = (j + 1 - j % 2) as f32 / bays as f32;
-                self.tube(p(t, a), p(u, b), (width * 0.035).min(0.015), TRIM, 5);
+                self.tube_mat(p(t, a), p(u, b), (width * 0.035).min(0.015), TRIM, 6., 5);
             }
         }
     }
@@ -150,7 +154,7 @@ pub struct Stage {
 }
 impl Stage {
     pub fn new(scene: &VisualizerScene, demo: bool, style: &crate::structure::Style) -> Self {
-        use crate::structure::{Post, Support};
+        use crate::structure::{DeckStyle, Post, RiserStyle, Support};
         let mut posts = Vec::new();
         let mut room = crate::room::Room::default();
         let mut mesh = Batch::default();
@@ -170,11 +174,12 @@ impl Stage {
                     mesh.block(add(p, [x, 0.47, 0.]), [0.042, 0.025, 0.38], TRIM, 0., 0.);
                     for z in [-0.162, 0.162] {
                         mesh.block(add(p, [x, 0.504, z]), [0.038, 0.075, 0.032], TRIM, 0., 0.);
-                        mesh.tube(
+                        mesh.tube_mat(
                             add(p, [x - 0.022, 0.558, z]),
                             add(p, [x + 0.022, 0.558, z]),
                             0.043,
                             STEEL,
+                            6.,
                             12,
                         );
                     }
@@ -182,6 +187,27 @@ impl Stage {
             }
         }
         use StageObjectKind::*;
+        let has_deck = scene.stage_objects.iter().any(|o| o.kind == Stage);
+        let venue_floor = if has_deck {
+            -scene
+                .stage_objects
+                .iter()
+                .filter(|o| o.kind == Stage)
+                .map(|o| style.stage_height(o.id))
+                .fold(0.0_f32, f32::max)
+        } else {
+            0.
+        };
+        let on_stage = |pt: V| {
+            scene.stage_objects.iter().any(|o| {
+                if o.kind != Stage {
+                    return false;
+                }
+                let (s, c) = o.rotation_deg.to_radians().sin_cos();
+                let [x, _, z] = sub(pt, vec3(o.position));
+                (x * c + z * s).abs() <= o.width * 0.5 && (z * c - x * s).abs() <= o.depth * 0.5
+            })
+        };
         for o in &scene.stage_objects {
             let (w, d, a) = (o.width, o.depth, o.rotation_deg.to_radians());
             let (s, c) = a.sin_cos();
@@ -193,6 +219,7 @@ impl Stage {
                     add([0., y, 0.], add(mul(u, x), mul(v, z))),
                 )
             };
+            let frame = crate::stage_models::Frame::new(vec3(o.position), a);
             let tint = o
                 .color
                 .as_ref()
@@ -237,7 +264,14 @@ impl Stage {
                                 6.,
                                 angle,
                             );
-                            mesh.tube(add(q, mul(Y, 0.035)), add(q, mul(Y, 0.18)), 0.006, STEEL, 8);
+                            mesh.tube_mat(
+                                add(q, mul(Y, 0.035)),
+                                add(q, mul(Y, 0.18)),
+                                0.006,
+                                STEEL,
+                                6.,
+                                8,
+                            );
                             mesh.block(
                                 add(q, mul(Y, 0.18)),
                                 [0.074, 0.009, 0.074],
@@ -275,6 +309,7 @@ impl Stage {
                             },
                             flat,
                             height: if tower { top } else { top - width * 0.94 },
+                            junction: !tower,
                         }
                         .insert(&mut posts);
                     }
@@ -288,37 +323,61 @@ impl Stage {
                             (w * 9. / 16.).max(1.)
                         },
                     );
-                    let bottom = style.bottoms.get(&o.id).copied().unwrap_or(0.);
-                    let gain = if o.kind == Mask { 0.26 } else { 0.9 };
-                    room.panel(
-                        p(0., (h + bottom) * 0.5, 0.),
-                        [w, h - bottom, d],
-                        a,
-                        mul(tint.unwrap_or([1.; 3]), gain),
-                    );
-                    mesh.block(
-                        p(0., (h + bottom) * 0.5, 0.),
-                        [w, h - bottom, d],
-                        tint.map_or(SHELL, |t| mul(t, 0.19)),
-                        0.,
-                        a,
-                    );
-                    max[1] = max[1].max(h);
-                }
-                Stage | Riser => {
-                    let top = if o.kind == Riser {
-                        style.height(o.id, 0.52_f32)
+                    let floor_y = if has_deck && !on_stage(vec3(o.position)) {
+                        venue_floor
                     } else {
                         0.
                     };
-                    max[1] = max[1].max(top);
-                    let h = if o.kind == Riser {
-                        top - style.bottoms.get(&o.id).copied().unwrap_or(0.)
+                    let bottom = style.bottoms.get(&o.id).copied().unwrap_or(floor_y);
+                    let gain = if o.kind == Mask { 0.26 } else { 0.9 };
+                    room.panel(
+                        p(0., (h + bottom) * 0.5, 0.),
+                        [w, (h - bottom).max(0.05), d],
+                        a,
+                        mul(tint.unwrap_or([1.; 3]), gain),
+                    );
+                    if o.kind == Screen {
+                        crate::stage_models::led_screen(
+                            &mut mesh, &frame, w, d, bottom, h, floor_y, tint,
+                        );
                     } else {
-                        0.42
+                        crate::stage_models::pleated_drape(&mut mesh, &frame, w, d, bottom, h, tint);
+                    }
+                    max[1] = max[1].max(h);
+                }
+                Stage => {
+                    let stage_h = style.stage_height(o.id);
+                    let pos = p(0., -stage_h * 0.5, 0.);
+                    let size = [w, stage_h, d];
+                    if w.max(d) > 0.25 {
+                        room.panel(
+                            pos,
+                            size,
+                            a,
+                            tint.map_or([0.67; 3], |t| add([0.25; 3], mul(t, 0.55))),
+                        );
+                    }
+                    match style.deck_style(o.id, &o.label) {
+                        DeckStyle::Accordion => crate::stage_models::accordion_deck(
+                            &mut mesh, &frame, w, d, -stage_h, 0., tint,
+                        ),
+                        DeckStyle::Skirted => crate::stage_models::skirted_deck(
+                            &mut mesh, &frame, w, d, -stage_h, 0., tint,
+                        ),
+                    }
+                    min[1] = min[1].min(-stage_h);
+                }
+                Riser => {
+                    let floor_y = if has_deck && !on_stage(vec3(o.position)) {
+                        venue_floor
+                    } else {
+                        0.
                     };
-                    let col = tint.map_or(SHELL, |t| add(SHELL, mul(t, 0.085)));
-                    let pos = p(0., top - h / 2., 0.);
+                    let bottom = style.bottoms.get(&o.id).copied().unwrap_or(floor_y);
+                    let top = style.height(o.id, bottom + 0.52_f32);
+                    let h = (top - bottom).max(0.05);
+                    max[1] = max[1].max(top);
+                    let pos = p(0., bottom + h * 0.5, 0.);
                     let size = [w, h, d];
                     if w.max(d) > 0.25 {
                         room.panel(
@@ -328,38 +387,36 @@ impl Stage {
                             tint.map_or([0.67; 3], |t| add([0.25; 3], mul(t, 0.55))),
                         );
                     }
-                    mesh.block(pos, size, col, 1., a);
-                    if demo {
-                        // Black skirt, a metal lip and individual deck panels.
-                        mesh.block(p(0., top - 0.045, d / 2.), [w, 0.045, 0.022], TRIM, 6., a);
-                        for i in 0..w.ceil() as i32 {
-                            let x = i as f32 - w / 2. + 0.14;
-                            mesh.block(
-                                p(x, top - 0.048, d / 2. + 0.012),
-                                [0.014, 0.014, 0.01],
-                                STEEL,
-                                6.,
-                                a,
-                            );
+                    match style.riser_style(o.id, &o.label) {
+                        RiserStyle::Accordion => crate::stage_models::accordion_deck(
+                            &mut mesh, &frame, w, d, bottom, top, tint,
+                        ),
+                        RiserStyle::Skirted => crate::stage_models::skirted_deck(
+                            &mut mesh, &frame, w, d, bottom, top, tint,
+                        ),
+                        RiserStyle::Console => crate::stage_models::mixing_console(
+                            &mut mesh, &frame, w, d, bottom, top,
+                        ),
+                        RiserStyle::Speaker => {
+                            crate::stage_models::pa_speaker(&mut mesh, &frame, w, d, bottom, top)
+                        }
+                        RiserStyle::Subwoofer => {
+                            crate::stage_models::subwoofer(&mut mesh, &frame, w, d, bottom, top)
+                        }
+                        RiserStyle::Stairs => {
+                            crate::stage_models::stage_stairs(&mut mesh, &frame, w, d, bottom, top)
+                        }
+                        RiserStyle::Mist => {
+                            crate::stage_models::ultrasonic_mist(&mut mesh, &frame, bottom)
                         }
                     }
                 }
             }
         }
-        let has_deck = scene.stage_objects.iter().any(|o| o.kind == Stage);
         for post in &mut posts {
             // Stage top is Y=0. Beyond its footprint the venue floor is lower.
-            if has_deck
-                && !scene.stage_objects.iter().any(|o| {
-                    if o.kind != Stage {
-                        return false;
-                    }
-                    let (s, c) = o.rotation_deg.to_radians().sin_cos();
-                    let [x, _, z] = sub(post.foot, vec3(o.position));
-                    (x * c + z * s).abs() <= o.width * 0.5 && (z * c - x * s).abs() <= o.depth * 0.5
-                })
-            {
-                post.foot[1] = if demo { -0.48 } else { -0.42 };
+            if has_deck && !on_stage(post.foot) {
+                post.foot[1] = venue_floor;
                 post.height -= post.foot[1];
             }
             post.draw(&mut mesh);
@@ -400,15 +457,14 @@ impl Stage {
         let span = sub(max, min);
         let scale = span[0].max(span[2]).max(span[1] * 1.6).max(6.);
         if !demo || !has_deck {
-            let floor = if has_deck { -0.42 } else { 0. };
             room.panel(
-                [center[0], floor - 0.09, center[2]],
+                [center[0], venue_floor - 0.09, center[2]],
                 [scale * 1.35, 0.18, scale * 1.35],
                 0.,
                 [0.46; 3],
             );
             mesh.block(
-                [center[0], floor - 0.09, center[2]],
+                [center[0], venue_floor - 0.09, center[2]],
                 [scale * 1.35, 0.18, scale * 1.35],
                 SHELL,
                 1.,
@@ -416,8 +472,9 @@ impl Stage {
             );
         }
         if demo {
+            let floor_center = venue_floor - 0.07;
             room.panel([0., 4.25, -5.5], [20., 9.5, 0.08], 0., [0.22; 3]);
-            room.panel([0., -0.55, 0.], [39., 0.14, 30.], 0., [0.35; 3]);
+            room.panel([0., floor_center, 0.], [39., 0.14, 30.], 0., [0.35; 3]);
             // Overlapping pleats of a matte black upstage drape.
             for i in 0..360 {
                 let corner = |j: i32, y: f32| {
@@ -428,8 +485,8 @@ impl Stage {
                         -5.5 + 0.087 * (x * 16.8 + 0.12 * y).sin() + 0.035 * (x * 5.1).sin(),
                     ]
                 };
-                let a = corner(i, -0.5);
-                let b = corner(i + 1, -0.5);
+                let a = corner(i, venue_floor);
+                let b = corner(i + 1, venue_floor);
                 mesh.quad(
                     [a, b, corner(i + 1, 9.), corner(i, 9.)],
                     unit(cross(sub(b, a), Y)),
@@ -438,7 +495,7 @@ impl Stage {
                 );
             }
             mesh.block(
-                [0., -0.55, 0.],
+                [0., floor_center, 0.],
                 [39., 0.14, 30.],
                 [0.015, 0.017, 0.021],
                 1.,

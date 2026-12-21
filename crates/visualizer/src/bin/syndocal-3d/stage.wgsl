@@ -365,11 +365,12 @@ fn ambient(pixel:vec2f)->f32 {
     return 1.-min(0.73,obscured*0.077);
 }
 @fragment fn screen_fs(@builtin(position) pixel:vec4f)->@location(0) vec4f {
-    let uv=pixel.xy/cam.frame.xy;
-    let base=textureLoad(hdr,vec2i(pixel.xy),0);
+    let local=pixel.xy-vec2f(cam.forward.w,cam.env.z);
+    let uv=local/cam.frame.xy;
+    let base=textureLoad(hdr,vec2i(local),0);
     let bg=select(vec3f(0.0016,0.0035,0.008),vec3f(0.055,0.068,0.091)*(0.48+uv.y),cam.env.x>1.5);
     var surface=base.rgb;
-    if base.a>0. && (cam.env.x>0.5 || base.a<1.5) {surface*=ambient(pixel.xy);}
+    if base.a>0. && (cam.env.x>0.5 || base.a<1.5) {surface*=ambient(local);}
     var c=select(bg,surface,base.a>0.)+lights(uv);
     var halo=textureSampleLevel(glow,filter_sampler,uv,0.).rgb*0.18;
     let wide=textureSampleLevel(halo_tex,filter_sampler,uv,0.).rgb;
@@ -389,7 +390,7 @@ fn ambient(pixel:vec2f)->f32 {
         let p=view(cam.selection.xyz);
         if p.z>NEAR {
             let screen=(0.5+vec2f(0.5,-0.5)*p.xy/p.z)*cam.frame.xy;
-            let delta=abs(pixel.xy-screen);
+            let delta=abs(local-screen);
             let ring=abs(length(delta)-clamp(0.16*cam.frame.y/(cam.up.w*p.z),13.,65.));
             let mark=min(ring,select(20.,min(delta.x,delta.y),max(delta.x,delta.y)<5.));
             c=mix(c,vec3f(0.002),1.-smoothstep(1.4,2.6,mark));
@@ -398,4 +399,10 @@ fn ambient(pixel:vec2f)->f32 {
     }
     if cam.env.w>0.5 {c=pow(c,vec3f(1./2.2));}
     return vec4f(c,1.);
+}
+
+@group(0) @binding(0) var ui_tex:texture_2d<f32>;
+@vertex fn ui_vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {return triangle(i);}
+@fragment fn ui_fs(@builtin(position) pixel:vec4f)->@location(0) vec4f {
+    return textureLoad(ui_tex,vec2i(pixel.xy),0);
 }

@@ -23,8 +23,15 @@ pub struct Gpu {
     poses: Buffer,
     bloom: RenderPipeline,
     blur: RenderPipeline,
+    ui: RenderPipeline,
+    ui_layer: Option<UiLayer>,
     targets: Option<Targets>,
     output: TextureFormat,
+}
+struct UiLayer {
+    dims: [u32; 2],
+    texture: Texture,
+    bind: BindGroup,
 }
 struct Targets {
     dims: [u32; 2],
@@ -182,6 +189,31 @@ impl Gpu {
         let blur = pipeline(&device, &shader, "blur", HDR, &[]);
         let poses = buffer(&device, 4096, BufferUsages::VERTEX);
         let post = pipeline(&device, &shader, "screen", output, &[]);
+        let ui = device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("ui"),
+            layout: None,
+            vertex: VertexState {
+                module: &shader,
+                entry_point: Some("ui_vs"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(FragmentState {
+                module: &shader,
+                entry_point: Some("ui_fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(ColorTargetState {
+                    format: output,
+                    blend: Some(BlendState::ALPHA_BLENDING),
+                    write_mask: ColorWrites::ALL,
+                })],
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        });
         let camera = buffer(
             &device,
             std::mem::size_of::<Camera>() as u64,
@@ -208,6 +240,8 @@ impl Gpu {
             poses,
             bloom,
             blur,
+            ui,
+            ui_layer: None,
             targets: None,
             output,
         })
@@ -381,14 +415,80 @@ impl Gpu {
         }
     }
 
-    pub fn render(
+    pub fn upload_ui(&mut self, dims: [u32; 2], rgba: &[u8]) {
+        if dims[0] == 0 || dims[1] == 0 {
+            return;
+        }
+        let format = if self.output.is_srgb() {
+            TextureFormat::Rgba8UnormSrgb
+        } else {
+            TextureFormat::Rgba8Unorm
+        };
+        if self.ui_layer.as_ref().is_none_or(|l| l.dims != dims) {
+            let tex = self.device.create_texture(&TextureDescriptor {
+                label: Some("UI Overlay"),
+                size: Extent3d {
+                    width: dims[0],
+                    height: dims[1],
+                    depth_or_array_layers: 1,
+                },
+                dimension: TextureDimension::D2,
+                format,
+                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+                mip_level_count: 1,
+                sample_count: 1,
+                view_formats: &[],
+            });
+            let view = tex.create_view(&Default::default());
+            let bind = self.device.create_bind_group(&BindGroupDescriptor {
+                label: Some("UI Bind"),
+                layout: &self.ui.get_bind_group_layout(0),
+                entries: &[BindGroupEntry {
+                    binding: 0,
+                    resource: BindingResource::TextureView(&view),
+                }],
+            });
+            self.ui_layer = Some(UiLayer {
+                dims,
+                texture: tex,
+                bind,
+            });
+        }
+        if let Some(layer) = &self.ui_layer {
+            self.queue.write_texture(
+                TexelCopyTextureInfo {
+                    texture: &layer.texture,
+                    mip_level: 0,
+                    origin: Origin3d::ZERO,
+                    aspect: TextureAspect::All,
+                },
+                rgba,
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(dims[0] * 4),
+                    rows_per_image: Some(dims[1]),
+                },
+                Extent3d {
+                    width: dims[0],
+                    height: dims[1],
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+    }
+
+    pub fn render_with_ui(
         &mut self,
         out: &TextureView,
+        viewport: [u32; 4],
         mut camera: Camera,
         lights: &mut [Light],
         rig: &crate::rig::Rig,
+        draw_ui: bool,
     ) {
-        let dims = [camera[4][0] as u32, camera[4][1] as u32];
+        let dims = [viewport[2].max(1), viewport[3].max(1)];
+        camera[3][3] = viewport[0] as f32;
+        camera[5][2] = viewport[1] as f32;
         let (indirect, active) = rig.room.sample(lights, camera[4][3]);
         camera[5][1] = active as f32;
         if active > 0 {
@@ -476,6 +576,16 @@ impl Gpu {
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
+            if index == 5 {
+                pass.set_viewport(
+                    viewport[0] as f32,
+                    viewport[1] as f32,
+                    dims[0] as f32,
+                    dims[1] as f32,
+                    0.,
+                    1.,
+                );
+            }
             match index {
                 0 => {
                     pass.set_vertex_buffer(0, self.scene.slice(..));
@@ -493,6 +603,26 @@ impl Gpu {
                     }
                 }
                 _ => pass.draw(0..3, 0..1),
+            }
+        }
+        if draw_ui {
+            if let Some(layer) = &self.ui_layer {
+                let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                    label: Some("UI Pass"),
+                    color_attachments: &[Some(RenderPassColorAttachment {
+                        view: out,
+                        resolve_target: None,
+                        ops: Operations {
+                            load: LoadOp::Load,
+                            store: StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.ui);
+                pass.set_bind_group(0, &layer.bind, &[]);
+                pass.draw(0..3, 0..1);
             }
         }
         self.queue.submit(Some(encoder.finish()));

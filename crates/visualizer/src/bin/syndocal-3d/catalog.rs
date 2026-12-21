@@ -29,6 +29,10 @@ pub enum Kind {
     Bar,
     MegaBar,
     PinSpot,
+    Mega64Ep,
+    Mega64Plus,
+    Smoke,
+    UltrasonicMist,
     MiniBeam,
 }
 pub struct Model {
@@ -64,6 +68,10 @@ impl Kind {
         Self::Bar,
         Self::MegaBar,
         Self::PinSpot,
+        Self::Mega64Ep,
+        Self::Mega64Plus,
+        Self::Smoke,
+        Self::UltrasonicMist,
         Self::MiniBeam,
     ];
     pub fn spec(self) -> Model {
@@ -162,6 +170,38 @@ impl Kind {
                 0.,
                 0.339,
             ),
+            Self::Mega64Ep => (
+                "MEGA 64 Profile EP",
+                0.052,
+                0.095,
+                [0.128, 0.132, 0.056],
+                0.,
+                0.37,
+            ),
+            Self::Mega64Plus => (
+                "MEGA 64 Profile Plus",
+                0.052,
+                0.095,
+                [0.128, 0.132, 0.056],
+                0.,
+                0.37,
+            ),
+            Self::Smoke => (
+                "Smoke / Hazer",
+                0.168,
+                0.012,
+                [0.132, 0.155, 0.168],
+                0.,
+                0.56,
+            ),
+            Self::UltrasonicMist => (
+                "MM-500S Ultrasonic Mist",
+                0.125,
+                0.055,
+                [0.277, 0.295, 0.145],
+                0.,
+                0.78,
+            ),
             Self::Saber => (
                 "Saber Spot RGBW",
                 0.084,
@@ -241,6 +281,10 @@ impl Kind {
             Self::Par => fixed::par_split(&mut b, &mut c),
             Self::MegaParEp => fixed::megapar(&mut b, &mut c, false),
             Self::MegaParPlus => fixed::megapar(&mut b, &mut c, true),
+            Self::Mega64Ep => fixed::mega64(&mut b, &mut c, false),
+            Self::Mega64Plus => fixed::mega64(&mut b, &mut c, true),
+            Self::Smoke => arrays::smoke(&mut c),
+            Self::UltrasonicMist => arrays::mm500s(&mut c),
             Self::Saber => fixed::saber(&mut b, &mut c),
             Self::Fresnel => fixed::fresnel(&mut b, &mut c),
             Self::Profile => fixed::profile(&mut b, &mut c),
@@ -262,6 +306,9 @@ impl Kind {
     pub fn laser(self) -> bool {
         matches!(self, Self::Laser | Self::F3200)
     }
+    pub fn is_effect(self) -> bool {
+        matches!(self, Self::Smoke | Self::UltrasonicMist)
+    }
     pub fn fork(self) -> bool {
         self.spec().base > 0.
             || matches!(
@@ -269,6 +316,8 @@ impl Kind {
                 Self::Par
                     | Self::MegaParEp
                     | Self::MegaParPlus
+                    | Self::Mega64Ep
+                    | Self::Mega64Plus
                     | Self::Saber
                     | Self::PinSpot
                     | Self::Fresnel
@@ -290,12 +339,38 @@ impl Kind {
             let any = |terms: &[&str]| terms.iter().any(|t| compact.contains(t));
             Some(if any(&["f3200a", "f3200laser"]) {
                 Self::F3200
+            } else if any(&["mega64profileplus", "mega64plus"])
+                || (any(&["mega64"]) && value.contains('+'))
+            {
+                Self::Mega64Plus
+            } else if any(&["mega64profileep", "mega64ep", "mega64profile", "mega64"]) {
+                Self::Mega64Ep
             } else if any(&["megaparprofileplus", "megaparplus", "megaprofileplus"])
                 || (any(&["megapar"]) && value.contains('+'))
             {
                 Self::MegaParPlus
             } else if any(&["megaparprofileep", "megaparep", "megaparprofile"]) {
                 Self::MegaParEp
+            } else if any(&[
+                "mm500",
+                "ultrasonic",
+                "mist",
+                "seikogiken",
+                "超音波",
+                "ミスト",
+                "星光",
+            ]) {
+                Self::UltrasonicMist
+            } else if any(&[
+                "smoke",
+                "hazer",
+                "fogger",
+                "fogmachine",
+                "スモーク",
+                "ヘイズ",
+                "フォグ",
+            ]) {
+                Self::Smoke
             } else if any(&["megabarrgba", "megabar"]) {
                 Self::MegaBar
             } else if any(&["pinspot"]) {
@@ -438,6 +513,11 @@ mod tests {
         for (name, k) in [
             ("MEGA PAR Profile EP", MegaParEp),
             ("MegaPar Profile Plus", MegaParPlus),
+            ("MEGA 64 Profile EP", Mega64Ep),
+            ("MEGA 64 Profile Plus", Mega64Plus),
+            ("1 channel smoke", Smoke),
+            ("Seiko Giken MM-500S", UltrasonicMist),
+            ("超音波ミスト", UltrasonicMist),
             ("Mini Spot 30W", MiniSpot),
             ("SaberSpot", Saber),
             ("Encore FR50Z", Fresnel),

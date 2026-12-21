@@ -537,6 +537,20 @@ pub fn beam(base: &mut Batch, fork: &mut Batch, head: &mut Batch) {
     }
 }
 
+/// Size of the 150 W beam spot against the big beam it shares its bodywork with.
+pub const MINI_BEAM: f32 = 0.47;
+
+pub fn mini_beam(base: &mut Batch, fork: &mut Batch, head: &mut Batch) {
+    beam(base, fork, head);
+    for part in [base, fork, head] {
+        for v in &mut part.0 {
+            for d in &mut v[..3] {
+                *d *= MINI_BEAM;
+            }
+        }
+    }
+}
+
 fn cell(b: &mut Batch, p: V, radius: f32) {
     turn(
         b,
@@ -716,6 +730,15 @@ mod tests {
             (mini_spot as Builder, 0.214, 0.075, 0.050, 0.088, 0.014, 1),
             (mini_gobo, 0.188, 0.081, 0.0521, 0.088, 0.014, 1),
             (beam, 0.460, 0.238, 0.140, 0.250, 0.048, 1),
+            (
+                mini_beam,
+                0.460 * MINI_BEAM,
+                0.238 * MINI_BEAM,
+                0.140 * MINI_BEAM,
+                0.250 * MINI_BEAM,
+                0.048 * MINI_BEAM,
+                1,
+            ),
             (wash7, 0.276, 0.081, 0.0941, 0.128, 0.029, 7),
             (tilt_bar, 0.190, 0.075, 0.4461, 0.090, 0.024, 10),
         ] {

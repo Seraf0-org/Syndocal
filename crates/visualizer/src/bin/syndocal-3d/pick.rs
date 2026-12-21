@@ -197,6 +197,7 @@ pub fn hit(camera: Camera, mouse: [f32; 2], show: &Show, stage: &Stage) -> Optio
                 let w = match kind {
                     Kind::MiniSpot => 0.083,
                     Kind::MiniGobo => 0.089,
+                    Kind::MiniBeam => 0.131,
                     Kind::Wash7 => 0.167,
                     Kind::TiltBar => 0.5,
                     _ => 0.278,

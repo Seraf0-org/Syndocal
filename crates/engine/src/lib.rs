@@ -46148,7 +46148,10 @@ impl EngineRuntime {
     }
 
     fn start_timeline_runtime(&mut self, timeline_id: TimelineId) -> Result<(), String> {
-        self.start_timeline_runtime_at(timeline_id, 0)
+        self.start_timeline_runtime_at(timeline_id, 0)?;
+        // DJ Link starts rebuild in their own publication cycle.
+        self.rebuild_effect_activations(Instant::now());
+        Ok(())
     }
 
     fn start_timeline_runtime_at(
@@ -46236,7 +46239,11 @@ impl EngineRuntime {
         }
         self.invalidate_timeline_transport_authority()?;
         self.timeline_bank = bank;
-        self.install_timeline_bank_entry(target, runtime_events, false, 0)
+        self.install_timeline_bank_entry(target, runtime_events, false, 0)?;
+        // The per-event effect ranges are indexed by the outgoing Timeline's
+        // events; kept, they would hand the new events someone else's effects.
+        self.rebuild_effect_activations(Instant::now());
+        Ok(())
     }
 
     fn start_dj_link_timeline_runtime_at(
@@ -131937,6 +131944,75 @@ mod tests {
         assert_eq!(runtime.timeline_id, TimelineId(1));
         assert_eq!(chase_holders(&runtime), vec![20]);
         assert_eq!(chase_dimmer(&mut runtime), 64);
+    }
+
+    #[test]
+    fn switching_timelines_gives_each_event_its_own_scene_effects() {
+        // The two songs place the scenes in opposite order, so ranges kept from
+        // the first one would run the other scene's effect.
+        let switched_scene = |command: EngineCommand| {
+            let mut runtime = runtime_with_lfo_effects(&[]);
+            const_effect_cue(&mut runtime, 1, 101, 10_000);
+            const_effect_cue(&mut runtime, 2, 102, 50_000);
+            runtime.timeline_layers = vec![timeline_test_layer(
+                10,
+                0,
+                false,
+                false,
+                false,
+                TimelineLayerKind::Lighting,
+            )];
+            runtime.timeline_events = vec![
+                timeline_test_event(10, 2, 0, 10, 1_000, 1),
+                timeline_test_event(20, 1, 1_000, 10, 1_000, 1),
+            ];
+            runtime.recompute_timeline_event_layers().unwrap();
+            let mut second = runtime.authored_timeline_snapshot();
+            second.id = TimelineId(2);
+            second.label = "second".to_string();
+            runtime.timeline_events = vec![
+                timeline_test_event(10, 1, 0, 10, 1_000, 1),
+                timeline_test_event(20, 2, 1_000, 10, 1_000, 1),
+            ];
+            runtime.recompute_timeline_event_layers().unwrap();
+            let mut first = runtime.authored_timeline_snapshot();
+            first.id = TimelineId(1);
+            first.label = "first".to_string();
+            runtime.timeline_id = TimelineId(1);
+            runtime.timeline_label = first.label.clone();
+            runtime.timeline_bank = vec![first, second];
+            runtime.rebuild_effect_activations(Instant::now());
+
+            runtime.apply_command(command);
+            assert_eq!(runtime.last_error, None);
+            assert_eq!(runtime.timeline_id, TimelineId(2));
+            timecode(&mut runtime, 0);
+            timecode(&mut runtime, 20);
+            runtime
+                .active_effect_activation_indices
+                .iter()
+                .map(|index| {
+                    let activation = &runtime.effect_activations[*index];
+                    let Some(RuntimeEffectActivationKey::Timeline { cue_id, .. }) = activation.key
+                    else {
+                        panic!("only the Timeline runs effects here");
+                    };
+                    (cue_id, activation.effect.id)
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            switched_scene(EngineCommand::SelectTimeline {
+                selector: TimelineSelector::Id(TimelineId(2)),
+            }),
+            vec![(2, 102)]
+        );
+        assert_eq!(
+            switched_scene(EngineCommand::StartTimeline {
+                timeline_id: TimelineId(2),
+            }),
+            vec![(2, 102)]
+        );
     }
 
     #[test]

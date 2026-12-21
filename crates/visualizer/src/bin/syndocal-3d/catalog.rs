@@ -29,6 +29,7 @@ pub enum Kind {
     Bar,
     MegaBar,
     PinSpot,
+    MiniBeam,
 }
 pub struct Model {
     pub name: &'static str,
@@ -63,6 +64,7 @@ impl Kind {
         Self::Bar,
         Self::MegaBar,
         Self::PinSpot,
+        Self::MiniBeam,
     ];
     pub fn spec(self) -> Model {
         let (name, lens, radius, half, base, distance) = match self {
@@ -107,6 +109,19 @@ impl Kind {
                 0.373,
             ),
             Self::Beam => ("Moving Beam", 0.238, 0.074, [0.14, 0.14, 0.238], 0.46, 1.),
+            // 330 x 230 x 150 mm: the big beam's bodywork at 47 %.
+            Self::MiniBeam => (
+                "150W Mini Beam Spot",
+                0.238 * moving::MINI_BEAM,
+                0.074 * moving::MINI_BEAM,
+                [
+                    0.14 * moving::MINI_BEAM,
+                    0.14 * moving::MINI_BEAM,
+                    0.238 * moving::MINI_BEAM,
+                ],
+                0.46 * moving::MINI_BEAM,
+                moving::MINI_BEAM,
+            ),
             Self::Wash7 => (
                 "Wash · 7 LED",
                 0.081,
@@ -220,6 +235,7 @@ impl Kind {
             Self::MiniSpot => moving::mini_spot(&mut a, &mut b, &mut c),
             Self::MiniGobo => moving::mini_gobo(&mut a, &mut b, &mut c),
             Self::Beam => moving::beam(&mut a, &mut b, &mut c),
+            Self::MiniBeam => moving::mini_beam(&mut a, &mut b, &mut c),
             Self::Wash7 => moving::wash7(&mut a, &mut b, &mut c),
             Self::TiltBar => moving::tilt_bar(&mut a, &mut b, &mut c),
             Self::Par => fixed::par_split(&mut b, &mut c),
@@ -299,6 +315,8 @@ impl Kind {
                 Self::Strongpoint
             } else if any(&["minispot30", "minispot", "ミニスポット"]) {
                 Self::MiniSpot
+            } else if any(&["150wmovinghead", "150wminibeamspot"]) {
+                Self::MiniBeam
             } else if any(&["minimovingheadgobo", "minigobo", "私物ムービング"]) {
                 Self::MiniGobo
             } else if any(&[
@@ -427,6 +445,7 @@ mod tests {
             ("Mini Moving Head Gobo Light", MiniGobo),
             ("F3200A", F3200),
             ("MegaBar RGBA", MegaBar),
+            ("150W Moving Head Light", MiniBeam),
             ("Moving Beam", Beam),
             ("Wash 7x12w", Wash7),
             ("LED matrix", Matrix),

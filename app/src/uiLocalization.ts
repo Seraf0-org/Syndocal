@@ -3518,8 +3518,8 @@ const japaneseText: Record<string, string> = {
   "Official-manual channel maps for the university's eight primary fixtures, with every documented DMX mode.":
     "大学で主に使う8灯体について、公式マニュアルに記載された全DMXモードのチャンネルマップです。",
   "Personal rig": "私物リグ",
-  "Source-matched channel maps for the four user-owned fixtures supplied via Daslight files and hardware manuals, including every documented or embedded mode.":
-    "Daslightファイルと灯体マニュアルから照合した私物4灯体のチャンネルマップです。記載・収録されている全モードを含みます。",
+  "Source-matched channel maps for the five user-owned fixtures supplied via Daslight files and hardware manuals, including every documented or embedded mode.":
+    "Daslightファイルと灯体マニュアルから照合した私物5灯体のチャンネルマップです。記載・収録されている全モードを含みます。",
   "University fixture modes are manual-verified, and personal fixture modes are matched to the supplied Daslight files and manual pages. Confirm the fixture manual before using generic common-rig layouts.":
     "大学灯体はマニュアル照合済み、私物灯体は提供されたDaslightファイルとマニュアルページに照合済みです。汎用標準リグのレイアウトを使う場合は灯体マニュアルも確認してください。",
   Verified: "検証済み",

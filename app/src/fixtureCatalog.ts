@@ -104,7 +104,7 @@ const verifiedFixtureCategories: readonly VerifiedFixtureCategoryDefinition[] = 
   {
     id: "personal-rig",
     name: "Personal rig",
-    description: "Source-matched channel maps for the four user-owned fixtures supplied via Daslight files and hardware manuals, including every documented or embedded mode.",
+    description: "Source-matched channel maps for the five user-owned fixtures supplied via Daslight files and hardware manuals, including every documented or embedded mode.",
   },
   { id: "par-wash", name: "PAR / Wash", description: "Additive color layouts for budget PAR cans and wash lights." },
   { id: "moving-heads", name: "Moving heads", description: "Common RGBW wash and spot channel layouts with position and optics controls." },
@@ -489,6 +489,20 @@ export const personalRigProfiles: VerifiedFixtureProfileSummary[] = [
     ],
   ),
   personalRigProfile(
+    "personal-150w-moving-head-light-12ch",
+    "150W Moving Head Light",
+    "150W Moving Head Light",
+    "12-channel",
+    12,
+    "User-supplied 150W Moving Head Light (Mini Beam Spot LED) manual channel map",
+    false,
+    [
+      s("Pan"), s("Tilt"), e("PanTiltSpeed"), d, shutter,
+      e("Color1"), e("Gobo1"), e("Prism1"),
+      e("Generic: Auto / Sound Program"), e("Generic: Reset"),
+    ],
+  ),
+  personalRigProfile(
     "personal-f3200a-laser-6ch",
     "F3200A Laser",
     "F3200A Laser",
@@ -540,8 +554,8 @@ export const personalRigProfiles: VerifiedFixtureProfileSummary[] = [
   ),
 ];
 
-export const personalRigFixtureCount = 4;
-export const personalRigModeCount = 18;
+export const personalRigFixtureCount = 5;
+export const personalRigModeCount = 19;
 
 if (personalRigProfiles.length !== personalRigModeCount) {
   throw new Error(`Personal rig pack must contain ${personalRigModeCount} modes`);
@@ -630,7 +644,7 @@ export const previewVerifiedProfiles: VerifiedFixtureProfileSummary[] = [
   ...genericVerifiedProfiles,
 ];
 
-export const verifiedFixtureProfileCount = 118;
+export const verifiedFixtureProfileCount = 119;
 export const verifiedFixtureCategoryCount = 8;
 
 if (previewVerifiedProfiles.length !== verifiedFixtureProfileCount) {

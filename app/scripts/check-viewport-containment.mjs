@@ -78,10 +78,10 @@ function responsiveTopbarIsUsable(state) {
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const appRoot = resolve(scriptDir, "..");
-const verifiedGenericProfileCount = 118;
-const verifiedGenericCategoryProfileCounts = [40, 18, 20, 12, 13, 5, 3, 7];
+const verifiedGenericProfileCount = 119;
+const verifiedGenericCategoryProfileCounts = [40, 19, 20, 12, 13, 5, 3, 7];
 const verifiedGenericCategoryCount = verifiedGenericCategoryProfileCounts.length;
-const verifiedFixtureFamilyCount = 31;
+const verifiedFixtureFamilyCount = 32;
 const largeShowMode = process.argv.includes("--large-show");
 const vjEmptyMode = process.argv.includes("--vj-empty");
 const liveAudioOnlyMode = process.argv.includes("--live-audio-only");

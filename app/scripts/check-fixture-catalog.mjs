@@ -72,20 +72,21 @@ assert.deepEqual(catalog.verifiedFixtureProfileRequest("university-mega-bar-rgba
 ]);
 assert.equal(catalog.verifiedFixtureProfileRequest("university-saber-spot-rgbw-programs-fine-12ch")?.attributes.at(-1), "Dimmer2@12:8");
 
-assert.equal(catalog.personalRigFixtureCount, 4);
-assert.equal(catalog.personalRigModeCount, 18);
-assert.equal(catalog.personalRigProfiles.length, 18);
+assert.equal(catalog.personalRigFixtureCount, 5);
+assert.equal(catalog.personalRigModeCount, 19);
+assert.equal(catalog.personalRigProfiles.length, 19);
 assert.deepEqual(
   Object.fromEntries([...new Set(catalog.personalRigProfiles.map((entry) => entry.fixture_family))]
     .map((fixture) => [fixture, catalog.personalRigProfiles.filter((entry) => entry.fixture_family === fixture).length])),
   {
     "960 sound waves strongpoint": 11,
     "Mini Moving Head Gobo Light": 2,
+    "150W Moving Head Light": 1,
     "F3200A Laser": 2,
     "RF433 Remote Controller": 3,
   },
 );
-assert.equal(new Set(catalog.personalRigProfiles.map((entry) => entry.id)).size, 18);
+assert.equal(new Set(catalog.personalRigProfiles.map((entry) => entry.id)).size, 19);
 assert.equal(catalog.personalRigProfiles.some((entry) => [entry.fixture_family, entry.name, entry.description].some((value) => value.toLowerCase().includes("wristband"))), false);
 assert.equal(catalog.personalRigProfiles.filter((entry) => entry.description.includes("deployed in DSF2026.dvc")).length, 4);
 assert.equal(catalog.personalRigProfiles.filter((entry) => entry.description.includes("hardware manual channel map")).length, 11);
@@ -122,6 +123,10 @@ assert.deepEqual(catalog.verifiedFixtureProfileRequest("personal-mini-moving-hea
   "Dimmer@8:8", "PanTiltSpeed@9:8", "Generic: Auto / Sound Program@10:8",
   "Generic: Auto Motion / Reset@11:8", "Generic: Light Strip Color / Auto@12:8",
 ]);
+assert.deepEqual(catalog.verifiedFixtureProfileRequest("personal-150w-moving-head-light-12ch")?.attributes, [
+  "Pan@1:16", "Tilt@3:16", "PanTiltSpeed@5:8", "Dimmer@6:8", "Shutter1@7:8",
+  "Color1@8:8", "Gobo1@9:8", "Prism1@10:8", "Generic: Auto / Sound Program@11:8", "Generic: Reset@12:8",
+]);
 assert.deepEqual(catalog.verifiedFixtureProfileRequest("personal-f3200a-laser-6ch")?.attributes, [
   "Generic: Light Off/On@1:8",
   "Generic: Movement Sound/Auto Control@2:8",
@@ -140,7 +145,7 @@ assert.deepEqual(catalog.verifiedFixtureProfileRequest("personal-wristband-8ch")
   "Shutter1@1:8", "ColorAdd_R@2:8", "ColorAdd_G@3:8", "ColorAdd_B@4:8",
   "Shutter2@5:8", "ColorAdd_R2@6:8", "ColorAdd_G2@7:8", "ColorAdd_B2@8:8",
 ]);
-assert.equal(catalog.verifiedFixtureProfileCount, 118);
+assert.equal(catalog.verifiedFixtureProfileCount, 119);
 assert.equal(catalog.verifiedFixtureCategoryCount, 8);
 
 assert.match(componentSource, /type="password"[\s\S]*?autocomplete="off"/, "credentials must remain an in-memory input");
@@ -170,4 +175,4 @@ const legacyCreateFunction = tauriSource.match(/fn create_custom_fixture_profile
 assert.doesNotMatch(legacyCreateFunction, /State<'_, AppState>/, "legacy custom profile create must not receive mutable app state");
 assert.match(legacyCreateFunction, /validate_custom_fixture_profile_request[\s\S]*custom_fixture_profile_from_request/, "legacy custom profile create must remain a pure preview/build compatibility command");
 
-console.log("fixture catalog helpers: 69 assertions passed");
+console.log("fixture catalog helpers: 70 assertions passed");

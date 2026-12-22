@@ -26350,6 +26350,9 @@ fn reserve_project_callback_epoch(callback_epoch: &AtomicU64) -> Result<u64, Str
 /// boundary prevents a new adapter call site from accidentally reintroducing a
 /// confirmation bypass.
 ///
+/// The one exception is `midi_live_level_command`: a mapped MIDI controller may
+/// drive live levels and blackout.
+///
 /// This match is intentionally exhaustive and has no default arm.  Adding an
 /// `EngineCommand` variant therefore fails compilation until it is classified
 /// as an R4-protected output command or an explicitly safe callback command.
@@ -26649,6 +26652,25 @@ fn external_output_command_requires_local_r4(command: &EngineCommand) -> Option<
     }
 }
 
+/// Live levels and blackout a MIDI controller may drive.
+///
+/// A mapped MIDI controller is the operator's own local desk: its master,
+/// group-submaster and blackout controls act like the on-screen ones. They only
+/// change the level of an output that is already running. Output routing,
+/// ownership and enabling stay on the local OutputControl R4 path, and OSC, DMX
+/// input and the Web Remote keep the shared classifier for every command.
+fn midi_live_level_command(command: &EngineCommand) -> bool {
+    matches!(
+        command,
+        EngineCommand::SetLightingMaster(..)
+            | EngineCommand::SetGroupSubmaster { .. }
+            | EngineCommand::SetVideoMasterOpacity(..)
+            | EngineCommand::Blackout(..)
+            | EngineCommand::SetAllBlackout(..)
+            | EngineCommand::SetVideoBlackout(..)
+    )
+}
+
 fn external_control_source_requires_local_r4(source: &str) -> bool {
     source.eq_ignore_ascii_case("DMX")
 }
@@ -26860,6 +26882,66 @@ mod legacy_output_control_route_tests {
     }
 
     #[test]
+    fn midi_drives_live_levels_and_blackout_but_not_output_routing() {
+        for command in [
+            EngineCommand::SetLightingMaster(0.5),
+            EngineCommand::SetGroupSubmaster {
+                group_id: "front".to_string(),
+                level: 0.5,
+            },
+            EngineCommand::SetVideoMasterOpacity(0.5),
+            EngineCommand::Blackout(true),
+            EngineCommand::SetAllBlackout(false),
+            EngineCommand::SetVideoBlackout(true),
+        ] {
+            assert!(midi_live_level_command(&command));
+            assert!(
+                external_output_command_requires_local_r4(&command).is_some(),
+                "other external inputs stay on the shared policy"
+            );
+        }
+        for command in [
+            EngineCommand::ClearDmxInput(1),
+            EngineCommand::SetVideoOutputEnabled {
+                output_id: 1,
+                enabled: true,
+            },
+        ] {
+            assert!(!midi_live_level_command(&command));
+        }
+
+        let harness = MediaAssetA6CommandHarness::new();
+        let callback_installed = Arc::new(AtomicBool::new(true));
+        let captured_epoch = harness.state.project_callback_epoch.load(Ordering::Acquire);
+        assert!(send_admitted_engine_command_if_callback_epoch(
+            &harness.state.engine,
+            &harness.state.project_callback_epoch,
+            &harness.state.project_transaction_active,
+            &harness.state.project_external_command_admission,
+            &callback_installed,
+            captured_epoch,
+            EngineCommand::Blackout(true),
+        ));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !harness.state.engine.snapshot().blackout {
+            assert!(
+                Instant::now() < deadline,
+                "MIDI blackout did not reach the engine"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!send_admitted_engine_command_if_callback_epoch(
+            &harness.state.engine,
+            &harness.state.project_callback_epoch,
+            &harness.state.project_transaction_active,
+            &harness.state.project_external_command_admission,
+            &callback_installed,
+            captured_epoch + 1,
+            EngineCommand::Blackout(false),
+        ));
+    }
+
+    #[test]
     fn external_semantic_predicate_table_blocks_refused_ingresses_without_engine_drift() {
         let harness = MediaAssetA6CommandHarness::new();
         let callback_installed = Arc::new(AtomicBool::new(true));
@@ -27032,6 +27114,28 @@ fn send_engine_command_if_callback_epoch(
         );
         return false;
     }
+    send_admitted_engine_command_if_callback_epoch(
+        engine,
+        callback_epoch,
+        project_transaction_active,
+        project_external_command_admission,
+        callback_installed,
+        captured_epoch,
+        command,
+    )
+}
+
+/// Send a command its ingress has already classified. The project, epoch and
+/// installation fences still apply.
+fn send_admitted_engine_command_if_callback_epoch(
+    engine: &EngineHandle,
+    callback_epoch: &Arc<AtomicU64>,
+    project_transaction_active: &Arc<AtomicBool>,
+    project_external_command_admission: &Arc<ProjectExternalCommandAdmission>,
+    callback_installed: &Arc<AtomicBool>,
+    captured_epoch: u64,
+    command: EngineCommand,
+) -> bool {
     let mutates_persistence = command.mutates_persistence_snapshot();
     let admission = Arc::clone(project_external_command_admission);
     run_if_installed_project_callback_epoch(
@@ -31085,7 +31189,12 @@ fn connect_midi_control(
             return;
         }
         let ui_values = midi_fader_input::values(&command);
-        let accepted = send_engine_command_if_callback_epoch(
+        let send = if midi_live_level_command(&command) {
+            send_admitted_engine_command_if_callback_epoch
+        } else {
+            send_engine_command_if_callback_epoch
+        };
+        let accepted = send(
             &engine,
             &callback_epoch_for_worker,
             &project_transaction_active_for_worker,

@@ -1501,6 +1501,25 @@ assertOrdered(
   "engine.send(command)",
   "MIDI/OSC shared callback must classify before the engine queue",
 );
+// A mapped MIDI controller may drive exactly these live levels and blackouts.
+// Routing, ownership and enabling stay behind the shared classifier, and no
+// other ingress gets the exception.
+const midiLiveLevels = sliceBetween(
+  appBackend,
+  "fn midi_live_level_command(",
+  "fn external_control_source_requires_local_r4(",
+  "MIDI live-level exception",
+);
+assert.deepEqual(
+  [...midiLiveLevels.matchAll(/EngineCommand::([A-Za-z0-9_]+)(?=\(\.\.\)| \{ \.\. \})/g)].map((match) => match[1]).sort(),
+  ["Blackout", "SetAllBlackout", "SetGroupSubmaster", "SetLightingMaster", "SetVideoBlackout", "SetVideoMasterOpacity"],
+  "MIDI live-level exception changed",
+);
+assert.equal(
+  appBackend.match(/if midi_live_level_command\(&command\)/g)?.length,
+  1,
+  "only the MIDI control callback may use the live-level exception",
+);
 const remoteExternalCallback = sliceBetween(
   appBackend,
   "RemoteInputEvent::SetVideoOutputBlackout",

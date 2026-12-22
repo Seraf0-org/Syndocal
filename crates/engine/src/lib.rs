@@ -20824,6 +20824,11 @@ struct EngineRuntime {
     // trigger through an authored pre-wait. Consumed by start_cue_at_index.
     pending_manual_cue_direction: Option<(CueId, CueLiveDirection)>,
     cue_release_values: HashMap<CueId, HashMap<(FixtureId, String), u16>>,
+    /// Start order of each Cue and the main-Timeline event that started it, so
+    /// an operator release can tell which running scene lies underneath.
+    /// Command-time access only; meaningful only while the Cue is running.
+    cue_start_order: HashMap<CueId, (u64, Option<TimelineEventId>)>,
+    next_cue_start_order: u64,
     palettes: Vec<ReferencePaletteSummary>,
     playback_executors: Vec<PlaybackExecutorSummary>,
     playback_master: f32,
@@ -21301,6 +21306,8 @@ impl EngineRuntime {
             pending_manual_cue_direction: None,
             group_colors: BTreeMap::new(),
             cue_release_values: HashMap::new(),
+            cue_start_order: HashMap::new(),
+            next_cue_start_order: 0,
             palettes: Vec::new(),
             playback_executors: vec![PlaybackExecutorSummary::default()],
             playback_master: 1.0,
@@ -22552,6 +22559,7 @@ impl EngineRuntime {
             }
         }
         self.cue_release_values.clear();
+        self.cue_start_order.clear();
         let mut active_release_cue_ids = self
             .active_group_cue_ids
             .values()
@@ -27411,7 +27419,7 @@ impl EngineRuntime {
                     || self.active_group_cue_ids.values().any(|id| *id == cue_id)
                     || self.pending_cues.iter().any(|pending| pending.cue_id == cue_id);
                 if active {
-                    self.last_error = self.release_cue_with_value_restore(cue_id, Instant::now()).err();
+                    self.last_error = self.release_cue_by_operator(cue_id, Instant::now()).err();
                 } else {
                     self.request_cue(cue_id, Instant::now());
                 }
@@ -27452,7 +27460,7 @@ impl EngineRuntime {
             }
             EngineCommand::ReleaseCue(cue_id) => {
                 self.last_error = self
-                    .release_cue_with_value_restore(cue_id, Instant::now())
+                    .release_cue_by_operator(cue_id, Instant::now())
                     .err();
             }
             EngineCommand::SetCueFadePaused(paused) => {
@@ -37948,6 +37956,97 @@ impl EngineRuntime {
         Ok(())
     }
 
+    /// Release a scene the operator turned off. Attributes another running
+    /// scene also holds go back to that scene instead of keeping the released
+    /// scene's level, unless the other scene started later and already owns them.
+    fn release_cue_by_operator(&mut self, cue_id: CueId, now: Instant) -> Result<(), String> {
+        self.apply_active_fade(now);
+        self.stop_direct_child_transport_for_cue(cue_id, now);
+        let mut release_plan = self.cue_value_release_plan(cue_id);
+        let revealed = self.cue_values_revealed_by_release(cue_id);
+        let fade_ms = self
+            .cues
+            .iter()
+            .find(|cue| cue.id == cue_id)
+            .map_or(0, |cue| cue.fade_ms);
+        let timing = (Duration::ZERO, Duration::from_millis(fade_ms));
+        for (key, (_, value)) in &revealed {
+            release_plan.target_values.insert(key.clone(), *value);
+            release_plan.attribute_timings.insert(key.clone(), timing);
+        }
+        self.release_cue_state_core(cue_id)?;
+        self.apply_cue_value_release_plan(cue_id, release_plan, now);
+        for (key, (cue_list_id, _)) in revealed {
+            self.cue_value_origins.insert(key, cue_list_id);
+        }
+        Ok(())
+    }
+
+    /// What the running scenes under `cue_id` show once it is released: for
+    /// each attribute it holds, the level of the latest-started other running
+    /// scene. Attributes a later-started scene holds are left out.
+    fn cue_values_revealed_by_release(
+        &self,
+        cue_id: CueId,
+    ) -> HashMap<(FixtureId, String), (CueListId, u16)> {
+        let mut revealed = HashMap::new();
+        let (Some(released_values), Some(released_order)) = (
+            self.cue_release_values.get(&cue_id),
+            self.cue_start_order.get(&cue_id).map(|(order, _)| *order),
+        ) else {
+            return revealed;
+        };
+        // A scene restored with the project has no recorded start: it sorts
+        // first, below everything started since.
+        let mut holders = self
+            .cues
+            .iter()
+            .filter(|cue| {
+                cue.id != cue_id
+                    && self.cue_release_values.contains_key(&cue.id)
+                    && (self.active_cue_id == Some(cue.id)
+                        || self
+                            .cue_lists
+                            .iter()
+                            .any(|list| list.active_cue_id == Some(cue.id))
+                        || self.active_group_cue_ids.values().any(|id| *id == cue.id))
+            })
+            .map(|cue| (self.cue_start_order.get(&cue.id).copied(), cue))
+            .collect::<Vec<_>>();
+        holders.sort_by_key(|(start, cue)| (*start, cue.id));
+        for (start, holder) in holders {
+            let mut values = self.cue_static_target_values(holder);
+            let event = start
+                .and_then(|(_, event_id)| event_id)
+                .and_then(|id| self.timeline_events.iter().find(|event| event.id == id));
+            if let Some(event) = event.filter(|event| event.duration_ms > 0) {
+                let position = self.timeline_position_ms;
+                let fade_out_at = timeline_event_end_ms(event).saturating_sub(event.fade_out_ms);
+                if event.time_ms <= position && position < fade_out_at {
+                    // A lower Timeline layer owns the attributes both hold.
+                    let held = self.timeline_static_keys_held_below(event.id, event.layer_order);
+                    values.retain(|key, _| !held.contains(key));
+                } else if event.fade_out_ms > 0 {
+                    // The block is fading or has faded out: its light must not
+                    // come back.
+                    values.values_mut().for_each(|value| *value = 0);
+                }
+            }
+            let started_later = start.is_some_and(|(order, _)| order > released_order);
+            for (key, value) in values {
+                if !released_values.contains_key(&key) {
+                    continue;
+                }
+                if started_later {
+                    revealed.remove(&key);
+                } else {
+                    revealed.insert(key, (holder.cue_list_id, value));
+                }
+            }
+        }
+        revealed
+    }
+
     #[cfg(test)]
     fn release_cue_state(&mut self, cue_id: CueId) -> Result<(), String> {
         self.stop_direct_child_transport_for_cue(cue_id, Instant::now());
@@ -40783,6 +40882,9 @@ impl EngineRuntime {
             let cue_release_values = self.cue_default_release_values(&cue);
             self.cue_release_values.insert(cue_id, cue_release_values);
         }
+        self.cue_start_order
+            .insert(cue_id, (self.next_cue_start_order, timeline_event_id));
+        self.next_cue_start_order += 1;
         for (key, value) in &release_plan.target_values {
             if held_below.as_ref().is_some_and(|held| held.contains(key)) {
                 continue;
@@ -70997,6 +71099,124 @@ mod tests {
         assert_eq!(runtime.active_group_cue_ids.get("Back"), Some(&2));
         assert!(runtime.cue_release_values.contains_key(&2));
         assert!(runtime.active_fade.is_none());
+    }
+
+    #[test]
+    fn operator_release_reveals_the_running_scene_underneath() {
+        let mut runtime = runtime_with_lfo_effects(&[]);
+        for (cue_id, group_id, value) in [(1, "Look", 50_000), (2, "Dark", 0), (3, "Pad", 20_000)] {
+            create_group_recall_cue(
+                &mut runtime,
+                cue_id,
+                group_id,
+                RecallMode::ReplaceGroup,
+                GroupRecallTarget {
+                    fade_ms: 0,
+                    attribute: "Dimmer",
+                    value,
+                },
+                Vec::new(),
+            );
+        }
+        let now = Instant::now();
+        let level = |runtime: &mut EngineRuntime| runtime.render_dmx_frame_for_universe(0, now)[0];
+
+        // A blackout scene over a look: turning it off brings the look back.
+        runtime.apply_command(EngineCommand::ToggleCue(1));
+        assert_eq!(level(&mut runtime), 195);
+        runtime.apply_command(EngineCommand::ToggleCue(2));
+        assert_eq!(level(&mut runtime), 0);
+        runtime.apply_command(EngineCommand::ToggleCue(2));
+        assert_eq!(runtime.last_error, None);
+        assert_eq!(level(&mut runtime), 195);
+
+        // A pad over a running blackout scene: turning it off goes dark again,
+        // also after a fader moved its level.
+        runtime.apply_command(EngineCommand::ToggleCue(2));
+        runtime.apply_command(EngineCommand::ToggleCue(3));
+        assert_eq!(level(&mut runtime), 78);
+        runtime.apply_command(EngineCommand::SetAttribute {
+            fixture_id: 1,
+            attribute: "Dimmer".to_string(),
+            value: 10_000,
+        });
+        assert_eq!(level(&mut runtime), 39);
+        runtime.apply_command(EngineCommand::ToggleCue(3));
+        assert_eq!(runtime.last_error, None);
+        assert_eq!(level(&mut runtime), 0);
+        assert_eq!(runtime.active_group_cue_ids.get("Dark"), Some(&2));
+    }
+
+    #[test]
+    fn operator_release_of_a_covered_scene_keeps_the_later_scene() {
+        let mut runtime = runtime_with_lfo_effects(&[]);
+        for (cue_id, group_id, value) in [(1, "Look", 50_000), (2, "Pad", 20_000), (3, "Top", 0)] {
+            create_group_recall_cue(
+                &mut runtime,
+                cue_id,
+                group_id,
+                RecallMode::ReplaceGroup,
+                GroupRecallTarget {
+                    fade_ms: 0,
+                    attribute: "Dimmer",
+                    value,
+                },
+                Vec::new(),
+            );
+        }
+        let now = Instant::now();
+        for cue_id in [1, 2, 3] {
+            runtime.apply_command(EngineCommand::ToggleCue(cue_id));
+        }
+        runtime.apply_command(EngineCommand::ToggleCue(2));
+        assert_eq!(runtime.render_dmx_frame_for_universe(0, now)[0], 0);
+        runtime.apply_command(EngineCommand::ToggleCue(3));
+        assert_eq!(runtime.render_dmx_frame_for_universe(0, now)[0], 195);
+    }
+
+    #[test]
+    fn operator_release_over_a_timeline_block_follows_the_block() {
+        for (fade_out_ms, position_ms, expected) in [
+            (0, 500, 195),
+            (0, 1_500, 195),
+            (400, 500, 195),
+            (400, 700, 0),
+            (400, 1_500, 0),
+        ] {
+            let mut runtime = runtime_with_lfo_effects(&[]);
+            for (cue_id, group_id, value) in [(1, "Song", 50_000), (2, "Pad", 20_000)] {
+                create_group_recall_cue(
+                    &mut runtime,
+                    cue_id,
+                    group_id,
+                    RecallMode::ReplaceGroup,
+                    GroupRecallTarget {
+                        fade_ms: 0,
+                        attribute: "Dimmer",
+                        value,
+                    },
+                    Vec::new(),
+                );
+            }
+            let mut block = test_scene_block(10, 1, 0, 1_000, 1, 1.0);
+            block.fade_out_ms = fade_out_ms;
+            runtime.timeline_events = vec![block];
+            runtime.sort_timeline_events();
+            let now = Instant::now();
+            runtime.rebuild_effect_activations(now);
+            runtime.trigger_timeline_events_between(0, 0, true, true, now);
+            assert_eq!(runtime.render_dmx_frame_for_universe(0, now)[0], 195);
+
+            runtime.timeline_position_ms = position_ms;
+            runtime.apply_command(EngineCommand::ToggleCue(2));
+            assert_eq!(runtime.render_dmx_frame_for_universe(0, now)[0], 78);
+            runtime.apply_command(EngineCommand::ToggleCue(2));
+            assert_eq!(
+                runtime.render_dmx_frame_for_universe(0, now)[0],
+                expected,
+                "fade-out {fade_out_ms} ms, playhead {position_ms} ms"
+            );
+        }
     }
 
     #[test]

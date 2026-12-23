@@ -189,7 +189,10 @@ impl Ledger {
             return Ok((Response::rejected(id, "not_available"), None));
         }
         let mutation = match command {
-            Command::SetTransform(_) | Command::SetVideoBlackout(_) | Command::ExportDiagnostics(_) => true,
+            Command::SetTransform(_)
+            | Command::SetVideoBlackout(_)
+            | Command::ExportDiagnostics(_)
+            | Command::OperatorExecute(_) => true,
             Command::ControlPlaneExecute(value) => {
                 canonical_operation_is_mutation(&value.operation_id)
             }

@@ -119,7 +119,7 @@ try {
   const list = await rpc('tools/list');
   assert.equal(requests.at(-1).method, 'control_plane.get_capabilities');
   assert.deepEqual(requests.at(-1).params, {});
-  assert.equal(list.result.tools.length, 10);
+  assert.equal(list.result.tools.length, 12);
   assert.ok(list.result.tools.every((tool) => tool.inputSchema.additionalProperties === false));
   assert.equal(toolDefinitions.find((tool) => tool.name === 'syndocal_execute_control_plane').inputSchema.properties.request.additionalProperties, true);
   const videoTool = list.result.tools.find((tool) => tool.name === 'syndocal_set_video_blackout');
@@ -218,6 +218,26 @@ try {
     { ...canonicalQuery, operationId: 'syndocal.query.control_plane.capabilities.v1', request: [] },
     { ...canonicalQuery, extra: true },
   ]) assert.equal((await call('syndocal_execute_control_plane', invalid)).error.code, -32602);
+  checks++;
+  const desk = await call('syndocal_get_desk_state', { section: 'lighting' });
+  assert.equal(desk.result.isError, false);
+  assert.equal(requests.at(-1).method, 'operator.get_state');
+  assert.deepEqual(requests.at(-1).params, { section: 'lighting' });
+  const trigger = { requestId: randomUUID(), operation: 'cue.trigger', args: { cueId: 3 } };
+  assert.equal((await call('syndocal_operate_desk', trigger)).result.isError, false);
+  assert.equal(requests.at(-1).requestId, trigger.requestId);
+  assert.equal(requests.at(-1).method, 'operator.execute');
+  assert.deepEqual(requests.at(-1).params, { operation: 'cue.trigger', args: { cueId: 3 } });
+  const removal = { requestId: randomUUID(), operation: 'video.layer.remove', args: { layerId: 3 }, expectedProject: videoMutation.expectedProject };
+  assert.equal((await call('syndocal_operate_desk', removal)).result.isError, false);
+  assert.deepEqual(requests.at(-1).params, { operation: removal.operation, args: removal.args, expectedProject: removal.expectedProject });
+  const deskRequests = requests.length;
+  for (const [name, invalid] of [
+    ['syndocal_get_desk_state', {}], ['syndocal_get_desk_state', { section: 'all' }],
+    ['syndocal_operate_desk', { ...trigger, operation: 'constructor' }], ['syndocal_operate_desk', { ...trigger, args: [] }],
+    ['syndocal_operate_desk', { ...removal, expectedProject: undefined }], ['syndocal_operate_desk', { ...trigger, approved: true }],
+  ]) assert.equal((await call(name, invalid)).error.code, -32602);
+  assert.equal(requests.length, deskRequests, 'Malformed desk requests must not reach the broker');
   checks++;
   const recording = await call('syndocal_get_recording_status');
   assert.equal(recording.result.isError, false);

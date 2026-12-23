@@ -8,6 +8,7 @@ import { createHttpSessions } from './http-sessions.mjs';
 import { createNativeRequestAdmission, overloadedReceipt } from './native-request-admission.mjs';
 import { settleAuthenticatedDiscovery } from './authenticated-discovery.mjs';
 import { canonicalExecutable, processExecutable } from './process-identity.mjs';
+import { OPERATOR_OPERATIONS, OPERATOR_SECTIONS, operationNeedsProject } from './operator-operations.mjs';
 
 const VERSION = '2025-11-25';
 const INPUT_LIMIT = 64 * 1024;
@@ -115,6 +116,8 @@ export const toolDefinitions = [
   { name: 'syndocal_get_recording_status', description: 'Read bounded video recording status from the selected running Syndocal instance. This never starts, stops, finalizes, or replaces a recording.', inputSchema: schema({}), annotations: { readOnlyHint: true } },
   { name: 'syndocal_export_diagnostics', description: 'Write one sanitized format-2 diagnostic ZIP with redacted audit pages to a new absolute destination using an exact File grant. Follow each source next_before_sequence with auditBefore and expectedProcessIncarnation; process changes or expired retention reject. No individual human approval. Existing files are never replaced. Use a fresh requestId for a new export; query status after an unknown result.', inputSchema: {...schema({ requestId: uuid, destination: { type: 'string', minLength: 1, maxLength: 4096 }, auditBefore:{anyOf:[auditBefore,{type:'null'}]},expectedProcessIncarnation:{anyOf:[identifier,{type:'null'}]} }),required:['requestId','destination']}, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
   { name: 'syndocal_execute_control_plane', description: `Execute one of the ${CANONICAL_OPERATION_IDS.size} reviewed canonical backend operations through a static typed Tauri adapter. operationId must come from the capability registry and request must be that operation’s exact typed object. Unreviewed or FailClosed inventory entries are rejected. Supply a fresh requestId; if pending or unknown, query its status before any retry.`, inputSchema: schema({ requestId: uuid, operationId: { type: 'string', minLength: 1, maxLength: 512 }, request: { type: 'object', additionalProperties: true } }), annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false } },
+  { name: 'syndocal_get_desk_state', description: 'Read what the desk shows, with the project identity. inputs: serial ports, USB-DMX universes, network routes, MIDI and OSC. lighting: scenes, timelines, levels. video: layers, clip slots, media, compositions, outputs, decks, recording. Use it for the ids and device names syndocal_operate_desk takes.', inputSchema: schema({ section: { type: 'string', enum: OPERATOR_SECTIONS } }), annotations: { readOnlyHint: true } },
+  { name: 'syndocal_operate_desk', description: `Perform one on-screen action through the same code as its button, then confirm the resulting state. Output ownership, leases and the operator lock still apply. Operations that need expectedProject reject a changed show. Supply a fresh requestId; if pending or unknown, query its status, never resend. Operations and args:\n${Object.entries(OPERATOR_OPERATIONS).map(([name, { args }]) => `${name}${operationNeedsProject(name) ? ' (expectedProject)' : ''} ${args}`).join('\n')}`, inputSchema: { ...schema({ requestId: uuid, operation: { type: 'string', enum: Object.keys(OPERATOR_OPERATIONS) }, args: { type: 'object', additionalProperties: true }, expectedProject }), required: ['requestId', 'operation', 'args'] }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } },
 ];
 
 const projectFence = (value) => exact(value, ['project_epoch', 'project_revision', 'checkpoint_hash'])
@@ -138,6 +141,11 @@ function validateArguments(name, args) {
     && typeof args.requestId === 'string' && UUID.test(args.requestId)
     && typeof args.operationId === 'string' && args.operationId.length > 0 && args.operationId.length <= 512
     && CANONICAL_OPERATION_IDS.has(args.operationId) && record(args.request);
+  if (name === 'syndocal_get_desk_state') return exact(args, ['section']) && OPERATOR_SECTIONS.includes(args.section);
+  if (name === 'syndocal_operate_desk') return exact(args, ['requestId', 'operation', 'args', 'expectedProject'], ['requestId', 'operation', 'args'])
+    && typeof args.requestId === 'string' && UUID.test(args.requestId)
+    && typeof args.operation === 'string' && Object.hasOwn(OPERATOR_OPERATIONS, args.operation) && record(args.args)
+    && (args.expectedProject === undefined ? !operationNeedsProject(args.operation) : projectFence(args.expectedProject));
   if (name === 'syndocal_get_fixture') return exact(args, ['fixtureId']) && integer(args.fixtureId) && args.fixtureId > 0;
   if (name === 'syndocal_get_request_status') return exact(args, ['requestId']) && typeof args.requestId === 'string' && UUID.test(args.requestId);
   if (name === 'syndocal_set_video_blackout') return exact(args, ['requestId', 'enabled', 'expectedProject'])
@@ -343,7 +351,7 @@ export async function dispatchRpc(options, state, req) {
       || !validateArguments(params.name, params.arguments ?? {})) return error(-32602, 'Unknown tool or invalid arguments. Use tools/list for the exact schema.');
   }
   const args = params.arguments ?? {};
-  const mutation = params.name === 'syndocal_set_fixture_transform' || params.name === 'syndocal_set_video_blackout' || params.name === 'syndocal_execute_control_plane' || params.name === 'syndocal_export_diagnostics';
+  const mutation = params.name === 'syndocal_set_fixture_transform' || params.name === 'syndocal_set_video_blackout' || params.name === 'syndocal_execute_control_plane' || params.name === 'syndocal_export_diagnostics' || params.name === 'syndocal_operate_desk';
   const requestId = mutation ? args.requestId : randomUUID();
   const resultId = params.name === 'syndocal_get_request_status' ? args.requestId : requestId;
   if (state.active) return listing
@@ -360,7 +368,7 @@ export async function dispatchRpc(options, state, req) {
       if (authentication.status !== 'completed' || authentication.result?.ok !== true) return error(-32003, 'Authenticated tool discovery did not complete successfully. No discovery retry was performed.');
       return success({ tools: toolDefinitions });
     }
-    const method = { syndocal_list_fixtures: 'fixtures.list', syndocal_get_fixture: 'fixtures.get', syndocal_set_fixture_transform: 'fixtures.set_transform', syndocal_set_video_blackout: 'output.set_video_blackout', syndocal_get_request_status: 'request.status', syndocal_get_runtime_status: 'runtime.get', syndocal_get_control_plane_capabilities: 'control_plane.get_capabilities', syndocal_get_recording_status: 'recording.get_status' }[params.name];
+    const method = { syndocal_list_fixtures: 'fixtures.list', syndocal_get_fixture: 'fixtures.get', syndocal_set_fixture_transform: 'fixtures.set_transform', syndocal_set_video_blackout: 'output.set_video_blackout', syndocal_get_request_status: 'request.status', syndocal_get_runtime_status: 'runtime.get', syndocal_get_control_plane_capabilities: 'control_plane.get_capabilities', syndocal_get_recording_status: 'recording.get_status', syndocal_get_desk_state: 'operator.get_state', syndocal_operate_desk: 'operator.execute' }[params.name];
     const nativeMethod = params.name === 'syndocal_execute_control_plane' ? 'control_plane.execute'
       : params.name === 'syndocal_export_diagnostics' ? 'diagnostics.export' : method;
     const nativeParams = params.name === 'syndocal_execute_control_plane'

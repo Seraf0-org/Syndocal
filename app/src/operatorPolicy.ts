@@ -111,6 +111,8 @@ const fullLockEmergencyCommands = new Set([
   "acknowledge_project_publication_receipt_v1",
   "get_snapshot",
   "get_snapshot_delta",
+  // Engage only: releasing the blackout needs the operator password first.
+  "engage_live_blackout_v1",
   "set_blackout",
   "set_all_blackout",
   "set_video_blackout",

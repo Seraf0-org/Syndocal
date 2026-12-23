@@ -11,9 +11,13 @@ export type LiveOutputLevel =
 /**
  * Send one live level straight to the engine. The backend still refuses a
  * machine that does not own the output; a blackout resolves once it is visible.
+ * Engaging a blackout has its own command because it is the one live level an
+ * Operator Full Lock lets through; releasing it stays locked.
  */
 export const setLiveOutputLevel = (invoke: FrontendTauriInvoke, level: LiveOutputLevel): Promise<void> =>
-  invoke<void>("set_live_output_level_v1", { level });
+  level.kind === "blackout" && level.enabled
+    ? invoke<void>("engage_live_blackout_v1", { target: level.target })
+    : invoke<void>("set_live_output_level_v1", { level });
 
 type LiveFaderLevel = Exclude<LiveOutputLevel, { kind: "blackout" }>;
 

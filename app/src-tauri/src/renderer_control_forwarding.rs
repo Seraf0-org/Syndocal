@@ -1,14 +1,17 @@
 //! Shared admission and emission for OSC/DMX Perform input.
 //! The renderer remains the sole owner of the resulting project command.
 
-use crate::{midi_fader_input, midi_renderer_routed, ExternalControlDispatchState};
+use crate::{
+    deferred_external_commands::{run_or_queue, CallbackFence, Dispatch},
+    midi_fader_input, midi_renderer_routed, ExternalControlDispatchState,
+};
 use io::osc::OscInputEvent;
 use protocol::{DmxControlMapping, RendererRoutedInput};
 use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
 };
 use tauri::Emitter;
@@ -17,23 +20,50 @@ pub(crate) fn forward(
     app: &tauri::AppHandle,
     event_name: &'static str,
     connection: midi_fader_input::Connection,
-    sequence: &AtomicU64,
+    sequence: &Arc<AtomicU64>,
     fences: ExternalControlDispatchState<'_>,
     input: RendererRoutedInput,
 ) {
-    forward_with(connection, sequence, fences, input, |payload| {
+    let app = app.clone();
+    forward_with(connection, sequence, fences, input, move |payload| {
         let _ = app.emit(event_name, payload);
     });
 }
 
 fn forward_with(
     connection: midi_fader_input::Connection,
-    sequence: &AtomicU64,
+    sequence: &Arc<AtomicU64>,
     fences: ExternalControlDispatchState<'_>,
     input: RendererRoutedInput,
-    emit: impl FnMut(midi_renderer_routed::Input),
+    emit: impl FnOnce(midi_renderer_routed::Input) + Send + 'static,
 ) -> bool {
-    forward_batch_with(connection, sequence, fences, vec![input], emit)
+    let (callback_epoch, transaction_active, admission, installed, captured_epoch) = fences;
+    let sequence = Arc::clone(sequence);
+    // An OSC trigger is sent once, so a busy project queues it. The emission
+    // runs after admission is released.
+    let outcome = run_or_queue(
+        admission,
+        CallbackFence {
+            epoch: callback_epoch,
+            captured_epoch,
+            transaction_active,
+            installed,
+        },
+        || {},
+        move |_| {
+            let reserved = sequence.fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+                value.checked_add(1)
+            });
+            if let Ok(previous) = reserved {
+                emit(midi_renderer_routed::Input {
+                    connection,
+                    sequence: previous + 1,
+                    input,
+                });
+            }
+        },
+    );
+    outcome != Dispatch::Refused
 }
 
 fn forward_batch_with(
@@ -133,7 +163,7 @@ mod tests {
     use super::*;
     use crate::ProjectExternalCommandAdmission;
     use protocol::MidiControlAction;
-    use std::sync::{atomic::AtomicBool, Arc};
+    use std::sync::atomic::AtomicBool;
 
     fn input() -> RendererRoutedInput {
         RendererRoutedInput {
@@ -156,54 +186,58 @@ mod tests {
         let active = Arc::new(AtomicBool::new(false));
         let admission = Arc::new(ProjectExternalCommandAdmission::default());
         let installed = Arc::new(AtomicBool::new(true));
-        let sequence = AtomicU64::new(0);
+        let sequence = Arc::new(AtomicU64::new(0));
         let connection = midi_fader_input::Connection::new(42).unwrap();
-        for (current_epoch, pending, is_installed, expected) in [
-            (7, false, true, true),
-            (8, false, true, false),
-            (7, true, true, false),
-            (7, false, false, false),
-        ] {
+        for (current_epoch, is_installed, expected) in
+            [(7, true, true), (8, true, false), (7, false, false)]
+        {
             epoch.store(current_epoch, Ordering::Release);
-            active.store(pending, Ordering::Release);
             installed.store(is_installed, Ordering::Release);
-            let mut forwarded = false;
-            forward_with(
+            let forwarded = Arc::new(AtomicBool::new(false));
+            let (seen, gate) = (Arc::clone(&forwarded), Arc::clone(&admission));
+            let accepted = forward_with(
                 connection,
                 &sequence,
                 (&epoch, &active, &admission, &installed, 7),
                 input(),
-                |payload| {
-                    assert!(admission.gate.try_lock().is_ok());
+                move |payload| {
+                    assert!(gate.gate.try_lock().is_ok());
                     assert_eq!(payload.connection.project_epoch, 42);
                     assert_eq!(payload.connection.input_session, connection.input_session);
                     assert_eq!(payload.sequence, 1);
-                    forwarded = true;
+                    seen.store(true, Ordering::Release);
                 },
             );
-            assert_eq!(forwarded, expected);
+            assert_eq!((accepted, forwarded.load(Ordering::Acquire)), (expected, expected));
         }
         assert_eq!(sequence.load(Ordering::Acquire), 1);
     }
 
     #[test]
-    fn forwarding_rejects_a_busy_admission_gate_and_sequence_exhaustion() {
+    fn forwarding_waits_for_a_busy_project_and_rejects_sequence_exhaustion() {
         let epoch = Arc::new(AtomicU64::new(7));
         let active = Arc::new(AtomicBool::new(false));
         let admission = Arc::new(ProjectExternalCommandAdmission::default());
         let installed = Arc::new(AtomicBool::new(true));
-        let sequence = AtomicU64::new(0);
+        let sequence = Arc::new(AtomicU64::new(0));
         let connection = midi_fader_input::Connection::new(42).unwrap();
+        let (sender, received) = std::sync::mpsc::channel();
         let guard = admission.gate.lock().unwrap();
-        forward_with(
+        assert!(forward_with(
             connection,
             &sequence,
             (&epoch, &active, &admission, &installed, 7),
             input(),
-            |_| panic!("busy project admission must not forward input"),
-        );
-        drop(guard);
+            move |payload| sender.send(payload.sequence).unwrap(),
+        ));
+        assert!(received.try_recv().is_err());
         assert_eq!(sequence.load(Ordering::Acquire), 0);
+        drop(guard);
+        let second = std::time::Duration::from_secs(1);
+        assert_eq!(received.recv_timeout(second).unwrap(), 1);
+        while admission.deferred.pending() > 0 {
+            std::thread::yield_now();
+        }
         sequence.store(u64::MAX, Ordering::Release);
         forward_with(
             connection,

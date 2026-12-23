@@ -127,6 +127,7 @@
   "enable_show_spout_outputs_v2",
   "enable_usb_dmx_universe_route_v1",
   "end_media_asset_preview",
+  "engage_live_blackout_v1",
   "export_diagnostic_package",
   "fade_video_output_opacity",
   "finalize_prepared_media_asset_relink",

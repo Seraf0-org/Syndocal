@@ -129,16 +129,20 @@ fn live_level_payload_is_strict() {
 }
 
 /// Sends a callback command every few milliseconds, like a playback host, and
-/// counts how many the project gate drops while `work` runs.
+/// counts how many never reach the engine: refused at once, or queued behind
+/// the project gate and discarded there. Returns once the queue is empty.
 fn count_dropped_callbacks(state: &Arc<AppState>, work: impl FnOnce()) -> (u64, u64) {
     let stop = Arc::new(AtomicBool::new(false));
     let sent = Arc::new(AtomicU64::new(0));
     let dropped = Arc::new(AtomicU64::new(0));
+    let installed = Arc::new(AtomicBool::new(true));
+    let deferred = &state.project_external_command_admission.deferred;
+    let discarded_before = deferred.discarded();
     let worker = {
         let (state, stop) = (Arc::clone(state), Arc::clone(&stop));
+        let installed = Arc::clone(&installed);
         let (sent, dropped) = (Arc::clone(&sent), Arc::clone(&dropped));
         std::thread::spawn(move || {
-            let installed = Arc::new(AtomicBool::new(true));
             let epoch = state.project_callback_epoch.load(Ordering::Acquire);
             while !stop.load(Ordering::Acquire) {
                 sent.fetch_add(1, Ordering::AcqRel);
@@ -160,9 +164,12 @@ fn count_dropped_callbacks(state: &Arc<AppState>, work: impl FnOnce()) -> (u64, 
     work();
     stop.store(true, Ordering::Release);
     worker.join().unwrap();
+    while deferred.pending() > 0 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
     (
         sent.load(Ordering::Acquire),
-        dropped.load(Ordering::Acquire),
+        dropped.load(Ordering::Acquire) + deferred.discarded() - discarded_before,
     )
 }
 
@@ -298,4 +305,37 @@ fn measure_live_blackout_on_a_real_project() {
         }
     });
     println!("live with page refresh {polls:?} callbacks {sent} dropped {dropped}");
+
+    // The page's recovery timer reads this bundle every ten seconds while the
+    // project has unsaved changes.
+    let cursor = (
+        0,
+        0,
+        String::new(),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    let authority = crate::poll_project_authority_bundle_seqlock(state, cursor)
+        .unwrap()
+        .unwrap();
+    let started = Instant::now();
+    let (sent, dropped) = count_dropped_callbacks(state, || {
+        crate::get_project_checkpoint_bundle_core(
+            state,
+            authority.project_epoch,
+            authority.project_revision,
+            authority.checkpoint_hash.clone(),
+        )
+        .map(|_| ())
+        .unwrap();
+    });
+    println!(
+        "recovery timer {:?} callbacks {sent} dropped {dropped}",
+        started.elapsed()
+    );
 }

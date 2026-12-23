@@ -73,6 +73,12 @@ assert.equal(operator.operatorCommandAllowed("Partial", "trigger_cue", false), t
 assert.equal(operator.operatorCommandAllowed("Partial", "patch_fixture", true), false);
 assert.equal(operator.operatorCommandAllowed("Full", "trigger_cue", false), false);
 assert.equal(operator.operatorCommandAllowed("Full", "set_all_blackout", false), true);
+// Under Full Lock the desk can still go dark, but not release it or move a fader.
+assert.equal(operator.operatorCommandAllowed("Full", "engage_live_blackout_v1", false), true);
+assert.equal(operator.operatorCommandAllowed("Full", "set_live_output_level_v1", false), false);
+assert.match(tauriSource, /&& command != FULL_LOCK_EMERGENCY_BLACKOUT_ROUTE\s*\{\s*ensure_project_operator_runtime_mutation_allowed/);
+assert.match(tauriSource, /const FULL_LOCK_EMERGENCY_BLACKOUT_ROUTE: &str = "engage_live_blackout_v1";/);
+assert.match(tauriSource, /async fn engage_live_blackout_v1\([\s\S]{0,240}?LiveOutputLevelV1::Blackout \{\s*target,\s*enabled: true,/);
 
 assert.match(protocolSource, /skip_serializing_if = "Option::is_none"[\s\S]*?operator_policy/);
 assert.match(tauriSource, /capture_pane_window_placements/);

@@ -250,6 +250,8 @@ export async function executeAgentBridgeControlPlane(invoke: FrontendTauriInvoke
         "diagnostics.export",
         "control_plane.get_capabilities",
         "recording.get_status",
+        "operator.get_state",
+        "operator.execute",
         "control_plane.execute",
       ],
     },

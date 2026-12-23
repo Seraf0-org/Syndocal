@@ -45,7 +45,7 @@ assert.deepEqual([...nodeCanonicalIds].sort(), [...rustCanonicalIds].sort());
 
 // Transpile actual production modules and resolve only their actual local dependency.
 const modules = new Map();
-for (const name of ['fixtureTransformConfirmation', 'agentBridgeControlPlane', 'agentBridgeRecording', 'agentBridgeTools', 'agentBridgeRuntime']) {
+for (const name of ['fixtureTransformConfirmation', 'agentBridgeControlPlane', 'agentBridgeRecording', 'agentBridgeOperations', 'agentBridgeTools', 'agentBridgeRuntime']) {
   const source = await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
   const exports = {};
   const compiled = ts.transpileModule(source, {
@@ -183,7 +183,7 @@ groups++;
   assert.equal(capabilities.ok, true);
   assert.equal(capabilities.control_plane.canonical_operation_count, 1);
   assert.deepEqual(capabilities.control_plane.source_inventory_by_family, { tauri_command: 1 });
-  assert.deepEqual(capabilities.agent_bridge.operations.slice(-3), ['control_plane.get_capabilities', 'recording.get_status', 'control_plane.execute']);
+  assert.deepEqual(capabilities.agent_bridge.operations.slice(-5), ['control_plane.get_capabilities', 'recording.get_status', 'operator.get_state', 'operator.execute', 'control_plane.execute']);
   const recordingStatus = await execute(async (command, args) => {
     assert.equal(command, 'video_output_recording_status');
     assert.deepEqual(args, undefined);
@@ -398,6 +398,10 @@ groups++;
   }
   let calls = 0;
   assert.equal((await execute(async () => { calls++; }, request('arbitrary.invoke'))).error.code, 'unknown_method');
+  // Desk operations never fall back to a raw command when no main window desk is attached.
+  for (const [method, params] of [['operator.get_state', { section: 'video' }], ['operator.execute', { operation: 'cue.trigger', args: { cueId: 1 } }]]) {
+    assert.equal((await execute(async () => { calls++; }, request(method, params))).error.code, 'request_rejected');
+  }
   assert.equal(calls, 0);
   groups++;
 }

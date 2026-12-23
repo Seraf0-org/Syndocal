@@ -75,7 +75,11 @@ assert.deepEqual(orderedMessages, ["Error: canonical authority unavailable"], "a
   ))(name => { assert.fail(`liveOutputLevel needs no runtime import, required ${name}`); }, live);
   const sent = [];
   await live.setLiveOutputLevel(async (...args) => { sent.push(args); }, { kind: "blackout", target: "both", enabled: true });
-  assert.deepEqual(sent, [["set_live_output_level_v1", { level: { kind: "blackout", target: "both", enabled: true } }]]);
+  await live.setLiveOutputLevel(async (...args) => { sent.push(args); }, { kind: "blackout", target: "both", enabled: false });
+  assert.deepEqual(sent, [
+    ["engage_live_blackout_v1", { target: "both" }],
+    ["set_live_output_level_v1", { level: { kind: "blackout", target: "both", enabled: false } }],
+  ], "engaging has its own command, the only live level a Full Lock admits");
 
   // One value in flight per fader; overtaken values are skipped, the last one wins.
   const levels = [];

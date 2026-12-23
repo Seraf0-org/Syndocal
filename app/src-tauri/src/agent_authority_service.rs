@@ -898,6 +898,22 @@ fn bridge_operation(
             OperationRisk::R3,
         )),
         "output.set_video_blackout" => Some(("syndocal.output.blackout.set.v2", OperationRisk::R4)),
+        "operator.get_state" => Some((
+            crate::agent_operator_operations::STATE_OPERATION_ID,
+            OperationRisk::R0,
+        )),
+        "operator.execute" => {
+            let operation = params
+                .get("operation")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| "agent_bridge_operation_invalid".to_string())?;
+            let risk = crate::agent_operator_operations::risk(operation)
+                .ok_or_else(|| "agent_bridge_operation_not_reviewed".to_string())?;
+            return Ok((
+                crate::agent_operator_operations::operation_id(operation),
+                risk,
+            ));
+        }
         "control_plane.execute" => None,
         _ => return Err("agent_bridge_operation_unknown".to_string()),
     };
@@ -916,6 +932,35 @@ fn bridge_operation(
         .find(|operation| operation.operation_id == operation_id)
         .ok_or_else(|| "agent_bridge_operation_not_reviewed".to_string())?;
     Ok((descriptor.operation_id.clone(), descriptor.risk))
+}
+
+#[cfg(test)]
+#[test]
+fn desk_operations_need_their_own_exact_grant() {
+    let state = serde_json::json!({"section": "video"});
+    assert_eq!(
+        bridge_operation("operator.get_state", &state).unwrap(),
+        (
+            crate::agent_operator_operations::STATE_OPERATION_ID.to_string(),
+            OperationRisk::R0
+        )
+    );
+    for (operation, risk) in crate::agent_operator_operations::OPERATIONS {
+        assert_eq!(
+            bridge_operation(
+                "operator.execute",
+                &serde_json::json!({"operation": operation, "args": {}})
+            )
+            .unwrap(),
+            (format!("syndocal.operator.{operation}.v1"), *risk)
+        );
+    }
+    for params in [
+        serde_json::json!({"args": {}}),
+        serde_json::json!({"operation": "arbitrary", "args": {}}),
+    ] {
+        assert!(bridge_operation("operator.execute", &params).is_err());
+    }
 }
 
 fn random_bytes(length: usize) -> Result<Zeroizing<Vec<u8>>, String> {

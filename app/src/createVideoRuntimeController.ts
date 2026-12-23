@@ -1223,18 +1223,20 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
       options.setMessage(`Found ${devices.length} audio output device(s).`);
     } catch (error) { options.setMessage(String(error)); }
   };
-  const startVideoOutputRecording = async (outputId: number, includeAudio = false) => {
+  const startVideoOutputRecording = async (outputId: number, includeAudio = false, path: string | null = null) => {
     try {
       const status = await options.invoke<VideoRecordingStatus | null>("start_video_output_recording", {
         outputId,
         frameRate: 30,
         includeAudio,
+        path,
       });
       if (status) {
         options.setVideoRecordingStatus(status);
         options.setMessage(`Recording output ${outputId} to ${status.path ?? "MP4"}${status.audio_included ? ` with ${status.audio_track_count} audio track(s)` : " without audio"}.`);
       }
-    } catch (error) { options.setMessage(String(error)); }
+      return status;
+    } catch (error) { options.setMessage(String(error)); return null; }
   };
   const stopVideoOutputRecording = async () => {
     try {
@@ -1243,7 +1245,8 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
       options.setMessage(status.last_error
         ? `Recording failed: ${status.last_error}`
         : `Recording stopped after ${status.frames_written} frame(s).`);
-    } catch (error) { options.setMessage(String(error)); }
+      return status;
+    } catch (error) { options.setMessage(String(error)); return null; }
   };
   const refreshVideoRecordingStatus = async () => {
     try {
@@ -2015,13 +2018,15 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
       await options.refreshSnapshot();
     } catch (error) { options.setMessage(String(error)); }
   };
-  const jumpVideoCuePoint = async (layerId: number, cuePointIndex: number) => {
+  const tryJumpVideoCuePoint = async (layerId: number, cuePointIndex: number) => {
     try {
       await options.invoke("jump_video_cue_point", { layerId, cuePointIndex });
       options.setMessage(`Jumped video layer ${layerId} to cue point ${cuePointIndex + 1}`);
       await options.refreshSnapshot();
-    } catch (error) { options.setMessage(String(error)); }
+      return true;
+    } catch (error) { options.setMessage(String(error)); return false; }
   };
+  const jumpVideoCuePoint = async (layerId: number, cuePointIndex: number) => { await tryJumpVideoCuePoint(layerId, cuePointIndex); };
   const addVideoGeneratorLayer = async (generator: VideoGenerator) => {
     try {
       await options.invoke("add_video_generator_layer", { generator, label: options.videoLabel() });
@@ -2065,7 +2070,7 @@ export function createVideoRuntimeController(options: VideoRuntimeControllerOpti
     refreshVideoOutputRenderPlans, refreshVideoOutputWindowStatuses, refreshSnapshotAndVideoOutputRenderPlans,
     refreshVideoRuntimeStatus, refreshExternalVideoTransportStatus, refreshExternalVideoIoPlans, syncExternalVideoTransports,
     renderDebugVideoOutputPreview, setVideoLayerState, setVideoLayerTransform, setVideoLayerColor,
-    setVideoLayerFx, addVideoCuePoint, removeVideoCuePoint, jumpVideoCuePoint,
+    setVideoLayerFx, addVideoCuePoint, removeVideoCuePoint, jumpVideoCuePoint, tryJumpVideoCuePoint,
     addVideoGeneratorLayer, setVideoLayerGenerator, setVideoLayerBlendMode, setVideoMasterOpacity, setVideoBlackout,
   };
 }

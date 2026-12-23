@@ -14,6 +14,7 @@ import {
   NATIVE_TIMELINE_MUTATIONS,
 } from "./agentBridgeControlPlane";
 import { executeAgentBridgeRecordingStatus } from "./agentBridgeRecording";
+import { executeAgentOperatorOperation, readAgentOperatorState, type AgentOperatorDesk } from "./agentBridgeOperations";
 
 
 export interface AgentBridgeRequest {
@@ -93,13 +94,20 @@ const nativeRuntimeAuthorityError = (error: unknown) => {
 export async function executeAgentBridgeRequest(
   invoke: FrontendTauriInvoke,
   request: AgentBridgeRequest,
+  operatorDesk?: AgentOperatorDesk,
 ) {
   let mutationStarted = false;
   try {
-    if (!["fixtures.list", "fixtures.get", "fixtures.set_transform", "runtime.get", "output.set_video_blackout", "control_plane.get_capabilities", "recording.get_status", "control_plane.execute", "diagnostics.export"].includes(request.method)) {
+    if (!["fixtures.list", "fixtures.get", "fixtures.set_transform", "runtime.get", "output.set_video_blackout", "control_plane.get_capabilities", "recording.get_status", "control_plane.execute", "diagnostics.export", "operator.get_state", "operator.execute"].includes(request.method)) {
       return { ok: false, error: { code: "unknown_method", message: "Unsupported agent bridge operation." } };
     }
     const params = request.params;
+    if (request.method === "operator.get_state" || request.method === "operator.execute") {
+      if (!operatorDesk) throw new Error("Desk operations are available only in the main window.");
+      return request.method === "operator.get_state"
+        ? await readAgentOperatorState(operatorDesk, params)
+        : await executeAgentOperatorOperation(operatorDesk, params, () => { mutationStarted = true; });
+    }
     if (request.method === "output.set_video_blackout" || request.method === "diagnostics.export"
       || (request.method === "control_plane.execute" && typeof params.operationId === "string"
         && (params.operationId.startsWith("syndocal.output.")

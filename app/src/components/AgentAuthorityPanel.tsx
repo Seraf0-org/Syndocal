@@ -1,4 +1,5 @@
 import { For, Show, createSignal, onMount } from "solid-js";
+import { agentDeskPresetGrants, type AgentDeskPreset } from "../agentOperatorGrants";
 import type { FrontendTauriInvoke } from "../tauriInvokeCommands";
 
 type Capability = "read" | "runtime" | "live" | "authored" | "output" | "file";
@@ -167,6 +168,24 @@ export function AgentAuthorityPanel(props: Props) {
     );
   };
 
+  /** One click for the grants a desk client needs; every one is listed and revocable like a typed grant. */
+  const grantDesk = (principal: Principal, preset: AgentDeskPreset) => {
+    const held = new Set(principal.grants.filter((item) => item.project_id === null).map((item) => item.operation_id));
+    const missing = agentDeskPresetGrants(preset).filter((item) => !held.has(item.operation_id));
+    void run(
+      async () => {
+        for (const item of missing) {
+          await props.invokeCommand("agent_authority_grant_v1", {
+            principalId: principal.principalId,
+            principalIncarnation: principal.principalIncarnation,
+            grant: { adapter: "external_mcp", capability: item.capability, operation_id: item.operation_id, project_id: null },
+          });
+        }
+      },
+      () => { setMessage(`${principal.principalId}: ${missing.length} ${preset} desk grant(s) installed.`); refresh(); },
+    );
+  };
+
   const revoke = (principal: Principal) => void run(
     () => props.invokeCommand("agent_authority_revoke_v1", { principalId: principal.principalId, principalIncarnation: principal.principalIncarnation }),
     () => { setMessage(`${principal.principalId} revoked and its grants removed.`); refresh(); },
@@ -265,6 +284,10 @@ export function AgentAuthorityPanel(props: Props) {
               <div class="agentAuthorityActions">
                 <button type="button" onClick={() => { setSelectedPrincipal(principal.principalId); setSelectedIncarnation(principal.principalIncarnation); if (grantsDisclosure) grantsDisclosure.open = true; }} disabled={busy()}>Select</button>
                 <Show when={!principal.revoked && principal.mode === "safe"}><button type="button" onClick={() => promote(principal)} disabled={busy()}>Promote</button></Show>
+                <Show when={!principal.revoked && principal.mode === "promoted"}>
+                  <button type="button" onClick={() => grantDesk(principal, "lighting")} disabled={busy()} title="Let this client run scenes, timelines, DMX universes, MIDI and OSC connections">Allow lighting desk</button>
+                  <button type="button" onClick={() => grantDesk(principal, "video")} disabled={busy()} title="Let this client run clips, layers, compositions, media import and recording">Allow video desk</button>
+                </Show>
                 <Show when={!principal.revoked}><button type="button" class="danger" onClick={() => revoke(principal)} disabled={busy()}>Revoke</button></Show>
               </div>
             </article>}</For>

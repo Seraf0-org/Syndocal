@@ -33,7 +33,7 @@ export async function nativeControllerBurstProbe(api) {
     assert.ok(completed.length >= 1);
     assert.ok(overloaded.length > 0);
     assert.equal(completed.length + overloaded.length, 10_000, 'Every discovery has one explicit result');
-    assert.ok(completed.every(reply => reply.result.tools.length === 10));
+    assert.ok(completed.every(reply => reply.result.tools.length === 12));
     assert.deepEqual(await api.state(), before);
     assert.deepEqual((await api.rpc('ping', {})).result, {});
     check.passed = true;

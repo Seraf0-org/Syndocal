@@ -54,6 +54,7 @@ pub(crate) struct DeferredExternalCommands {
     sender: Mutex<Option<SyncSender<Job>>>,
     pending: Arc<AtomicUsize>,
     discarded: AtomicU64,
+    last_report: Mutex<Option<Instant>>,
 }
 
 impl DeferredExternalCommands {
@@ -61,12 +62,21 @@ impl DeferredExternalCommands {
         self.pending.load(Ordering::Acquire)
     }
 
+    #[cfg(test)]
     pub(crate) fn discarded(&self) -> u64 {
         self.discarded.load(Ordering::Acquire)
     }
 
     fn note_discarded(&self, reason: &str) {
         let total = self.discarded.fetch_add(1, Ordering::AcqRel) + 1;
+        // A fader can lose hundreds a second; one line a second tells enough.
+        let Ok(mut last) = self.last_report.lock() else {
+            return;
+        };
+        if last.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
+            return;
+        }
+        *last = Some(Instant::now());
         eprintln!("Discarded an external control command ({reason}); {total} since start");
     }
 

@@ -116,7 +116,7 @@ const valid = {
   'video.layer.add_generator': { label: 'Red', generator: { Solid: { color: [1, 0, 0, 1] } } }, 'video.layer.duplicate': { layerId: 1 },
   'video.layer.move': { layerId: 1, direction: 'down' }, 'video.layer.remove': { layerId: 1 }, 'video.layer.set_blend': { layerId: 1, blend: 'Add' },
   'video.layer.set_label': { layerId: 1, label: 'Back' }, 'video.layer.set_state': { layerId: 1, state: { opacity: 0.25, transform: { x: 0.5 } } },
-  'video.media.add_layers': { kind: 'File', paths: ['C:/a.mp4'] }, 'video.media.import': { paths: ['C:/a.mp4', '\\\\server\\share\\b.png'] },
+  'video.media.add_layers': { kind: 'File', paths: ['C:/a.mp4'] }, 'video.media.import': { paths: ['C:/a.mp4', '/media/b.png'] },
   'video.recording.start': { outputId: 3, path: 'C:/take.mp4' }, 'video.recording.stop': {}, 'video.slot.assign': { layerId: 1, slotId: 11, mediaAssetId: 5 },
   'video.slot.cancel_queue': { layerId: 1 }, 'video.slot.create': { layerId: 1, mediaAssetId: 5 }, 'video.slot.launch': { layerId: 1, slotId: 11 },
   'video.slot.queue': { layerId: 1, slotId: 11 }, 'video.slot.remove': { layerId: 1, slotId: 11 }, 'video.slot.seek': { layerId: 1, positionMs: 5 },
@@ -170,7 +170,9 @@ await refused('video.layer.set_state', { layerId: 1, state: { cue_points: [] } }
 await refused('video.layer.set_state', { layerId: 1, state: { opacity: 2 } }, /0 to 1/);
 await refused('video.layer.move', { layerId: 1, direction: 'up' }, /already at that end/);
 await refused('video.slot.launch', { layerId: 2, slotId: 11 }, /does not exist on layer 2/);
-await refused('video.media.import', { paths: ['relative.mp4'] }, /absolute path/);
+for (const path of ['relative.mp4', '\\\\server\\share\\b.png', '//server/share/b.png', '/\\server/b.png', '\\\\?\\C:\\b.png']) {
+  await refused('video.media.import', { paths: [path] }, /absolute path on a local drive/);
+}
 await refused('video.recording.start', { outputId: 9, path: 'C:/take.mp4' }, /does not exist/);
 await refused('video.deck.launch', { deck: 'A' }, /has no layer/);
 await refused('constructor', {}, /Unknown operator operation/);

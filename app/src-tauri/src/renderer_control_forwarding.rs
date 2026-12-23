@@ -208,7 +208,10 @@ mod tests {
                     seen.store(true, Ordering::Release);
                 },
             );
-            assert_eq!((accepted, forwarded.load(Ordering::Acquire)), (expected, expected));
+            assert_eq!(
+                (accepted, forwarded.load(Ordering::Acquire)),
+                (expected, expected)
+            );
         }
         assert_eq!(sequence.load(Ordering::Acquire), 1);
     }

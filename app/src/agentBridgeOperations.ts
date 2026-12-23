@@ -94,7 +94,8 @@ const oneOf = <T extends string>(...choices: T[]): Check<T> => (value, name) =>
   choices.includes(value as T) ? value as T : reject(name, `one of ${choices.join(", ")}`);
 const absolutePath: Check<string> = (value, name) => {
   const path = text(4096)(value, name);
-  return /^(?:[A-Za-z]:[\\/]|\\\\[^\\]|\/)/.test(path) ? path : reject(name, "an absolute path");
+  // No network or device path: opening one would make this machine contact a host the client chose.
+  return /^(?:[A-Za-z]:[\\/]|\/(?![\\/]))/.test(path) ? path : reject(name, "an absolute path on a local drive");
 };
 const listOf = <T>(check: Check<T>, min: number, max: number): Check<T[]> => (value, name) =>
   Array.isArray(value) && value.length >= min && value.length <= max

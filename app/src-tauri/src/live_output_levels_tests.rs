@@ -306,6 +306,41 @@ fn measure_live_blackout_on_a_real_project() {
     });
     println!("live with page refresh {polls:?} callbacks {sent} dropped {dropped}");
 
+    // The button lights up from the snapshot read alone; the page runs it next
+    // to the identity poll.
+    let lamp: Vec<Duration> = (0..4)
+        .map(|press| {
+            let pressed = Instant::now();
+            let enabled = press % 2 == 1;
+            set_live_output_level(
+                state,
+                blackout(OutputControlTargetRoleV1::Lighting, enabled),
+            )
+            .unwrap();
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let cursor = (
+                        0,
+                        0,
+                        String::new(),
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                    );
+                    let _ = crate::poll_project_authority_bundle_seqlock(state, cursor);
+                });
+                std::thread::sleep(Duration::from_millis(20));
+                assert_eq!(state.engine.snapshot_for_ui().blackout, enabled);
+                pressed.elapsed()
+            })
+        })
+        .collect();
+    println!("press to visible snapshot during the poll {lamp:?}");
+
     // The page's recovery timer reads this bundle every ten seconds while the
     // project has unsaved changes.
     let cursor = (

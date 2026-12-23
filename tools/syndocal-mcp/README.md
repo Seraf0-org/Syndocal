@@ -72,7 +72,8 @@ ownership, leases, project fences and the operator lock apply unchanged. Full
 Lock refuses all of them. A result is `ok:true` only after the resulting state
 was read back; otherwise it is `verification_failed` with the desk's own status
 line. Editing, output and file operations require `expectedProject` and are
-refused if the show changed after it was read.
+refused if the show changed after it was read. Media and recording
+paths must be on a local drive; network paths are refused.
 
 `operator-operations.mjs` lists every operation with its risk and arguments.
 Blackout, masters, Take, output routing and output windows are not here: they

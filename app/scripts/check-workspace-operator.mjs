@@ -77,6 +77,10 @@ assert.equal(operator.operatorCommandAllowed("Full", "set_all_blackout", false),
 assert.equal(operator.operatorCommandAllowed("Full", "engage_live_blackout_v1", false), true);
 assert.equal(operator.operatorCommandAllowed("Full", "set_live_output_level_v1", false), false);
 assert.match(tauriSource, /&& command != FULL_LOCK_EMERGENCY_BLACKOUT_ROUTE\s*\{\s*ensure_project_operator_runtime_mutation_allowed/);
+// Only the on-screen control uses the route Full Lock lets through; no agent operation reaches it.
+for (const name of ["agentBridgeTools", "agentBridgeControlPlane", "agentBridgeOperations"]) {
+  assert.doesNotMatch(await readFile(new URL(`../src/${name}.ts`, import.meta.url), "utf8"), /engage_live_blackout|liveOutputLevel/);
+}
 assert.match(tauriSource, /const FULL_LOCK_EMERGENCY_BLACKOUT_ROUTE: &str = "engage_live_blackout_v1";/);
 assert.match(tauriSource, /async fn engage_live_blackout_v1\([\s\S]{0,240}?LiveOutputLevelV1::Blackout \{\s*target,\s*enabled: true,/);
 

@@ -1,15 +1,16 @@
 import type { FrontendTauriInvoke } from "./tauriInvokeCommands";
 import { BLACKOUT_STATUS_KEY, blackoutNotAppliedMessage, type OutputDriveStatus } from "./outputDriveStatus";
-import {
-  executeTargetBlackout,
-  type OutputControlTargetRole,
-  type OutputControlReceipt,
-} from "./outputControlController";
+import { setLiveOutputLevel } from "./liveOutputLevel";
+import type { OutputControlTargetRole } from "./outputControlController";
 
 /** Operator blackout is authored target state (Lighting, Video or both). */
 export function createTargetBlackoutController(options: {
   invoke: FrontendTauriInvoke;
-  refreshProjectAuthority?: (receipt: OutputControlReceipt) => Promise<unknown>;
+  /**
+   * Blackout is saved with the project, so the UI's project identity is one
+   * step behind afterwards. Converging it must not hold the next key press.
+   */
+  refreshProjectAuthority?: () => Promise<unknown>;
   refreshSnapshot: () => Promise<unknown>;
   setMessage: (message: string, key?: string) => unknown;
   /** Drop the footer message owned by `key` (a no-op when another message replaced it). */
@@ -40,8 +41,8 @@ export function createTargetBlackoutController(options: {
           return;
         }
       }
-      const receipt = await executeTargetBlackout(options.invoke, target, enabled);
-      await options.refreshProjectAuthority?.(receipt);
+      await setLiveOutputLevel(options.invoke, { kind: "blackout", target, enabled });
+      void options.refreshProjectAuthority?.().catch((error) => options.setMessage(String(error)));
       await options.refreshSnapshot();
       options.clearMessage?.(BLACKOUT_STATUS_KEY);
     } catch (error) {

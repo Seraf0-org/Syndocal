@@ -397,6 +397,7 @@ export const FRONTEND_TAURI_INVOKE_COMMANDS = [
   "set_group_submaster_output_control_v2",
   "set_lighting_master",
   "set_lighting_master_output_control_v2",
+  "set_live_output_level_v1",
   "set_machine_timeline_cue_audio_settings",
   "set_midi_feedback_auto",
   "set_network_dmx_routes_v1",

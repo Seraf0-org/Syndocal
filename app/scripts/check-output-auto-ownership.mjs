@@ -354,12 +354,11 @@ policy.resetOperatorIntentForTests();
   const controller = backend.controller();
   const blackout = load(blackoutSource, "createTargetBlackoutController.ts", (name) => {
     if (name === "./outputDriveStatus") return drive;
-    if (name === "./outputControlController") {
+    if (name === "./liveOutputLevel") {
       return {
-        executeTargetBlackout: async (_invoke, target, enabled) => {
+        setLiveOutputLevel: async (_invoke, { target, enabled }) => {
           assert.deepEqual(backend.leases, bothLease, "blackout is sent only with the taken lease");
           blackoutCalls.push([target, enabled]);
-          return { outcome: "applied", fence_after: {} };
         },
       };
     }

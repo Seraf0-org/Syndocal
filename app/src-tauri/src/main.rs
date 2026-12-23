@@ -317,6 +317,7 @@ mod project_backup_deletion;
 mod project_backup_deletion_journal;
 mod project_backup_deletion_management;
 mod project_backup_restoration;
+mod live_output_levels;
 mod output_blackout_control;
 mod output_control_request_identity;
 mod new_project_output_reset;
@@ -25803,6 +25804,7 @@ const PREFLIGHT_ONLY_NONPROJECT_OR_INNER_RUNTIME_ROUTES: &[&str] = &[
     "set_extensions",
     "set_group_submaster_output_control_v2",
     "set_lighting_master_output_control_v2",
+    "set_live_output_level_v1",
     "set_machine_timeline_cue_audio_settings",
     "set_midi_feedback_auto",
     "set_network_dmx_routes_v1",
@@ -51584,6 +51586,20 @@ async fn query_display_add_lease_authority_v1(
     })
     .await
     .map_err(|error| format!("Display Add authority query worker failed: {error}"))?
+}
+
+/// The operator's own blackout, master and submaster controls. See
+/// `live_output_levels` for why these skip the OutputControl transaction.
+#[tauri::command]
+async fn set_live_output_level_v1(
+    app: tauri::AppHandle,
+    level: live_output_levels::LiveOutputLevelV1,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        live_output_levels::set_live_output_level(&app.state::<AppState>(), level)
+    })
+    .await
+    .map_err(|error| format!("Live output level worker failed: {error}"))?
 }
 
 #[tauri::command]
@@ -99863,7 +99879,7 @@ pub(crate) mod tests {
         }
         // The extension and Audio setters and three video authoring routes own
         // their lifecycle authority inside the handler.
-        assert_eq!(runtime_routes.len(), 183);
+        assert_eq!(runtime_routes.len(), 184);
         // Generator routes own renderer-ticketed publication admission. The
         // runtime-only dispatch policy must not classify those project edits.
         const GENERATOR_PROJECT_ROUTES: [&str; 2] =
@@ -137485,6 +137501,7 @@ fn main() {
             query_output_control_authority_v1,
             allocate_output_control_request_id_v1,
             query_dsf2026_artnet_acceptance_probe_status_v1,
+            set_live_output_level_v1,
             set_blackout_output_control_v2,
             arm_output_control_v2,
             enable_show_art_net_loopback_route_v1,

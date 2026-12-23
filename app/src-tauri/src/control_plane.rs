@@ -72,9 +72,9 @@ const KEYBOARD_SHORTCUT_SOURCE_MANIFEST: &str =
 const KEYBOARD_SHORTCUT_SOURCE_MANIFEST_SCHEMA_VERSION: u16 = 1;
 const KEYBOARD_APP_SHORTCUT_SOURCE_COUNT: usize = 30;
 const KEYBOARD_PROJECT_FILE_SHORTCUT_SOURCE_COUNT: usize = 3;
-const FROZEN_TAURI_ROUTE_ADMISSION_COUNT: usize = 596;
+const FROZEN_TAURI_ROUTE_ADMISSION_COUNT: usize = 597;
 const FROZEN_TAURI_ROUTE_ADMISSION_SHA256: &str =
-    "c62e19a9108bfa75fd5d6791812bff93408d9913e539e3e7dc78f63fff398d48";
+    "5bb9f8636c15a8ff6da5114744cafea31341bed8f8e845928485afbf93d1a71e";
 /// The command source is parsed and validated exactly once.  Local discovery
 /// calls only clone this immutable, validated value; they never parse source
 /// text or make an external request on the invocation path.
@@ -525,6 +525,7 @@ fn is_tauri_runtime_mutation(command: &str) -> bool {
             | "replace_video_authoring_lease_v1"
             | "refresh_video_layer_metadata"
             | "set_blackout_output_control_v2"
+            | "set_live_output_level_v1"
             | "set_group_submaster_output_control_v2"
             | "set_lighting_master_output_control_v2"
             | "set_video_master_output_control_v2"
@@ -2628,7 +2629,7 @@ mod tests {
         assert_eq!(counts[&TauriRouteAdmissionClass::ProjectReplacement], 11);
         assert_eq!(counts[&TauriRouteAdmissionClass::ProjectHistory], 3);
         assert_eq!(counts[&TauriRouteAdmissionClass::LocalPhysicalMutation], 8);
-        assert_eq!(counts[&TauriRouteAdmissionClass::RuntimeMutation], 183);
+        assert_eq!(counts[&TauriRouteAdmissionClass::RuntimeMutation], 184);
         assert_eq!(counts[&TauriRouteAdmissionClass::FileExportMutation], 30);
         assert_eq!(counts[&TauriRouteAdmissionClass::SafetyMutation], 2);
         assert_eq!(counts[&TauriRouteAdmissionClass::RecoveryMaintenance], 28);
@@ -2729,7 +2730,7 @@ mod tests {
         // Tauri source and one frontend invocation source; the read-only Media
         // Health folder listing (`select_media_relink_folder`) adds one more of each,
         // and so do the read-only scene FX preview sample and the local 3D viewer launch.
-        const FRONTEND_INVOKE_COUNT: usize = 516;
+        const FRONTEND_INVOKE_COUNT: usize = 517;
         assert_eq!(MIDI_OSC_DMX_OPERATION_COUNT, 241);
         assert_eq!(
             registry.operations.len(),
@@ -2739,7 +2740,7 @@ mod tests {
                 + MIDI_OSC_DMX_OPERATION_COUNT
                 + FRONTEND_INVOKE_COUNT
         );
-        assert_eq!(registry.operations.len(), 1755);
+        assert_eq!(registry.operations.len(), 1757);
         verify_registry_exact_set(&names, &registry).unwrap();
         let r0 = registry
             .operations
@@ -3137,15 +3138,15 @@ mod tests {
         const ENGINE_COUNT: usize = 286;
         const REMOTE_COUNT: usize = 116;
         const MIDI_OSC_DMX_COUNT: usize = 241;
-        const FRONTEND_COUNT: usize = 516;
+        const FRONTEND_COUNT: usize = 517;
         const LEGACY_SOURCE_TOTAL: usize =
             TAURI_COUNT + ENGINE_COUNT + REMOTE_COUNT + MIDI_OSC_DMX_COUNT + FRONTEND_COUNT;
         const KEYBOARD_APP_COUNT: usize = 30;
         const KEYBOARD_PROJECT_FILE_COUNT: usize = 3;
         const SOURCE_TOTAL: usize =
             LEGACY_SOURCE_TOTAL + KEYBOARD_APP_COUNT + KEYBOARD_PROJECT_FILE_COUNT;
-        assert_eq!(LEGACY_SOURCE_TOTAL, 1755);
-        assert_eq!(SOURCE_TOTAL, 1788);
+        assert_eq!(LEGACY_SOURCE_TOTAL, 1757);
+        assert_eq!(SOURCE_TOTAL, 1790);
         assert_eq!(canonical.source_inventory.len(), SOURCE_TOTAL);
         assert_eq!(canonical.canonical_operations.len(), 79);
 
@@ -3592,8 +3593,9 @@ mod tests {
         // The external Timeline selection adds one OSC event and one engine
         // command, local like the other OSC inputs.
         // The scene FX preview sample is one more local, read-only native route.
-        // So is opening Syndocal 3D, a local launch without arguments.
-        assert_eq!(unclassified.len(), 1189);
+        // So is opening Syndocal 3D, a local launch without arguments, and
+        // the local live output level route.
+        assert_eq!(unclassified.len(), 1190);
         assert_eq!(support_phases.len(), 0);
         assert_eq!(
             direct.len()
@@ -4311,11 +4313,11 @@ mod tests {
     fn legacy_v1_registry_json_and_count_remain_inventory_honest() {
         let legacy = registry().unwrap();
         // Includes both native and frontend sources for generator create/update.
-        assert_eq!(legacy.operations.len(), 1755);
+        assert_eq!(legacy.operations.len(), 1757);
         let encoded = serde_json::to_value(&legacy).unwrap();
         assert_eq!(encoded["schema"]["version"], CONTROL_PLANE_SCHEMA_VERSION);
         let operations = encoded["operations"].as_array().unwrap();
-        assert_eq!(operations.len(), 1755);
+        assert_eq!(operations.len(), 1757);
         assert!(operations.iter().all(|operation| {
             operation["source_family"] != "keyboard_app"
                 && operation["source_family"] != "keyboard_project_file"

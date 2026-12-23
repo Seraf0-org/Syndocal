@@ -11045,6 +11045,15 @@ impl EngineHandle {
             .unwrap_or_default()
     }
 
+    /// The published (Lighting, Video) blackout state, without cloning the
+    /// whole snapshot.
+    pub fn published_blackout(&self) -> (bool, bool) {
+        self.snapshot
+            .read()
+            .map(|snapshot| (snapshot.blackout, snapshot.video.blackout))
+            .unwrap_or_default()
+    }
+
     /// Read the latest complete public snapshot without waiting behind a
     /// writer. Listener/shutdown infrastructure uses this with a retained
     /// last-good image, so a project publication can never pin an unrelated

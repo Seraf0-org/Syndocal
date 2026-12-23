@@ -682,6 +682,7 @@ import { createTimelineOverviewAutomationController } from "./createTimelineOver
 import { createTimelineKeyframeController } from "./createTimelineKeyframeController";
 import { createTimelineAutomationController } from "./createTimelineAutomationController";
 import { createTargetBlackoutController } from "./createTargetBlackoutController";
+import { setLiveFaderLevel } from "./liveOutputLevel";
 import {
   BLACKOUT_STATUS_KEY,
   blackoutNotAppliedMessage,
@@ -706,9 +707,6 @@ import {
   executeDisplayAddOutputControl,
   enableOutputUnlessCancelled,
   executeDisplayWindowOutputControl,
-  executeGroupSubmasterOutputControl,
-  executeLightingMasterOutputControl,
-  executeVideoMasterOutputControl,
   executeOutputControl,
   applyVideoOutputWindowStatusQuery,
   applyVideoOutputWindowStateEvent,
@@ -18616,7 +18614,7 @@ function createAppView() {
   const blackoutBlockedReason = () => outputDriveBlockedMessage(outputDrive());
   const targetBlackout = createTargetBlackoutController({
     invoke,
-    refreshProjectAuthority: refreshProjectAuthorityAfterTargetBlackout,
+    refreshProjectAuthority: pollProjectAuthorityBundle,
     refreshSnapshot,
     setMessage,
     clearMessage: clearStatusByKey,
@@ -18635,7 +18633,7 @@ function createAppView() {
       return;
     }
     try {
-      await executeLightingMasterOutputControl(invoke, master);
+      await setLiveFaderLevel(invoke, { kind: "lighting_master", level: master });
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));
@@ -18657,7 +18655,7 @@ function createAppView() {
       return;
     }
     try {
-      await executeGroupSubmasterOutputControl(invoke, groupId, level);
+      await setLiveFaderLevel(invoke, { kind: "group_submaster", group_id: groupId, level });
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));
@@ -18677,7 +18675,7 @@ function createAppView() {
       return;
     }
     try {
-      await executeVideoMasterOutputControl(invoke, opacity);
+      await setLiveFaderLevel(invoke, { kind: "video_master", level: opacity });
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));

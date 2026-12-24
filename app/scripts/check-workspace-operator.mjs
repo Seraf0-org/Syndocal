@@ -13,7 +13,10 @@ const compileTs = (source, fileName) => ts.transpileModule(source, {
 
 const dataModule = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const layoutSource = await readFile(new URL("../src/workspaceLayoutStorage.ts", import.meta.url), "utf8");
-const layoutUrl = dataModule(compileTs(layoutSource, "workspaceLayoutStorage.ts"));
+const uiModesSource = await readFile(new URL("../src/uiModes.ts", import.meta.url), "utf8");
+const uiModesUrl = dataModule(compileTs(uiModesSource, "uiModes.ts"));
+const layoutUrl = dataModule(compileTs(layoutSource, "workspaceLayoutStorage.ts")
+  .replace('from "./uiModes"', `from "${uiModesUrl}"`));
 const profileSource = (await readFile(new URL("../src/workspaceProfiles.ts", import.meta.url), "utf8"))
   .replace('from "./workspaceLayoutStorage"', `from "${layoutUrl}"`);
 const workspace = await import(dataModule(compileTs(profileSource, "workspaceProfiles.ts")));
@@ -23,7 +26,6 @@ const tauriSource = await readFile(new URL("../src-tauri/src/main.rs", import.me
 const protocolSource = await readFile(new URL("../../crates/protocol/src/lib.rs", import.meta.url), "utf8");
 const operationsSource = await readFile(new URL("../src/components/WorkspaceOperationsMenu.tsx", import.meta.url), "utf8");
 const overlaySource = await readFile(new URL("../src/components/OperatorLockOverlay.tsx", import.meta.url), "utf8");
-const uiModesSource = await readFile(new URL("../src/uiModes.ts", import.meta.url), "utf8");
 const chromeSource = await readFile(new URL("../src/components/WorkspaceChrome.tsx", import.meta.url), "utf8");
 const keyboardSource = await readFile(new URL("../src/createAppKeyboardController.ts", import.meta.url), "utf8");
 const shellSource = await readFile(new URL("../src/showClockShell.ts", import.meta.url), "utf8");

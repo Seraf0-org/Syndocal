@@ -1000,14 +1000,6 @@ export interface VisualizerResolvedRenderPayload {
   resolved_meshes: VisualizerFixtureModelPrimitiveMesh[];
 }
 
-export interface VisualizerModelAssetCacheSummary {
-  entry_count: number;
-  loaded_count: number;
-  missing_count: number;
-  byte_length: number;
-  limit: number;
-}
-
 export interface FixturePreset {
   version: number;
   manufacturer: string;

@@ -45289,8 +45289,6 @@ fn get_live_audio_input_capabilities(
     >,
     state: State<'_, AppState>,
 ) -> Result<LiveAudioInputCapabilities, String> {
-    use rodio::cpal::traits::DeviceTrait;
-
     // RequiredNullable fields have already proved that every nullable key was
     // present, and the strict CommandArg has rejected old flat/snake payloads.
     let request = request.into_inner();
@@ -47534,8 +47532,6 @@ fn start_live_audio_input(
     >,
     state: State<'_, AppState>,
 ) -> Result<LiveAudioInputStatus, String> {
-    use rodio::cpal::traits::DeviceTrait;
-
     // Keep the runtime and persisted representation unchanged: only the
     // renderer-facing V1 DTO is camelCase. Admission completed before this
     // conversion and before any AppState lock, catalog lookup, or stream work.

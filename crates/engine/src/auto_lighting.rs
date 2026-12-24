@@ -12,9 +12,9 @@ use protocol::auto_lighting::{
 
 const COMMAND_TTL: Duration = Duration::from_secs(2);
 const ACK_TIMEOUT: Duration = Duration::from_secs(3);
-/// Below this the detected tempo is not trusted. On full songs every estimate
-/// above it was right.
-const MIN_TEMPO_CONFIDENCE: f32 = 0.4;
+/// Below this the detected tempo is not trusted. On five full songs every
+/// estimate above it was right; at 0.4 one was two thirds of the real tempo.
+const MIN_TEMPO_CONFIDENCE: f32 = 0.45;
 const TEMPO_INTERVAL: Duration = Duration::from_millis(500);
 /// External timecode counts as in charge until it has been away this long.
 const EXTERNAL_CLOCK_RELEASE: Duration = Duration::from_secs(2);

@@ -1290,9 +1290,8 @@ mod tests {
                 .unwrap(),
             )
         };
-        let grant = |operation: &str, capability| {
-            grant_to("desk", incarnation, operation, capability)
-        };
+        let grant =
+            |operation: &str, capability| grant_to("desk", incarnation, operation, capability);
         // A client that was never promoted cannot run one, granted or not.
         assert!(admit("cue.trigger").is_err());
         let _ = grant("cue.trigger", AgentCapability::Live);
@@ -1304,7 +1303,12 @@ mod tests {
                 assert_eq!(admit(operation).unwrap_err(), "agent_missing_grant");
             }
             // A read grant under the same name is not enough either.
-            let _ = grant_to("reader", reader_incarnation, operation, AgentCapability::Read);
+            let _ = grant_to(
+                "reader",
+                reader_incarnation,
+                operation,
+                AgentCapability::Read,
+            );
             assert!(
                 admit_as("reader", reader_incarnation, operation).is_err(),
                 "{operation} ran on a read grant"

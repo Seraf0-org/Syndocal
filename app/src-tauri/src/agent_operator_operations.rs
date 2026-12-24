@@ -10,7 +10,8 @@
 use protocol::control_plane::OperationRisk;
 
 pub(crate) const STATE_OPERATION_ID: &str = "syndocal.query.operator.state.v1";
-pub(crate) const STATE_SECTIONS: &[&str] = &["automation", "fixtures", "inputs", "lighting", "video"];
+pub(crate) const STATE_SECTIONS: &[&str] =
+    &["automation", "fixtures", "inputs", "lighting", "video"];
 
 pub(crate) const OPERATIONS: &[(&str, OperationRisk)] = &[
     ("audio_input.refresh", OperationRisk::R1),

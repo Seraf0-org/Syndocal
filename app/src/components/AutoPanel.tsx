@@ -190,7 +190,7 @@ export function AutoPanel(props: AutoPanelProps) {
                       {(bank) => (
                         <optgroup label={bank.list.label} data-no-localize>
                           <option value={`bank:${bank.list.id}`}>{props.localize("All scenes in this Bank")}</option>
-                          <For each={bank.cues}>{(cue) => <option value={`scene:${cue.id}`}>{cue.label}</option>}</For>
+                          <For each={bank.cues}>{(cue) => <option value={`scene:${cue.id}`} data-no-localize>{cue.label}</option>}</For>
                         </optgroup>
                       )}
                     </For>

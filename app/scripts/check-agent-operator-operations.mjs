@@ -22,7 +22,7 @@ assert.equal(table.length, 69);
 assert.deepEqual(Object.keys(handlers).sort(), table.map(([name]) => name));
 assert.deepEqual(Object.entries(OPERATOR_OPERATIONS).map(([name, { risk }]) => [name, risk]), table);
 assert.deepEqual(Object.entries(AGENT_OPERATOR_CAPABILITIES), table.map(([name, risk]) => [name, capability[risk]]));
-assert.deepEqual([...rust.match(/STATE_SECTIONS[^=]*= &\[([^\]]*)\]/)[1].matchAll(/"(\w+)"/g)].map((match) => match[1]), OPERATOR_SECTIONS);
+assert.deepEqual([...rust.match(/STATE_SECTIONS[^=]*=\s*&\[([^\]]*)\]/)[1].matchAll(/"(\w+)"/g)].map((match) => match[1]), OPERATOR_SECTIONS);
 for (const [name, handler] of Object.entries(handlers)) {
   const { args } = OPERATOR_OPERATIONS[name];
   for (const key of Object.keys(handler.args)) assert.ok(args.includes(key), `${name} does not document ${key}`);

@@ -64,6 +64,9 @@ use project_file_decode::project_and_control_mappings_from_value;
 mod project_file_decode;
 mod project_publication_missing;
 mod deferred_external_commands;
+mod osc_timecode_guard;
+mod process_exit_guard;
+mod project_checkpoint_hash_cache;
 mod diagnostic_package;
 mod diagnostic_audit;
 mod diagnostic_audit_capture;
@@ -27090,7 +27093,7 @@ mod legacy_output_control_route_tests {
             .find("if remote_input_event_requires_fail_closed(&event) {")
             .expect("Web Remote callback event-level fail-closed guard");
         let admission = route
-            .find("let admitted = run_if_project_external_command_admitted(")
+            .find("let admitted = if is_timing_sample {")
             .expect("Web Remote callback project admission");
         assert!(
             event_guard < admission,
@@ -27103,12 +27106,21 @@ mod legacy_output_control_route_tests {
             1,
             "the production callback must retain exactly one event-level guard"
         );
+        for seam in [
+            "let send_event = move || {",
+            "run_if_project_external_command_admitted(",
+            "deferred_external_commands::run_or_queue(",
+        ] {
+            assert_eq!(
+                route.matches(seam).count(),
+                1,
+                "the production callback must retain its admission seam {seam}"
+            );
+        }
         assert_eq!(
-            route
-                .matches("let admitted = run_if_project_external_command_admitted(")
-                .count(),
-            1,
-            "the production callback must retain its normal admission seam"
+            route.matches("send_event").count(),
+            3,
+            "an event may only run through one of the two admission seams"
         );
     }
 }
@@ -27188,6 +27200,16 @@ fn send_admitted_engine_command_if_callback_epoch(
         deferred_external_commands::Dispatch::Queued => true,
         deferred_external_commands::Dispatch::Refused => false,
     }
+}
+
+/// The Web Remote events that become such a command.
+fn remote_event_is_timing_sample(event: &RemoteInputEvent) -> bool {
+    matches!(
+        event,
+        RemoteInputEvent::TapBpm
+            | RemoteInputEvent::SyncExternalClock { .. }
+            | RemoteInputEvent::SyncTimelineTimecode { .. }
+    )
 }
 
 /// Commands whose meaning is the moment they arrive, or which the source
@@ -32702,6 +32724,7 @@ fn start_osc_input(
         );
     }
     let mappings = coordinator.mappings.osc_mappings.clone();
+    let timecode_lost_cues = io::osc::timecode_watch::timecode_lost_cues(&mappings)?;
     let coordinator_epoch = coordinator.epoch;
     let ui_connection = midi_fader_input::Connection::new(coordinator_epoch)?;
     let ui_sequence = Arc::new(AtomicU64::new(0));
@@ -32721,7 +32744,18 @@ fn start_osc_input(
         Arc::clone(&state.project_external_command_admission);
     let callback_installed = Arc::new(AtomicBool::new(false));
     let callback_installed_for_worker = Arc::clone(&callback_installed);
-    let input = OscInput::start_with_mappings(config, mappings, move |event| {
+    let on_signal = osc_timecode_guard::Guard {
+        engine: engine.clone(),
+        cues: timecode_lost_cues,
+        epoch: Arc::clone(&callback_epoch),
+        captured_epoch: captured_callback_epoch,
+        transaction_active: Arc::clone(&state.project_transaction_active),
+        admission: Arc::clone(&state.project_external_command_admission),
+        installed: Arc::clone(&callback_installed),
+        progress: Arc::default(),
+    }
+    .into_handler();
+    let input = OscInput::start_with_timecode_watch(config, mappings, on_signal, move |event| {
         if osc_input_event_requires_fail_closed(&event) {
             return;
         }
@@ -33312,6 +33346,9 @@ fn start_remote_control_after_project_preflight(
     let remote_project_external_command_admission =
         Arc::clone(&state.project_external_command_admission);
     let remote_operator_selection = Arc::clone(&state.operator_selection);
+    let remote_callback_epoch = Arc::clone(&state.project_callback_epoch);
+    // Owned by the server's callback: a stopped server's queued events lapse.
+    let remote_callback_installed = Arc::new(AtomicBool::new(true));
     let snapshot_engine = state.engine.clone();
     let render_plans_engine = state.engine.clone();
     let io_plans_engine = state.engine.clone();
@@ -33357,11 +33394,12 @@ fn start_remote_control_after_project_preflight(
             if remote_input_event_requires_fail_closed(&event) {
                 return;
             }
+            // A late tap or clock sample is worse than a missing one.
+            let is_timing_sample = remote_event_is_timing_sample(&event);
             let persistence_admission = Arc::clone(&remote_project_external_command_admission);
-            let admitted = run_if_project_external_command_admitted(
-                &remote_project_external_command_admission,
-                &remote_project_transaction_active,
-                || {
+            let command_engine = command_engine.clone();
+            let remote_operator_selection = Arc::clone(&remote_operator_selection);
+            let send_event = move || {
                     let command = match event {
                         RemoteInputEvent::SetAttribute {
                             fixture_id,
@@ -33648,12 +33686,33 @@ fn start_remote_control_after_project_preflight(
                     if command_engine.send(command).is_ok() && mutates_persistence {
                         persistence_admission.note_admitted_external_command();
                     }
-                },
-            );
-            if admitted.is_none() {
-                // Remote requests are external input too. Never wait behind an
-                // identity replacement that may be joining an input/transport
-                // worker; fail closed instead of creating a join dependency.
+            };
+            // Remote requests are external input too. Never wait here behind an
+            // identity replacement that may be joining an input/transport
+            // worker; a busy project queues the event instead. The server
+            // outlives projects, so each event belongs to the project that was
+            // open when it arrived.
+            let admitted = if is_timing_sample {
+                run_if_project_external_command_admitted(
+                    &remote_project_external_command_admission,
+                    &remote_project_transaction_active,
+                    send_event,
+                )
+                .is_some()
+            } else {
+                deferred_external_commands::run_or_queue(
+                    &remote_project_external_command_admission,
+                    deferred_external_commands::CallbackFence {
+                        epoch: &remote_callback_epoch,
+                        captured_epoch: remote_callback_epoch.load(Ordering::Acquire),
+                        transaction_active: &remote_project_transaction_active,
+                        installed: &remote_callback_installed,
+                    },
+                    send_event,
+                    |_| {},
+                ) != deferred_external_commands::Dispatch::Refused
+            };
+            if !admitted {
                 eprintln!(
                     "Ignoring remote control event while project admission is busy or fenced"
                 );
@@ -53634,6 +53693,24 @@ fn project_root_value_with_control_mappings_and_dj(
     dmx_mappings: Vec<DmxControlMapping>,
     dj_track_triggers: Vec<protocol::DjTrackTriggerMapping>,
 ) -> Result<Value, String> {
+    let mappings = validated_project_control_mappings(
+        project,
+        midi_mappings,
+        osc_mappings,
+        dmx_mappings,
+        dj_track_triggers,
+    )?;
+    project_root_value_from_validated_parts(project, &mappings)
+}
+
+/// Validate the whole project and return its normalized control mappings.
+fn validated_project_control_mappings(
+    project: &ProjectFile,
+    midi_mappings: Vec<MidiControlMapping>,
+    osc_mappings: Vec<OscControlMapping>,
+    dmx_mappings: Vec<DmxControlMapping>,
+    dj_track_triggers: Vec<protocol::DjTrackTriggerMapping>,
+) -> Result<ProjectControlMappings, String> {
     validate_project_file(project)?;
     let mappings = ProjectControlMappings {
         midi_mappings: validate_midi_control_mappings(midi_mappings)?,
@@ -53643,6 +53720,13 @@ fn project_root_value_with_control_mappings_and_dj(
         legacy_dj_transition_discarded: false,
     };
     validate_dj_track_triggers_against_snapshot(&mappings.dj_track_triggers, &project.snapshot)?;
+    Ok(mappings)
+}
+
+fn project_root_value_from_validated_parts(
+    project: &ProjectFile,
+    mappings: &ProjectControlMappings,
+) -> Result<Value, String> {
     let mut value = serde_json::to_value(project).map_err(|error| error.to_string())?;
     let root = value
         .as_object_mut()
@@ -53688,15 +53772,27 @@ fn project_checkpoint_hash(
     project: &ProjectFile,
     mappings: &ProjectControlMappings,
 ) -> Result<String, String> {
-    // Hash compact canonical root JSON, never the human-readable pretty file
-    // bytes.  A formatting-only rewrite must not invalidate a navigation CAS.
-    let root = project_root_value_with_control_mappings_and_dj(
+    static KNOWN: project_checkpoint_hash_cache::ProjectCheckpointHashCache =
+        project_checkpoint_hash_cache::ProjectCheckpointHashCache::new();
+    let mappings = validated_project_control_mappings(
         project,
         mappings.midi_mappings.clone(),
         mappings.osc_mappings.clone(),
         mappings.dmx_mappings.clone(),
         mappings.dj_track_triggers.clone(),
     )?;
+    KNOWN.get_or_compute(project, &mappings, || {
+        canonical_project_checkpoint_hash(project, &mappings)
+    })
+}
+
+fn canonical_project_checkpoint_hash(
+    project: &ProjectFile,
+    mappings: &ProjectControlMappings,
+) -> Result<String, String> {
+    // Hash compact canonical root JSON, never the human-readable pretty file
+    // bytes.  A formatting-only rewrite must not invalidate a navigation CAS.
+    let root = project_root_value_from_validated_parts(project, mappings)?;
     let canonical = serde_json::to_vec(&root).map_err(|error| error.to_string())?;
     let digest = Sha256::digest(canonical);
     Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
@@ -137184,6 +137280,7 @@ fn main() {
         .manage(stage_viewer::StageViewer::default())
         .manage(control_plane_query_state)
         .manage(main_window_close_shutdown::MainWindowCloseShutdown::default())
+        .manage(process_exit_guard::ProcessExitGuard::default())
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if window.label() == main_window_close_shutdown::MAIN_WINDOW_LABEL {
@@ -137838,7 +137935,8 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Syndocal")
         .run(|app_handle, event| {
-            if let tauri::RunEvent::ExitRequested { api, .. } = &event {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
+                process_exit_guard::note_exit_code(app_handle, *code);
                 // Exit is an authority boundary, not a best-effort process
                 // cleanup.  Keep the process alive if the canonical all-deny
                 // sequence could not reach its exact release/supersession.
@@ -137858,7 +137956,9 @@ fn main() {
                     "Managed output lease process exit",
                 ) {
                     eprintln!("Process exit was blocked by managed output boundary: {error}");
-                    api.prevent_exit();
+                    if !process_exit_guard::end_after_refusal(app_handle, state.inner()) {
+                        api.prevent_exit();
+                    }
                 } else {
                     #[cfg(feature = "qa-native-frame-timing")]
                     if let Err(error) = export_native_frame_capture_on_exit(app_handle, state.inner()) {
@@ -137868,10 +137968,8 @@ fn main() {
                     }
                 }
             }
-            #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
-            {
-                let _ = app_handle;
-                let _ = event;
+            if matches!(event, tauri::RunEvent::Exit) {
+                process_exit_guard::finish(app_handle);
             }
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
             if let tauri::RunEvent::Opened { urls } = event {

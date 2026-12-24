@@ -144,7 +144,17 @@ fn count_dropped_callbacks(state: &Arc<AppState>, work: impl FnOnce()) -> (u64, 
         let (sent, dropped) = (Arc::clone(&sent), Arc::clone(&dropped));
         std::thread::spawn(move || {
             let epoch = state.project_callback_epoch.load(Ordering::Acquire);
+            // Clock samples skip while the gate is held, so its longest hold
+            // is the longest gap a timecode source can see.
+            let (mut held_since, mut longest) = (None, Duration::ZERO);
             while !stop.load(Ordering::Acquire) {
+                match state.project_external_command_admission.gate.try_lock() {
+                    Ok(_) => held_since = None,
+                    Err(_) => {
+                        let since = *held_since.get_or_insert_with(Instant::now);
+                        longest = longest.max(since.elapsed());
+                    }
+                }
                 sent.fetch_add(1, Ordering::AcqRel);
                 if !crate::send_engine_command_if_callback_epoch(
                     &state.engine,
@@ -159,6 +169,7 @@ fn count_dropped_callbacks(state: &Arc<AppState>, work: impl FnOnce()) -> (u64, 
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
+            println!("project gate held for at most {longest:?}");
         })
     };
     work();
@@ -208,6 +219,23 @@ fn measure_live_blackout_on_a_real_project() {
         started.elapsed()
     };
     println!("check {check:?}");
+    // The same project in the same minute: without and with the known hash.
+    {
+        let coordinator = state.project_coordinator.lock().unwrap();
+        let mappings = &coordinator.mappings;
+        for _ in 0..3 {
+            let snapshot = state.engine.persistence_snapshot().unwrap();
+            let file = crate::project_file_for_save_from_parts(snapshot, &coordinator.ancillary);
+            let started = Instant::now();
+            crate::validate_project_file(&file).unwrap();
+            let full = crate::canonical_project_checkpoint_hash(&file, mappings).unwrap();
+            let without = started.elapsed();
+            let started = Instant::now();
+            let known = crate::project_checkpoint_hash(&file, mappings).unwrap();
+            println!("hash {without:?} -> {:?}", started.elapsed());
+            assert_eq!(full, known);
+        }
+    }
 
     use crate::output_blackout_control::tests as managed;
     let request = managed::authorize(

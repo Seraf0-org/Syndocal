@@ -136,6 +136,10 @@ interface ControlInputControllerOptions {
   oscMapHigh: Accessor<number>;
 }
 
+/** Reserved OSC mapping address: its cue runs when incoming timecode stops
+ * without a pause. Matches `TIMECODE_LOST_ADDRESS` in `crates/io`. */
+const OSC_TIMECODE_LOST_ADDRESS = "/syndocal/timecode/lost";
+
 export function createControlInputController(options: ControlInputControllerOptions) {
   const connectInput = async (args: Record<string, unknown>) => {
     const identity = options.captureProjectAuthorityIdentity();
@@ -1049,7 +1053,10 @@ export function createControlInputController(options: ControlInputControllerOpti
       if (!options.isProjectAuthorityIdentityCurrent(capturedAuthority)) return;
       options.setOscRunning(true);
       options.onOscControlConnection?.(midiFaderConnection(connection, "OSC"));
-      options.setMessage(`OSC input listening on ${config.bind_ip}:${config.port} with ${options.oscMappings().length} mapping(s)`);
+      const watchesTimecode = options.oscMappings().some(mapping =>
+        `/${mapping.address.trim().replace(/^\/+|\/+$/g, "")}` === OSC_TIMECODE_LOST_ADDRESS);
+      options.setMessage(`OSC input listening on ${config.bind_ip}:${config.port} with ${options.oscMappings().length} mapping(s)${
+        watchesTimecode ? "; lost timecode runs its cue" : ""}`);
     } catch (error) {
       if (authority !== null && !options.isProjectAuthorityIdentityCurrent(authority)) return;
       options.setOscRunning(false);

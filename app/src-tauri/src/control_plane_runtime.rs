@@ -33,6 +33,7 @@ use protocol::control_plane_command::{
     TIMELINE_LOOP_RUNTIME_SHAPE_DOMAIN_V1, TIMELINE_TRANSPORT_RUNTIME_DOMAIN_V1,
     TIMELINE_TRANSPORT_SET_PLAYING_OPERATION_ID, TIMELINE_TRANSPORT_SET_PLAYING_SHAPE_DOMAIN_V1,
 };
+use protocol::control_plane_query::QueryErrorCode;
 use sha2::{Digest, Sha256};
 use tauri::WebviewWindow;
 
@@ -80,6 +81,8 @@ pub(crate) enum OutputConfirmationOrigin {
     AuthenticatedExternalVideoBlackout,
 }
 
+const OUTPUT_CONTROL_AUTHORITY_WAIT: Duration = Duration::from_secs(3);
+
 /// Label-only variant used by the asynchronous Tauri query wrapper. The
 /// wrapper captures the renderer label on the event-loop thread, then runs
 /// the bounded authority capture off that thread; no WebviewWindow getter is
@@ -89,9 +92,23 @@ pub(crate) fn issue_output_control_authority_for_window_label(
     state: &AppState,
     query_state: &ControlPlaneQueryState,
 ) -> Result<OutputControlAuthorityBundleV1, String> {
-    let fence = query_state
-        .issue_output_control_fence_for_window(window_label, state)
-        .map_err(|error| format!("Output control authority is unavailable: {error:?}"))?;
+    // Another check may hold the project for a moment. Issuing a fence changes
+    // nothing, so wait for it here instead of failing the operator's action.
+    let deadline = Instant::now() + OUTPUT_CONTROL_AUTHORITY_WAIT;
+    let fence = loop {
+        match query_state.issue_output_control_fence_for_window(window_label, state) {
+            Err(error)
+                if error.code() == QueryErrorCode::Overloaded && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            result => {
+                break result.map_err(|error| {
+                    format!("Output control authority is unavailable: {error:?}")
+                })?
+            }
+        }
+    };
     Ok(OutputControlAuthorityBundleV1 {
         operation_id: OUTPUT_CONTROL_AUTHORITY_QUERY_OPERATION_ID.to_string(),
         fence,
@@ -4583,7 +4600,6 @@ fn issue_runtime_authority_project_fence(
 fn runtime_authority_fence_error(
     error: protocol::control_plane_query::QueryError,
 ) -> RuntimeCommandErrorV1 {
-    use protocol::control_plane_query::QueryErrorCode;
     let code = match error.code() {
         QueryErrorCode::Forbidden | QueryErrorCode::Unauthorized => {
             RuntimeCommandErrorCodeV1::Forbidden

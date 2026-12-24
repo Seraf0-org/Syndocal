@@ -6349,6 +6349,7 @@ function createAppView() {
     refreshSnapshot: () => refreshSnapshot(),
     refreshProjectAuthority: (receipt, operationLabel) =>
       refreshProjectAuthorityAfterTargetBlackout(receipt, operationLabel ?? "Show Spout outputs"),
+    convergeProjectAuthority: () => convergeProjectAuthority(),
     captureProjectAuthorityIdentity,
     isProjectAuthorityIdentityCurrent,
     serialPorts,
@@ -12999,6 +13000,11 @@ function createAppView() {
     });
     projectAuthorityPollInFlight = attempt;
     return attempt;
+  };
+  /** Adopt every change made before this call, not only those a running poll saw. */
+  const convergeProjectAuthority = async (): Promise<void> => {
+    await projectAuthorityPollInFlight;
+    await pollProjectAuthorityBundle();
   };
   const scheduleProjectAuthorityPoll = () => {
     if (!isTauriRuntime()) return;

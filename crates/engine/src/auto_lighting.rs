@@ -194,9 +194,14 @@ impl RuntimeAutoLighting {
         | EngineCommand::TriggerCueWithDirection { cue_id, .. }
         | EngineCommand::ReleaseCue(cue_id) = command
         {
-            if self.status.current_cue_id == Some(*cue_id) {
-                self.status.current_cue_id = None;
-            }
+            self.note_scene_start(*cue_id);
+        }
+    }
+
+    /// The scene is somebody else's from here on.
+    pub(super) fn note_scene_start(&mut self, cue_id: CueId) {
+        if self.status.current_cue_id == Some(cue_id) {
+            self.status.current_cue_id = None;
         }
     }
 

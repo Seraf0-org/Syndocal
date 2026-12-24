@@ -40788,6 +40788,9 @@ impl EngineRuntime {
             self.apply_active_fade(now);
         }
         let cue_id = cue.id;
+        // Whoever starts a scene owns it. Auto Lighting must not switch it off
+        // later; it claims the ones it starts itself after this returns.
+        self.auto_lighting.note_scene_start(cue_id);
         let launch_direction = if source == PendingCueTriggerSource::Manual
             && self
                 .pending_manual_cue_direction

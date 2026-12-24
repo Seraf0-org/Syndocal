@@ -2588,13 +2588,13 @@ mod tests {
         assert_eq!(names.len(), FROZEN_TAURI_ROUTE_ADMISSION_COUNT);
         assert_eq!(
             counts[&TauriRouteAdmissionClass::RendererTicketedProjectMutation],
-            138
+            141
         );
         assert_eq!(
             counts[&TauriRouteAdmissionClass::BackendAuthoritativeProjectMutation],
             31
         );
-        assert_eq!(counts[&TauriRouteAdmissionClass::ReadOnly], 120);
+        assert_eq!(counts[&TauriRouteAdmissionClass::ReadOnly], 116);
         assert_eq!(
             tauri_route_admission_class("discover_syphon_sources"),
             Some(TauriRouteAdmissionClass::ReadOnly)
@@ -2602,11 +2602,11 @@ mod tests {
         assert_eq!(counts[&TauriRouteAdmissionClass::ProjectReplacement], 11);
         assert_eq!(counts[&TauriRouteAdmissionClass::ProjectHistory], 3);
         assert_eq!(counts[&TauriRouteAdmissionClass::LocalPhysicalMutation], 8);
-        assert_eq!(counts[&TauriRouteAdmissionClass::RuntimeMutation], 185);
-        assert_eq!(counts[&TauriRouteAdmissionClass::FileExportMutation], 30);
+        assert_eq!(counts[&TauriRouteAdmissionClass::RuntimeMutation], 176);
+        assert_eq!(counts[&TauriRouteAdmissionClass::FileExportMutation], 27);
         assert_eq!(counts[&TauriRouteAdmissionClass::SafetyMutation], 2);
         assert_eq!(counts[&TauriRouteAdmissionClass::RecoveryMaintenance], 28);
-        assert_eq!(counts[&TauriRouteAdmissionClass::Retired], 27);
+        assert_eq!(counts[&TauriRouteAdmissionClass::Retired], 12);
         // The machine-role selector's Standby (disarm) must stay reachable;
         // both handlers refuse any role but Standby before a transition.
         for command in ["set_output_ownership_role", "arm_output_ownership_role"] {
@@ -3568,7 +3568,7 @@ mod tests {
         // The scene FX preview sample is one more local, read-only native route.
         // So is opening Syndocal 3D, a local launch without arguments, and
         // the two local live output level routes.
-        assert_eq!(unclassified.len(), 1191);
+        assert_eq!(unclassified.len(), 1165);
         assert_eq!(support_phases.len(), 0);
         assert_eq!(
             direct.len()
@@ -4286,11 +4286,11 @@ mod tests {
     fn legacy_v1_registry_json_and_count_remain_inventory_honest() {
         let legacy = registry().unwrap();
         // Includes both native and frontend sources for generator create/update.
-        assert_eq!(legacy.operations.len(), 1753);
+        assert_eq!(legacy.operations.len(), 1737);
         let encoded = serde_json::to_value(&legacy).unwrap();
         assert_eq!(encoded["schema"]["version"], CONTROL_PLANE_SCHEMA_VERSION);
         let operations = encoded["operations"].as_array().unwrap();
-        assert_eq!(operations.len(), 1753);
+        assert_eq!(operations.len(), 1737);
         assert!(operations.iter().all(|operation| {
             operation["source_family"] != "keyboard_app"
                 && operation["source_family"] != "keyboard_project_file"

@@ -298,6 +298,34 @@ fn a_timeline_takes_over_with_nothing_left_underneath() {
 }
 
 #[test]
+fn a_timeline_keeps_the_scene_it_shares_with_auto_lighting() {
+    let mut desk = Desk::new(&[(1, "look", 1)]);
+    desk.configure(wash_scenes(&[], &[1], &[]));
+    desk.start();
+    desk.run(5.0);
+    assert_eq!(desk.running_scenes(), vec![1]);
+    desk.runtime.start_cue_at_index(
+        0,
+        None,
+        CueStartContext {
+            now: desk.now,
+            source: PendingCueTriggerSource::Timeline,
+            repeat_count: 1,
+            fade_override_ms: None,
+            fade_started_at: None,
+            timeline_effect_activation: None,
+            child_transport_id: None,
+            direct_child_anchor_at: Some(desk.now),
+            timeline_event_id: None,
+        },
+    );
+    desk.runtime.timeline_playing = true;
+    desk.run(1.0);
+    assert_eq!(desk.mode(), AutoLightingMode::Timeline);
+    assert_eq!(desk.running_scenes(), vec![1]);
+}
+
+#[test]
 fn excluded_fixtures_stay_dark() {
     let mut desk = Desk::new(&[
         (1, "look", 1),

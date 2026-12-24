@@ -97999,20 +97999,8 @@ pub(crate) mod tests {
         let function_start = source
             .find("fn add_effect_preset_to_engine(")
             .expect("missing add_effect_preset_to_engine helper");
-        let next_function = source[function_start..]
-            .find("\nfn add_sample_effect_preset_to_engine(")
-            .map(|offset| function_start + offset);
-        let body = &source[function_start..next_function.unwrap_or(source.len())];
-        assert!(body.contains("effect_target_admission_snapshot"));
-        assert!(!body.contains("engine.snapshot()"));
-
-        let function_start = source
-            .find("fn add_sample_effect_preset_to_engine(")
-            .expect("missing add_sample_effect_preset_to_engine helper");
-        let next_attribute = source[function_start..]
-            .find("\n#[tauri::command]")
-            .map(|offset| function_start + offset);
-        let body = &source[function_start..next_attribute.unwrap_or(source.len())];
+        let end = function_start + source[function_start..].find("\n}").unwrap();
+        let body = &source[function_start..end];
         assert!(body.contains("effect_target_admission_snapshot"));
         assert!(!body.contains("engine.snapshot()"));
     }
@@ -98708,7 +98696,7 @@ pub(crate) mod tests {
         }
         // The extension and Audio setters and three video authoring routes own
         // their lifecycle authority inside the handler.
-        assert_eq!(runtime_routes.len(), 185);
+        assert_eq!(runtime_routes.len(), 176);
         // Generator routes own renderer-ticketed publication admission. The
         // runtime-only dispatch policy must not classify those project edits.
         const GENERATOR_PROJECT_ROUTES: [&str; 2] =

@@ -1,6 +1,6 @@
 # Syndocal MCP adapter
 
-Dependency-free Node.js sidecar for a running Syndocal agent bridge. It exposes fixture listing, fixture reading, exact-project fixture transforms, exact-project Video BO control, request-status lookup, bounded runtime diagnostics, canonical backend capability discovery, read-only recording status, and the reviewed canonical control-plane operations. It does not open devices, start Syndocal, or bypass the backend's output ownership, lease, safety, or typed-command checks.
+Dependency-free Node.js sidecar for a running Syndocal agent bridge. It exposes fixture listing, fixture reading, exact-project fixture transforms, exact-project Video BO control, request-status lookup, desk state and desk operations for lighting and video, bounded runtime diagnostics, canonical backend capability discovery, read-only recording status, and the reviewed canonical control-plane operations. It does not open devices, start Syndocal, or bypass the backend's output ownership, lease, safety, or typed-command checks.
 
 ## Start
 
@@ -58,7 +58,52 @@ On Windows, process identity is read through a fixed, hidden PowerShell `Get-Pro
 - `syndocal_get_runtime_status({})`: read the project token, lighting/video blackout bits, up to 64 video-output summaries, Timeline transport state, the exact `timeline_runtime` projection, and a separate `observations.output_ownership_status` read. The authority bundle and ownership observation are captured by separate reads and must not be treated as one atomic image.
 - `syndocal_get_control_plane_capabilities({})`: read a bounded projection of the backend-owned canonical operation/source inventory and exact local adapter policy. `FailClosed` entries are discovery-only and cannot be invoked through MCP.
 - `syndocal_get_recording_status({})`: read bounded active recording, dimensions, frame/drop counters, audio inclusion, path, and last-error state. It never starts, stops, finalizes, or replaces a recording.
+- `syndocal_get_desk_state({section})`: read what the desk shows, with the project identity. `inputs` rescans and lists serial ports, USB-DMX universes, network routes, MIDI devices and OSC; `lighting` lists scenes, timelines and levels; `video` lists layers, clip slots, media, compositions, outputs, decks and recording. Media file paths are left out.
+- `syndocal_operate_desk({requestId, operation, args, expectedProject?})`: perform one on-screen action. See "Desk operations".
 - `syndocal_execute_control_plane({requestId,operationId,request})`: execute one of the reviewed canonical operations through a static typed Tauri adapter. `operationId` must be present in the capability registry and `request` must be that operation's exact typed request object. Unreviewed or `FailClosed` inventory entries are rejected.
+
+### Desk operations
+
+These are the actions that otherwise need a hand on the screen: the DMX universe
+table, OSC input, MIDI control and feedback, scenes, timelines, video clips and
+slots, decks, layers, cue points, compositions, media import and recording. The
+main window runs each one through the function its button calls, so output
+ownership, leases, project fences and the operator lock apply unchanged. Full
+Lock refuses all of them. A result is `ok:true` only after the resulting state
+was read back; otherwise it is `verification_failed` with the desk's own status
+line. Editing, output and file operations require `expectedProject` and are
+refused if the show changed after it was read. Media and recording
+paths must be on a local drive; network paths are refused.
+
+`operator-operations.mjs` lists every operation with its risk and arguments.
+Blackout, masters, Take, output routing and output windows are not here: they
+keep their existing canonical operations.
+
+Each operation needs its own exact grant, `syndocal.operator.<operation>.v1`,
+and the state read needs `syndocal.query.operator.state.v1`. In AI Access, a
+promoted client has "Allow lighting desk" and "Allow video desk", which install
+those grants plus the discovery, runtime and recording reads. Pairing and grants
+still last only until Syndocal closes.
+
+### Command line
+
+`cli.mjs` runs the same operations once from a terminal, with the connection
+options above or `SYNDOCAL_EXECUTABLE`, `SYNDOCAL_DESCRIPTOR`,
+`SYNDOCAL_PRINCIPAL_ID`, `SYNDOCAL_PRINCIPAL_INCARNATION` and
+`SYNDOCAL_CREDENTIAL_FILE`:
+
+```text
+node cli.mjs list
+node cli.mjs state inputs
+node cli.mjs run dmx.apply_universes '{"usb":[{"universe":0,"enabled":true,"port":"COM5"}]}'
+node cli.mjs run osc.start '{"bindIp":"0.0.0.0","port":9000}'
+node cli.mjs run midi.control.connect '{"input":"APC mini mk2"}'
+node cli.mjs run video.media.add_layers '{"kind":"File","paths":["C:/media/loop.mp4"]}'
+```
+
+It reads the current project before an edit and looks up a delayed answer by its
+request ID instead of sending it again. Exit code 0 means confirmed, 1 refused
+or not confirmed, 2 usage, 3 still unknown.
 
 Project file operations take `request: {request: <typed body>}`. Use
 `syndocal.query.project.file.authority.v1` with

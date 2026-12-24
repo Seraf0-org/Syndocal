@@ -6,6 +6,7 @@
 
 mod agent_bridge;
 mod agent_bridge_execution;
+mod agent_operator_operations;
 mod cli_console;
 mod native_adapter_error;
 #[cfg(target_os = "windows")]
@@ -62,6 +63,10 @@ mod input_diagnostic;
 use project_file_decode::project_and_control_mappings_from_value;
 mod project_file_decode;
 mod project_publication_missing;
+mod deferred_external_commands;
+mod osc_timecode_guard;
+mod process_exit_guard;
+mod project_checkpoint_hash_cache;
 mod diagnostic_package;
 mod diagnostic_audit;
 mod diagnostic_audit_capture;
@@ -317,6 +322,7 @@ mod project_backup_deletion;
 mod project_backup_deletion_journal;
 mod project_backup_deletion_management;
 mod project_backup_restoration;
+mod live_output_levels;
 mod output_blackout_control;
 mod output_control_request_identity;
 mod new_project_output_reset;
@@ -25048,9 +25054,18 @@ struct ProjectExternalCommandAdmission {
     /// mutation closed until process restart instead of letting E4
     /// reconciliation invent or clear its truth.
     project_transaction_publication_faulted: AtomicBool,
+    /// OSC/MIDI commands received while the gate was busy.
+    deferred: deferred_external_commands::DeferredExternalCommands,
 }
 
 impl ProjectExternalCommandAdmission {
+    fn is_faulted(&self) -> bool {
+        self.recovery_authority_faulted.load(Ordering::Acquire)
+            || self
+                .project_transaction_publication_faulted
+                .load(Ordering::Acquire)
+    }
+
     fn generation(&self) -> u64 {
         self.generation.load(Ordering::Acquire)
     }
@@ -25600,6 +25615,10 @@ fn ensure_project_operator_runtime_mutation_allowed(
 const FULL_LOCK_CORRELATED_TERMINAL_RECOVERY_RUNTIME_ROUTES: [&str; 1] =
     ["cancel_pane_window_close"];
 
+/// The desk's emergency control: it can only switch the blackout on. Releasing
+/// it, and every other live level, stays behind the Full Lock.
+const FULL_LOCK_EMERGENCY_BLACKOUT_ROUTE: &str = "engage_live_blackout_v1";
+
 fn is_full_lock_correlated_terminal_recovery_runtime_route(command: &str) -> bool {
     FULL_LOCK_CORRELATED_TERMINAL_RECOVERY_RUNTIME_ROUTES
         .binary_search(&command)
@@ -25742,6 +25761,7 @@ const PREFLIGHT_ONLY_NONPROJECT_OR_INNER_RUNTIME_ROUTES: &[&str] = &[
     "enable_output_control_v2",
     "enable_show_art_net_loopback_route_v1",
     "end_media_asset_preview",
+    "engage_live_blackout_v1",
     "finalize_prepared_media_asset_relink",
     "finalize_prepared_media_assets",
     "force_transfer_output_lease_v2",
@@ -25803,6 +25823,7 @@ const PREFLIGHT_ONLY_NONPROJECT_OR_INNER_RUNTIME_ROUTES: &[&str] = &[
     "set_extensions",
     "set_group_submaster_output_control_v2",
     "set_lighting_master_output_control_v2",
+    "set_live_output_level_v1",
     "set_machine_timeline_cue_audio_settings",
     "set_midi_feedback_auto",
     "set_network_dmx_routes_v1",
@@ -25958,7 +25979,9 @@ fn admit_tauri_app_invoke<R: tauri::Runtime>(
     project_transaction_owner_binding_for_window(&state, window_label, &owner_id)?;
     if class == Class::FileExportMutation {
         ensure_project_operator_authoritative_mutation_allowed(&state, &coordinator, &owner_id)?;
-    } else if !is_full_lock_correlated_terminal_recovery_runtime_route(command) {
+    } else if !is_full_lock_correlated_terminal_recovery_runtime_route(command)
+        && command != FULL_LOCK_EMERGENCY_BLACKOUT_ROUTE
+    {
         ensure_project_operator_runtime_mutation_allowed(&state, &coordinator, &owner_id)?;
     }
     drop(coordinator);
@@ -26087,13 +26110,7 @@ fn try_lock_project_external_command_admission(
     project_external_command_admission: &ProjectExternalCommandAdmission,
 ) -> Option<std::sync::MutexGuard<'_, ()>> {
     let guard = project_external_command_admission.gate.try_lock().ok()?;
-    (!project_external_command_admission
-        .recovery_authority_faulted
-        .load(Ordering::Acquire)
-        && !project_external_command_admission
-            .project_transaction_publication_faulted
-            .load(Ordering::Acquire))
-    .then_some(guard)
+    (!project_external_command_admission.is_faulted()).then_some(guard)
 }
 
 fn project_control_mappings_status(
@@ -27076,7 +27093,7 @@ mod legacy_output_control_route_tests {
             .find("if remote_input_event_requires_fail_closed(&event) {")
             .expect("Web Remote callback event-level fail-closed guard");
         let admission = route
-            .find("let admitted = run_if_project_external_command_admitted(")
+            .find("let admitted = if is_timing_sample {")
             .expect("Web Remote callback project admission");
         assert!(
             event_guard < admission,
@@ -27089,12 +27106,21 @@ mod legacy_output_control_route_tests {
             1,
             "the production callback must retain exactly one event-level guard"
         );
+        for seam in [
+            "let send_event = move || {",
+            "run_if_project_external_command_admitted(",
+            "deferred_external_commands::run_or_queue(",
+        ] {
+            assert_eq!(
+                route.matches(seam).count(),
+                1,
+                "the production callback must retain its admission seam {seam}"
+            );
+        }
         assert_eq!(
-            route
-                .matches("let admitted = run_if_project_external_command_admitted(")
-                .count(),
-            1,
-            "the production callback must retain its normal admission seam"
+            route.matches("send_event").count(),
+            3,
+            "an event may only run through one of the two admission seams"
         );
     }
 }
@@ -27126,7 +27152,8 @@ fn send_engine_command_if_callback_epoch(
 }
 
 /// Send a command its ingress has already classified. The project, epoch and
-/// installation fences still apply.
+/// installation fences still apply. True means it was sent, or queued to be
+/// sent as soon as the project stops being busy.
 fn send_admitted_engine_command_if_callback_epoch(
     engine: &EngineHandle,
     callback_epoch: &Arc<AtomicU64>,
@@ -27137,21 +27164,65 @@ fn send_admitted_engine_command_if_callback_epoch(
     command: EngineCommand,
 ) -> bool {
     let mutates_persistence = command.mutates_persistence_snapshot();
+    let is_timing_sample = external_command_is_timing_sample(&command);
     let admission = Arc::clone(project_external_command_admission);
-    run_if_installed_project_callback_epoch(
+    let engine = engine.clone();
+    let send = move || {
+        let result = engine.send(command);
+        if result.is_ok() && mutates_persistence {
+            admission.note_admitted_external_command();
+        }
+        result.is_ok()
+    };
+    if is_timing_sample {
+        return run_if_installed_project_callback_epoch(
+            project_external_command_admission,
+            callback_epoch,
+            captured_epoch,
+            project_transaction_active,
+            callback_installed,
+            send,
+        )
+        .unwrap_or(false);
+    }
+    match deferred_external_commands::run_or_queue(
         project_external_command_admission,
-        callback_epoch,
-        captured_epoch,
-        project_transaction_active,
-        callback_installed,
-        || {
-            let result = engine.send(command);
-            if result.is_ok() && mutates_persistence {
-                admission.note_admitted_external_command();
-            }
-            result
+        deferred_external_commands::CallbackFence {
+            epoch: callback_epoch,
+            captured_epoch,
+            transaction_active: project_transaction_active,
+            installed: callback_installed,
         },
-    ).is_some_and(|result| result.is_ok())
+        send,
+        |_| {},
+    ) {
+        deferred_external_commands::Dispatch::Ran(sent) => sent,
+        deferred_external_commands::Dispatch::Queued => true,
+        deferred_external_commands::Dispatch::Refused => false,
+    }
+}
+
+/// The Web Remote events that become such a command.
+fn remote_event_is_timing_sample(event: &RemoteInputEvent) -> bool {
+    matches!(
+        event,
+        RemoteInputEvent::TapBpm
+            | RemoteInputEvent::SyncExternalClock { .. }
+            | RemoteInputEvent::SyncTimelineTimecode { .. }
+    )
+}
+
+/// Commands whose meaning is the moment they arrive, or which the source
+/// repeats continuously. Replaying one late would move the clock or an input
+/// frame backwards, so a busy project skips it and the next one corrects it.
+fn external_command_is_timing_sample(command: &EngineCommand) -> bool {
+    matches!(
+        command,
+        EngineCommand::SyncExternalClock { .. }
+            | EngineCommand::SyncTimelineTimecode { .. }
+            | EngineCommand::TapBpm
+            | EngineCommand::SetDmxInputFrame { .. }
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27304,8 +27375,8 @@ fn run_if_project_callback_epoch<T>(
     // A project replacement holds admission while it takes and joins input
     // workers. Callback threads must never wait for that guard: a callback
     // blocked here could be the worker that retirement is waiting to join.
-    // Dropping the event is safe because the external source is advisory and
-    // the next current-generation event will be admitted after the boundary.
+    // `deferred_external_commands` keeps commands that must not be lost here;
+    // a direct caller drops the event and relies on the source repeating it.
     let _admission =
         try_lock_project_external_command_admission(project_external_command_admission)?;
 
@@ -30867,6 +30938,17 @@ fn disconnect_midi_clock(
     Ok(())
 }
 
+/// Number and emit one MIDI projection. Queued input is emitted from another
+/// thread, so the number and its emission stay together.
+fn emit_next_midi_ui_input(sequence: &Mutex<u64>, emit: impl FnOnce(u64) -> bool) {
+    let mut sequence = sequence
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if emit(*sequence + 1) {
+        *sequence += 1;
+    }
+}
+
 #[tauri::command]
 fn connect_midi_control(
     app: tauri::AppHandle,
@@ -30891,7 +30973,7 @@ fn connect_midi_control(
     }
     let coordinator_epoch = coordinator.epoch;
     let ui_connection = midi_fader_input::Connection::new(coordinator_epoch)?;
-    let mut ui_sequence = 0u64;
+    let ui_sequence = Arc::new(Mutex::new(0u64));
     let callback_epoch = Arc::clone(&state.project_mapping_callback_epoch);
     let captured_callback_epoch = callback_epoch.load(Ordering::Acquire);
     let previous = state
@@ -31154,31 +31236,31 @@ fn connect_midi_control(
                 // emit itself runs after the guard is released, like the fader
                 // projection, so a slow webview can never hold project admission;
                 // the renderer re-checks the project epoch and connection session.
-                let permitted = run_if_installed_project_callback_epoch(
+                let app = app.clone();
+                let ui_sequence = Arc::clone(&ui_sequence);
+                deferred_external_commands::run_or_queue(
                     &project_external_command_admission_for_worker,
-                    &callback_epoch_for_worker,
-                    captured_callback_epoch,
-                    &project_transaction_active_for_worker,
-                    &callback_installed_for_worker,
-                    || true,
-                )
-                .unwrap_or(false);
-                if permitted {
-                    let sequence = ui_sequence + 1;
-                    let forwarded = app
-                        .emit(
-                            midi_renderer_routed::EVENT,
-                            midi_renderer_routed::Input {
-                                connection: ui_connection,
-                                sequence,
-                                input,
-                            },
-                        )
-                        .is_ok();
-                    if forwarded {
-                        ui_sequence = sequence;
-                    }
-                }
+                    deferred_external_commands::CallbackFence {
+                        epoch: &callback_epoch_for_worker,
+                        captured_epoch: captured_callback_epoch,
+                        transaction_active: &project_transaction_active_for_worker,
+                        installed: &callback_installed_for_worker,
+                    },
+                    || {},
+                    move |_| {
+                        emit_next_midi_ui_input(&ui_sequence, |sequence| {
+                            app.emit(
+                                midi_renderer_routed::EVENT,
+                                midi_renderer_routed::Input {
+                                    connection: ui_connection,
+                                    sequence,
+                                    input,
+                                },
+                            )
+                            .is_ok()
+                        });
+                    },
+                );
                 return;
             }
         };
@@ -31204,9 +31286,11 @@ fn connect_midi_control(
             command,
         );
         if accepted && !ui_values.is_empty() {
-            ui_sequence += 1;
-            let _ = app.emit(midi_fader_input::EVENT, midi_fader_input::Input {
-                connection: ui_connection, sequence: ui_sequence, values: ui_values,
+            emit_next_midi_ui_input(&ui_sequence, |sequence| {
+                let _ = app.emit(midi_fader_input::EVENT, midi_fader_input::Input {
+                    connection: ui_connection, sequence, values: ui_values,
+                });
+                true
             });
         }
     })
@@ -32640,9 +32724,10 @@ fn start_osc_input(
         );
     }
     let mappings = coordinator.mappings.osc_mappings.clone();
+    let timecode_lost_cues = io::osc::timecode_watch::timecode_lost_cues(&mappings)?;
     let coordinator_epoch = coordinator.epoch;
     let ui_connection = midi_fader_input::Connection::new(coordinator_epoch)?;
-    let ui_sequence = AtomicU64::new(0);
+    let ui_sequence = Arc::new(AtomicU64::new(0));
     let callback_epoch = Arc::clone(&state.project_mapping_callback_epoch);
     let captured_callback_epoch = callback_epoch.load(Ordering::Acquire);
     let previous = state
@@ -32659,7 +32744,18 @@ fn start_osc_input(
         Arc::clone(&state.project_external_command_admission);
     let callback_installed = Arc::new(AtomicBool::new(false));
     let callback_installed_for_worker = Arc::clone(&callback_installed);
-    let input = OscInput::start_with_mappings(config, mappings, move |event| {
+    let on_signal = osc_timecode_guard::Guard {
+        engine: engine.clone(),
+        cues: timecode_lost_cues,
+        epoch: Arc::clone(&callback_epoch),
+        captured_epoch: captured_callback_epoch,
+        transaction_active: Arc::clone(&state.project_transaction_active),
+        admission: Arc::clone(&state.project_external_command_admission),
+        installed: Arc::clone(&callback_installed),
+        progress: Arc::default(),
+    }
+    .into_handler();
+    let input = OscInput::start_with_timecode_watch(config, mappings, on_signal, move |event| {
         if osc_input_event_requires_fail_closed(&event) {
             return;
         }
@@ -33250,6 +33346,9 @@ fn start_remote_control_after_project_preflight(
     let remote_project_external_command_admission =
         Arc::clone(&state.project_external_command_admission);
     let remote_operator_selection = Arc::clone(&state.operator_selection);
+    let remote_callback_epoch = Arc::clone(&state.project_callback_epoch);
+    // Owned by the server's callback: a stopped server's queued events lapse.
+    let remote_callback_installed = Arc::new(AtomicBool::new(true));
     let snapshot_engine = state.engine.clone();
     let render_plans_engine = state.engine.clone();
     let io_plans_engine = state.engine.clone();
@@ -33295,11 +33394,12 @@ fn start_remote_control_after_project_preflight(
             if remote_input_event_requires_fail_closed(&event) {
                 return;
             }
+            // A late tap or clock sample is worse than a missing one.
+            let is_timing_sample = remote_event_is_timing_sample(&event);
             let persistence_admission = Arc::clone(&remote_project_external_command_admission);
-            let admitted = run_if_project_external_command_admitted(
-                &remote_project_external_command_admission,
-                &remote_project_transaction_active,
-                || {
+            let command_engine = command_engine.clone();
+            let remote_operator_selection = Arc::clone(&remote_operator_selection);
+            let send_event = move || {
                     let command = match event {
                         RemoteInputEvent::SetAttribute {
                             fixture_id,
@@ -33586,12 +33686,33 @@ fn start_remote_control_after_project_preflight(
                     if command_engine.send(command).is_ok() && mutates_persistence {
                         persistence_admission.note_admitted_external_command();
                     }
-                },
-            );
-            if admitted.is_none() {
-                // Remote requests are external input too. Never wait behind an
-                // identity replacement that may be joining an input/transport
-                // worker; fail closed instead of creating a join dependency.
+            };
+            // Remote requests are external input too. Never wait here behind an
+            // identity replacement that may be joining an input/transport
+            // worker; a busy project queues the event instead. The server
+            // outlives projects, so each event belongs to the project that was
+            // open when it arrived.
+            let admitted = if is_timing_sample {
+                run_if_project_external_command_admitted(
+                    &remote_project_external_command_admission,
+                    &remote_project_transaction_active,
+                    send_event,
+                )
+                .is_some()
+            } else {
+                deferred_external_commands::run_or_queue(
+                    &remote_project_external_command_admission,
+                    deferred_external_commands::CallbackFence {
+                        epoch: &remote_callback_epoch,
+                        captured_epoch: remote_callback_epoch.load(Ordering::Acquire),
+                        transaction_active: &remote_project_transaction_active,
+                        installed: &remote_callback_installed,
+                    },
+                    send_event,
+                    |_| {},
+                ) != deferred_external_commands::Dispatch::Refused
+            };
+            if !admitted {
                 eprintln!(
                     "Ignoring remote control event while project admission is busy or fenced"
                 );
@@ -51586,6 +51707,36 @@ async fn query_display_add_lease_authority_v1(
     .map_err(|error| format!("Display Add authority query worker failed: {error}"))?
 }
 
+/// The operator's own blackout, master and submaster controls. See
+/// `live_output_levels` for why these skip the OutputControl transaction.
+#[tauri::command]
+async fn set_live_output_level_v1(
+    app: tauri::AppHandle,
+    level: live_output_levels::LiveOutputLevelV1,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        live_output_levels::set_live_output_level(&app.state::<AppState>(), level)
+    })
+    .await
+    .map_err(|error| format!("Live output level worker failed: {error}"))?
+}
+
+/// Switch the blackout on. This one route is admitted under Operator Full Lock.
+#[tauri::command]
+async fn engage_live_blackout_v1(
+    app: tauri::AppHandle,
+    target: protocol::control_plane_command::OutputControlTargetRoleV1,
+) -> Result<(), String> {
+    set_live_output_level_v1(
+        app,
+        live_output_levels::LiveOutputLevelV1::Blackout {
+            target,
+            enabled: true,
+        },
+    )
+    .await
+}
+
 #[tauri::command]
 async fn set_blackout_output_control_v2(
     app: tauri::AppHandle,
@@ -53542,6 +53693,24 @@ fn project_root_value_with_control_mappings_and_dj(
     dmx_mappings: Vec<DmxControlMapping>,
     dj_track_triggers: Vec<protocol::DjTrackTriggerMapping>,
 ) -> Result<Value, String> {
+    let mappings = validated_project_control_mappings(
+        project,
+        midi_mappings,
+        osc_mappings,
+        dmx_mappings,
+        dj_track_triggers,
+    )?;
+    project_root_value_from_validated_parts(project, &mappings)
+}
+
+/// Validate the whole project and return its normalized control mappings.
+fn validated_project_control_mappings(
+    project: &ProjectFile,
+    midi_mappings: Vec<MidiControlMapping>,
+    osc_mappings: Vec<OscControlMapping>,
+    dmx_mappings: Vec<DmxControlMapping>,
+    dj_track_triggers: Vec<protocol::DjTrackTriggerMapping>,
+) -> Result<ProjectControlMappings, String> {
     validate_project_file(project)?;
     let mappings = ProjectControlMappings {
         midi_mappings: validate_midi_control_mappings(midi_mappings)?,
@@ -53551,6 +53720,13 @@ fn project_root_value_with_control_mappings_and_dj(
         legacy_dj_transition_discarded: false,
     };
     validate_dj_track_triggers_against_snapshot(&mappings.dj_track_triggers, &project.snapshot)?;
+    Ok(mappings)
+}
+
+fn project_root_value_from_validated_parts(
+    project: &ProjectFile,
+    mappings: &ProjectControlMappings,
+) -> Result<Value, String> {
     let mut value = serde_json::to_value(project).map_err(|error| error.to_string())?;
     let root = value
         .as_object_mut()
@@ -53596,15 +53772,27 @@ fn project_checkpoint_hash(
     project: &ProjectFile,
     mappings: &ProjectControlMappings,
 ) -> Result<String, String> {
-    // Hash compact canonical root JSON, never the human-readable pretty file
-    // bytes.  A formatting-only rewrite must not invalidate a navigation CAS.
-    let root = project_root_value_with_control_mappings_and_dj(
+    static KNOWN: project_checkpoint_hash_cache::ProjectCheckpointHashCache =
+        project_checkpoint_hash_cache::ProjectCheckpointHashCache::new();
+    let mappings = validated_project_control_mappings(
         project,
         mappings.midi_mappings.clone(),
         mappings.osc_mappings.clone(),
         mappings.dmx_mappings.clone(),
         mappings.dj_track_triggers.clone(),
     )?;
+    KNOWN.get_or_compute(project, &mappings, || {
+        canonical_project_checkpoint_hash(project, &mappings)
+    })
+}
+
+fn canonical_project_checkpoint_hash(
+    project: &ProjectFile,
+    mappings: &ProjectControlMappings,
+) -> Result<String, String> {
+    // Hash compact canonical root JSON, never the human-readable pretty file
+    // bytes.  A formatting-only rewrite must not invalidate a navigation CAS.
+    let root = project_root_value_from_validated_parts(project, mappings)?;
     let canonical = serde_json::to_vec(&root).map_err(|error| error.to_string())?;
     let digest = Sha256::digest(canonical);
     Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
@@ -56423,47 +56611,71 @@ fn get_project_checkpoint_bundle_core(
     expected_revision: u64,
     expected_checkpoint_hash: String,
 ) -> Result<ProjectCheckpointBundle, String> {
-    let _external_admission = match state.project_external_command_admission.gate.try_lock() {
-        Ok(guard)
-            if !state
-                .project_external_command_admission
-                .recovery_authority_faulted
-                .load(Ordering::Acquire)
-                && !state.project_transaction_active.load(Ordering::Acquire) =>
-        {
-            guard
-        }
-        // A faulted recovery authority stays faulted until Syndocal restarts;
-        // it is not a contention a later capture can win.
-        Ok(_)
-            if state
-                .project_external_command_admission
-                .recovery_authority_faulted
-                .load(Ordering::Acquire) =>
-        {
-            return Err(
-                "Project recovery capture is unavailable: recovery authority is faulted; restart Syndocal"
-                    .to_string(),
-            )
-        }
-        Ok(_) | Err(TryLockError::WouldBlock) => {
-            return Err("Project recovery capture is busy; retry".to_string())
-        }
-        Err(TryLockError::Poisoned(_)) => {
-            return Err("Project recovery capture admission lock was poisoned".to_string())
-        }
-    };
-    let mut coordinator = match state.project_coordinator.try_lock() {
-        Ok(coordinator) => coordinator,
-        Err(TryLockError::WouldBlock) => {
-            return Err("Project recovery capture is busy; retry".to_string())
-        }
-        Err(TryLockError::Poisoned(_)) => {
-            return Err("Project recovery capture coordinator lock was poisoned".to_string())
-        }
-    };
-    ensure_no_pending_project_transaction(&coordinator)?;
-    let checkpoint = reconcile_project_checkpoint_for_coordinator(state, &mut coordinator)?;
+    let admission = &state.project_external_command_admission;
+    // A faulted recovery authority stays faulted until Syndocal restarts; it is
+    // not a contention a later capture can win.
+    if admission.recovery_authority_faulted.load(Ordering::Acquire) {
+        return Err(
+            "Project recovery capture is unavailable: recovery authority is faulted; restart Syndocal"
+                .to_string(),
+        );
+    }
+    let busy = || "Project recovery capture is busy; retry".to_string();
+    // This runs every ten seconds during a show. Like the authority poll it
+    // reads the engine without the admission gate or the coordinator, so
+    // OSC/MIDI input is not held up while a large project is hashed.
+    let captured = capture_project_authority_without_external_admission(
+        admission,
+        |admitted_before| {
+            let (stamp, ancillary, mappings) = {
+                let coordinator = try_lock_project_coordinator_for_recovery(state)?;
+                if state.project_transaction_active.load(Ordering::Acquire) {
+                    return Ok(ProjectAuthoritySeqlockCapture::Complete(None));
+                }
+                ensure_no_pending_project_transaction(&coordinator)?;
+                (
+                    project_authority_capture_stamp(&coordinator),
+                    coordinator.ancillary.clone(),
+                    coordinator.mappings.clone(),
+                )
+            };
+            let project =
+                project_file_for_save_from_parts(state.engine.persistence_snapshot()?, &ancillary);
+            if admission.generation() != admitted_before {
+                return Ok(ProjectAuthoritySeqlockCapture::Retry);
+            }
+            let hash = project_checkpoint_hash(&project, &mappings)?;
+            let mut coordinator = try_lock_project_coordinator_for_recovery(state)?;
+            if state.project_transaction_active.load(Ordering::Acquire)
+                || !coordinator.history.pending.is_empty()
+            {
+                return Ok(ProjectAuthoritySeqlockCapture::Complete(None));
+            }
+            if !project_authority_capture_stamp_matches(&coordinator, &stamp)
+                || admission.generation() != admitted_before
+            {
+                return Ok(ProjectAuthoritySeqlockCapture::Retry);
+            }
+            let mut checkpoint = ProjectCheckpoint {
+                project,
+                mappings,
+                epoch: coordinator.epoch,
+                revision: coordinator.revision,
+                hash,
+            };
+            reconcile_project_checkpoint_metadata(&mut coordinator, &mut checkpoint)?;
+            Ok(ProjectAuthoritySeqlockCapture::Complete(Some((
+                checkpoint,
+                coordinator.ancillary.current_project_path.clone(),
+                coordinator.recovery_authority_serial,
+            ))))
+        },
+    )?;
+    let (checkpoint, current_path, recovery_authority_serial) = captured.ok_or_else(busy)?;
+    // A Save may have entered its unclassified state during the capture.
+    if admission.recovery_authority_faulted.load(Ordering::Acquire) {
+        return Err(busy());
+    }
     if checkpoint.epoch != expected_epoch
         || checkpoint.revision != expected_revision
         || checkpoint.hash != expected_checkpoint_hash
@@ -56481,16 +56693,26 @@ fn get_project_checkpoint_bundle_core(
     )?;
     Ok(ProjectCheckpointBundle {
         project,
-        current_path: coordinator
-            .ancillary
-            .current_project_path
-            .as_ref()
-            .map(|path| path.to_string_lossy().to_string()),
+        current_path: current_path.map(|path| path.to_string_lossy().to_string()),
         project_epoch: checkpoint.epoch,
         project_revision: checkpoint.revision,
         checkpoint_hash: checkpoint.hash,
-        recovery_authority_serial: coordinator.recovery_authority_serial,
+        recovery_authority_serial,
     })
+}
+
+fn try_lock_project_coordinator_for_recovery(
+    state: &AppState,
+) -> Result<std::sync::MutexGuard<'_, ProjectCoordinator>, String> {
+    match state.project_coordinator.try_lock() {
+        Ok(coordinator) => Ok(coordinator),
+        Err(TryLockError::WouldBlock) => {
+            Err("Project recovery capture is busy; retry".to_string())
+        }
+        Err(TryLockError::Poisoned(_)) => {
+            Err("Project recovery capture coordinator lock was poisoned".to_string())
+        }
+    }
 }
 
 #[tauri::command]
@@ -80779,6 +81001,7 @@ fn start_video_output_recording(
     output_id: VideoOutputId,
     frame_rate: Option<u32>,
     include_audio: Option<bool>,
+    path: Option<String>,
 ) -> Result<Option<VideoRecordingStatus>, String> {
     let label = recording_output_label(&state, output_id)?;
     let frame_rate = frame_rate.unwrap_or(30).clamp(1, 60);
@@ -80790,11 +81013,15 @@ fn start_video_output_recording(
         sanitize_file_name_component(&label),
         current_unix_ms()
     );
-    let Some(path) = parented_file_dialog(&window)
-        .add_filter("MP4 video", &["mp4"])
-        .set_file_name(&default_name)
-        .save_file()
-    else {
+    // An agent names the file instead of answering the save dialog.
+    let chosen = match path {
+        Some(path) => Some(new_recording_path(&path)?),
+        None => parented_file_dialog(&window)
+            .add_filter("MP4 video", &["mp4"])
+            .set_file_name(&default_name)
+            .save_file(),
+    };
+    let Some(path) = chosen else {
         return Ok(None);
     };
     begin_video_output_recording(
@@ -80808,6 +81035,47 @@ fn start_video_output_recording(
             admission,
         },
     )
+}
+
+/// A caller-named take: a new `.mp4` in a folder that already exists.
+fn new_recording_path(path: &str) -> Result<PathBuf, String> {
+    let path = PathBuf::from(path);
+    if !path.is_absolute()
+        || !path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
+    {
+        return Err("Recording path must be an absolute .mp4 path".to_string());
+    }
+    if !path.parent().is_some_and(Path::is_dir) {
+        return Err("Recording folder does not exist".to_string());
+    }
+    if path.symlink_metadata().is_ok() {
+        return Err("Recording file already exists; choose a new name".to_string());
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
+#[test]
+fn a_named_recording_is_a_new_mp4_in_an_existing_folder() {
+    let folder = std::env::temp_dir().join(format!(
+        "syndocal-recording-path-{}-{}",
+        std::process::id(),
+        current_unix_ms()
+    ));
+    std::fs::create_dir(&folder).unwrap();
+    let taken = folder.join("taken.mp4");
+    std::fs::write(&taken, b"earlier take").unwrap();
+    let check = |path: &Path| new_recording_path(&path.to_string_lossy());
+    assert_eq!(check(&folder.join("new.MP4")), Ok(folder.join("new.MP4")));
+    assert!(check(&taken).unwrap_err().contains("already exists"));
+    assert!(check(&folder.join("new.exe")).is_err());
+    assert!(check(&folder.join("missing").join("new.mp4")).is_err());
+    assert!(check(Path::new("relative.mp4")).is_err());
+    assert_eq!(std::fs::read(&taken).unwrap(), b"earlier take");
+    std::fs::remove_file(&taken).unwrap();
+    std::fs::remove_dir(&folder).unwrap();
 }
 
 /// The label of a recordable output.
@@ -99824,7 +100092,12 @@ pub(crate) mod tests {
         assert!(is_full_lock_correlated_terminal_recovery_runtime_route(
             "cancel_pane_window_close"
         ));
-        for blocked_initial_operation in ["open_pane_window", "close_pane_window"] {
+        for blocked_initial_operation in [
+            "open_pane_window",
+            "close_pane_window",
+            FULL_LOCK_EMERGENCY_BLACKOUT_ROUTE,
+            "set_live_output_level_v1",
+        ] {
             assert!(!is_full_lock_correlated_terminal_recovery_runtime_route(
                 blocked_initial_operation
             ));
@@ -99863,7 +100136,7 @@ pub(crate) mod tests {
         }
         // The extension and Audio setters and three video authoring routes own
         // their lifecycle authority inside the handler.
-        assert_eq!(runtime_routes.len(), 183);
+        assert_eq!(runtime_routes.len(), 185);
         // Generator routes own renderer-ticketed publication admission. The
         // runtime-only dispatch policy must not classify those project edits.
         const GENERATOR_PROJECT_ROUTES: [&str; 2] =
@@ -110797,10 +111070,8 @@ pub(crate) mod tests {
         assert!(faulted.load(Ordering::Acquire));
 
         let admission = ProjectExternalCommandAdmission {
-            gate: Mutex::new(()),
-            generation: AtomicU64::new(0),
             recovery_authority_faulted: AtomicBool::new(true),
-            project_transaction_publication_faulted: AtomicBool::new(false),
+            ..ProjectExternalCommandAdmission::default()
         };
         assert!(try_lock_project_external_command_admission(&admission).is_none());
 
@@ -137009,6 +137280,7 @@ fn main() {
         .manage(stage_viewer::StageViewer::default())
         .manage(control_plane_query_state)
         .manage(main_window_close_shutdown::MainWindowCloseShutdown::default())
+        .manage(process_exit_guard::ProcessExitGuard::default())
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if window.label() == main_window_close_shutdown::MAIN_WINDOW_LABEL {
@@ -137485,6 +137757,8 @@ fn main() {
             query_output_control_authority_v1,
             allocate_output_control_request_id_v1,
             query_dsf2026_artnet_acceptance_probe_status_v1,
+            set_live_output_level_v1,
+            engage_live_blackout_v1,
             set_blackout_output_control_v2,
             arm_output_control_v2,
             enable_show_art_net_loopback_route_v1,
@@ -137661,7 +137935,8 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Syndocal")
         .run(|app_handle, event| {
-            if let tauri::RunEvent::ExitRequested { api, .. } = &event {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
+                process_exit_guard::note_exit_code(app_handle, *code);
                 // Exit is an authority boundary, not a best-effort process
                 // cleanup.  Keep the process alive if the canonical all-deny
                 // sequence could not reach its exact release/supersession.
@@ -137681,7 +137956,9 @@ fn main() {
                     "Managed output lease process exit",
                 ) {
                     eprintln!("Process exit was blocked by managed output boundary: {error}");
-                    api.prevent_exit();
+                    if !process_exit_guard::end_after_refusal(app_handle, state.inner()) {
+                        api.prevent_exit();
+                    }
                 } else {
                     #[cfg(feature = "qa-native-frame-timing")]
                     if let Err(error) = export_native_frame_capture_on_exit(app_handle, state.inner()) {
@@ -137691,10 +137968,8 @@ fn main() {
                     }
                 }
             }
-            #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
-            {
-                let _ = app_handle;
-                let _ = event;
+            if matches!(event, tauri::RunEvent::Exit) {
+                process_exit_guard::finish(app_handle);
             }
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
             if let tauri::RunEvent::Opened { urls } = event {

@@ -254,15 +254,19 @@ export function createTimelineAutomationController(options: TimelineAutomationCo
   const playTimeline = () => setTimelinePlaying(true);
   const pauseTimeline = () => setTimelinePlaying(false);
 
-  const seekTimeline = async (positionMs: number) => {
+  const trySeekTimeline = async (positionMs: number) => {
     try {
       await options.invoke("seek_timeline", { positionMs });
       options.setMessage(`Timeline seek ${positionMs}ms`);
       await options.refreshSnapshot();
+      return true;
     } catch (error) {
       options.setMessage(String(error));
+      return false;
     }
   };
+
+  const seekTimeline = async (positionMs: number) => { await trySeekTimeline(positionMs); };
 
   const seekTimelineFromOverviewTime = (timeMs: number) => {
     void seekTimeline(options.snapTimeMs(Math.max(0, Math.round(timeMs))));
@@ -281,6 +285,7 @@ export function createTimelineAutomationController(options: TimelineAutomationCo
     playTimeline,
     pauseTimeline,
     seekTimeline,
+    trySeekTimeline,
     seekTimelineFromOverviewTime,
   };
 }

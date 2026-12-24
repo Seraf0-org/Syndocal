@@ -1,4 +1,5 @@
 use std::{
+    cell::RefCell,
     net::UdpSocket,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -17,6 +18,9 @@ use rosc::{decoder, OscMessage, OscPacket, OscType};
 use thiserror::Error;
 
 use crate::{parse_clock_source_label, parse_timecode_position_ms};
+
+#[path = "osc_timecode_watch.rs"]
+pub mod timecode_watch;
 
 const OSC_BUFFER_SIZE: usize = 1536;
 
@@ -361,6 +365,20 @@ impl OscInput {
     where
         F: Fn(OscInputEvent) + Send + 'static,
     {
+        Self::start_with_timecode_watch(config, mappings, None, callback)
+    }
+
+    /// `on_timecode_signal` is told, on the input thread, when incoming
+    /// timecode stops without a pause and when it returns.
+    pub fn start_with_timecode_watch<F>(
+        config: OscInputConfig,
+        mappings: Vec<OscControlMapping>,
+        on_timecode_signal: Option<timecode_watch::TimecodeSignalHandler>,
+        callback: F,
+    ) -> Result<Self, OscInputError>
+    where
+        F: Fn(OscInputEvent) + Send + 'static,
+    {
         let (socket, bind) = bind_osc_socket(&config)?;
         let _ = socket.set_read_timeout(Some(Duration::from_millis(100)));
         let stop = Arc::new(AtomicBool::new(false));
@@ -369,14 +387,32 @@ impl OscInput {
             .name("syndocal-osc-input".to_string())
             .spawn(move || {
                 let mut buffer = [0u8; OSC_BUFFER_SIZE];
+                let watch = RefCell::new(timecode_watch::TimecodeWatch::default());
+                let report = |signal: Option<timecode_watch::TimecodeSignal>| {
+                    if let (Some(signal), Some(handler)) = (signal, &on_timecode_signal) {
+                        let delivered = handler(signal);
+                        watch
+                            .borrow_mut()
+                            .reported(signal, delivered, Instant::now());
+                    }
+                };
+                let watched = |event: OscInputEvent| {
+                    let signal = watch.borrow_mut().observe(&event, Instant::now());
+                    report(signal);
+                    callback(event);
+                };
                 while !thread_stop.load(Ordering::Relaxed) {
+                    if on_timecode_signal.is_some() {
+                        let signal = watch.borrow_mut().tick(Instant::now());
+                        report(signal);
+                    }
                     let Ok((received, _)) = socket.recv_from(&mut buffer) else {
                         continue;
                     };
                     let Ok((_, packet)) = decoder::decode_udp(&buffer[..received]) else {
                         continue;
                     };
-                    dispatch_packet(&packet, &mappings, &callback);
+                    dispatch_packet(&packet, &mappings, &watched);
                 }
             })
             .map_err(|source| OscInputError::Bind { bind, source })?;

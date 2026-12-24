@@ -123,6 +123,70 @@ fn proof(key: &str, message: &str) -> String {
         .collect()
 }
 
+fn operator_request(method: &str, params: serde_json::Value) -> Result<Command, &'static str> {
+    Request {
+        token: "token".to_string(),
+        request_id: id(1),
+        method: method.to_string(),
+        params,
+        auth: None,
+    }
+    .command()
+}
+
+#[test]
+fn agent_bridge_desk_operations_are_listed_fenced_and_durable() {
+    let project = serde_json::json!({
+        "project_epoch": 1, "project_revision": 2, "checkpoint_hash": "a".repeat(64)
+    });
+    for (operation, risk) in crate::agent_operator_operations::OPERATIONS {
+        let bare = serde_json::json!({"operation": operation, "args": {}});
+        let mut fenced = bare.clone();
+        fenced["expectedProject"] = project.clone();
+        let edits = crate::agent_operator_operations::requires_project(*risk);
+        assert_eq!(
+            operator_request("operator.execute", bare).err(),
+            edits.then_some("invalid_project_fence"),
+            "{operation}"
+        );
+        assert!(operator_request("operator.execute", fenced).is_ok());
+    }
+    for (params, code) in [
+        (
+            serde_json::json!({"operation": "video.output.route", "args": {}}),
+            "invalid_operator_operation",
+        ),
+        (
+            serde_json::json!({"operation": "cue.trigger", "args": []}),
+            "invalid_operator_operation",
+        ),
+        (
+            serde_json::json!({"operation": "cue.trigger", "args": {}, "approved": true}),
+            "invalid_params",
+        ),
+        (
+            serde_json::json!({"operation": "cue.trigger", "args": {}, "expectedProject": {
+                "project_epoch": 1, "project_revision": 2, "checkpoint_hash": "short"
+            }}),
+            "invalid_project_fence",
+        ),
+    ] {
+        assert_eq!(
+            operator_request("operator.execute", params).unwrap_err(),
+            code
+        );
+    }
+    assert!(operator_request(
+        "operator.get_state",
+        serde_json::json!({"section": "video"})
+    )
+    .is_ok());
+    assert_eq!(
+        operator_request("operator.get_state", serde_json::json!({"section": "all"})).unwrap_err(),
+        "invalid_operator_section"
+    );
+}
+
 #[test]
 fn agent_bridge_wire_auth_methods_and_bounds_are_strict() {
     assert!(token_matches("abcdef", "abcdef"));

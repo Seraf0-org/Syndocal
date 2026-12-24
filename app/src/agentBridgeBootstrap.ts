@@ -1,4 +1,5 @@
 import type { startAgentBridgeRuntime } from "./agentBridgeRuntime";
+import type { AgentOperatorDesk } from "./agentBridgeOperations";
 import type { FrontendTauriInvoke } from "./tauriInvokeCommands";
 
 type BridgeModule = { startAgentBridgeRuntime: typeof startAgentBridgeRuntime };
@@ -9,13 +10,14 @@ export function startDeferredAgentBridge(
   listen: Parameters<typeof startAgentBridgeRuntime>[1],
   report: Parameters<typeof startAgentBridgeRuntime>[2],
   transport: FrontendTauriInvoke,
+  operatorDesk?: AgentOperatorDesk,
   load: () => Promise<BridgeModule> = () => import("./agentBridgeRuntime"),
 ) {
   let disposed = false;
   let bridge: ReturnType<typeof startAgentBridgeRuntime> | undefined;
   const ready = load().then(module => {
     if (disposed) return;
-    bridge = module.startAgentBridgeRuntime(invoke, listen, report, transport);
+    bridge = module.startAgentBridgeRuntime(invoke, listen, report, transport, operatorDesk);
     return bridge.ready;
   }).catch(error => {
     if (!disposed) report(`Agent bridge unavailable: ${String(error)}`);

@@ -108,15 +108,77 @@ const isProjectFile = (candidate: unknown): candidate is ProjectFile => {
     && Array.isArray(snapshot?.cues);
 };
 
+// Browser storage holds about five million characters. A large show is several
+// times that, but its JSON compresses to a small fraction, so a checkpoint past
+// this size stores its project compressed. Compression is asynchronous while the
+// recovery handoff must write synchronously, hence the two prepare steps below.
+const PACK_PROJECT_ABOVE_CHARS = 1_000_000;
+const packedProjects = new WeakMap<ProjectFile, string>();
+const unpackedProjects = new Map<string, ProjectFile>();
+
+const throughStream = async (bytes: BodyInit, stream: ReadableWritablePair) =>
+  new Uint8Array(await new Response(new Response(bytes).body!.pipeThrough(stream)).arrayBuffer());
+
+/** The UI signature is the whole comparable show as text; only its identity is worth storing. */
+export const projectRecoverySignatureDigest = async (signature: string): Promise<string> => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(signature));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+
+/** Compress a large project before `saveProjectRecoveryCheckpoint`. Small ones are left as they are. */
+export const prepareProjectRecoveryCheckpoint = async (checkpoint: ProjectRecoveryCheckpoint): Promise<void> => {
+  if (typeof CompressionStream === "undefined" || packedProjects.has(checkpoint.project)) return;
+  const json = JSON.stringify(checkpoint.project);
+  if (json.length <= PACK_PROJECT_ABOVE_CHARS) return;
+  const bytes = await throughStream(json, new CompressionStream("gzip"));
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  packedProjects.set(checkpoint.project, btoa(binary));
+};
+
+const storedCheckpointOf = (envelope: unknown) => {
+  const source = envelope as { checkpoint?: unknown; intent?: { checkpoint?: unknown } } | null | undefined;
+  return (source?.checkpoint ?? source?.intent?.checkpoint) as { project?: unknown; project_gzip?: unknown } | undefined;
+};
+
+/** Expand a compressed stored project once, before the storage state is read at startup. */
+export const prepareStoredProjectRecovery = async (): Promise<void> => {
+  const packed = storedCheckpointOf(readRecoveryStorage())?.project_gzip;
+  if (typeof packed !== "string" || unpackedProjects.has(packed)) return;
+  try {
+    const bytes = Uint8Array.from(atob(packed), (character) => character.charCodeAt(0));
+    const json = new TextDecoder().decode(await throughStream(bytes, new DecompressionStream("gzip")));
+    const project = JSON.parse(json) as ProjectFile;
+    packedProjects.set(project, packed);
+    unpackedProjects.clear();
+    unpackedProjects.set(packed, project);
+  } catch {
+    // The synchronous read reports the same fixed error for any damaged payload.
+    throw new Error(invalidRecoveryStorageMessage);
+  }
+};
+
+const checkpointForStorage = (checkpoint: ProjectRecoveryCheckpoint) => {
+  const packed = packedProjects.get(checkpoint.project);
+  if (packed === undefined) return checkpoint;
+  const { project: _project, ...rest } = checkpoint;
+  return { ...rest, project_gzip: packed };
+};
+
 /** Parse both a legacy v1 direct checkpoint and a checkpoint nested in v3. */
 export const recoveryCheckpointFromUnknown = (candidate: unknown): ProjectRecoveryCheckpoint | null => {
   if (!candidate || typeof candidate !== "object") return null;
-  const source = candidate as Partial<ProjectRecoveryCheckpoint>;
+  const source = candidate as Partial<ProjectRecoveryCheckpoint> & { project_gzip?: unknown };
+  const project: unknown = typeof source.project_gzip === "string" && source.project === undefined
+    ? unpackedProjects.get(source.project_gzip)
+    : source.project;
   if (source.version !== 1
     || source.app !== "Syndocal"
     || typeof source.saved_at !== "string"
     || typeof source.signature !== "string"
-    || !isProjectFile(source.project)) {
+    || !isProjectFile(project)) {
     return null;
   }
   const editorDrafts = editorDraftsFromUnknown(source.editor_drafts);
@@ -128,7 +190,7 @@ export const recoveryCheckpointFromUnknown = (candidate: unknown): ProjectRecove
       ? source.source_path.trim()
       : null,
     signature: source.signature,
-    project: source.project,
+    project,
     ...(editorDrafts ? { editor_drafts: editorDrafts } : {}),
   };
 };
@@ -220,15 +282,32 @@ const readRecoveryStorage = (): unknown | undefined => {
   }
 };
 
+/** A compressed project needs no expansion to prove the stored envelope is ours to replace. */
+const assertStoredRecoveryIsReplaceable = (existing: unknown) => {
+  const checkpoint = storedCheckpointOf(existing);
+  if (typeof checkpoint?.project_gzip !== "string" || Object.hasOwn(checkpoint, "project")) {
+    recoveryStorageStateFromUnknown(existing);
+    return;
+  }
+  const project = { version: 1, app: "Syndocal", snapshot: { fixtures: [], cues: [] } };
+  const source = existing as { checkpoint?: unknown; intent?: object };
+  recoveryStorageStateFromUnknown(source.checkpoint
+    ? { ...source, checkpoint: { ...checkpoint, project } }
+    : { ...source, intent: { ...source.intent, checkpoint: { ...checkpoint, project } } });
+};
+
 const writeRecoveryStorage = (state: ProjectRecoveryStorageState): boolean => {
   if (typeof window === "undefined" || state.kind === "none") return false;
-  const envelope: ProjectRecoveryEnvelope = {
+  const envelope = {
     version: projectRecoveryEnvelopeVersion,
-    ...state,
+    ...(state.kind === "checkpoint" ? { ...state, checkpoint: checkpointForStorage(state.checkpoint) }
+      : state.kind === "intent"
+        ? { ...state, intent: { ...state.intent, checkpoint: checkpointForStorage(state.intent.checkpoint) } }
+        : state),
   };
   try {
     const existing = readRecoveryStorage();
-    if (existing !== undefined) recoveryStorageStateFromUnknown(existing);
+    if (existing !== undefined) assertStoredRecoveryIsReplaceable(existing);
     window.localStorage.setItem(projectRecoveryStorageKey, JSON.stringify(envelope));
     return true;
   } catch {

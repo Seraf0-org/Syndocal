@@ -6,19 +6,11 @@ const appSource = await readFile(new URL("../src/App.tsx", import.meta.url), "ut
 const calls = [];
 let finish;
 const exports = {};
-const appliedReceipt = {
-  outcome: "applied",
-  fence_after: {
-    project_epoch: 7,
-    project_revision: 8,
-    project_checkpoint_hash: "c".repeat(64),
-  },
-};
 const mock = {
-  executeTargetBlackout: async (_invoke, target, enabled) => {
+  setLiveOutputLevel: async (_invoke, { kind, target, enabled }) => {
+    assert.equal(kind, "blackout");
     calls.push([target, enabled]);
     await new Promise(resolve => { finish = resolve; });
-    return appliedReceipt;
   },
 };
 const transpileCommonJs = (text, fileName) => ts.transpileModule(text, {
@@ -31,7 +23,7 @@ new Function("require", "exports", transpileCommonJs(
 ))(name => { assert.fail(`outputDriveStatus must stay dependency-free, required ${name}`); }, driveExports);
 new Function("require", "exports", transpileCommonJs(source, "createTargetBlackoutController.ts"))(name => {
   if (name === "./outputDriveStatus") return driveExports;
-  assert.equal(name, "./outputControlController"); return mock;
+  assert.equal(name, "./liveOutputLevel"); return mock;
 }, exports);
 const messages = [];
 let refreshes = 0;
@@ -49,47 +41,66 @@ for (const [method, target] of [["setVideoBlackout", "video"], ["setAllBlackout"
   const work = controller[method](false); finish(); await work;
   assert.deepEqual(calls.at(-1), [target, false]);
 }
-mock.executeTargetBlackout = async () => { throw new Error("rejected"); };
+mock.setLiveOutputLevel = async () => { throw new Error("rejected"); };
 await controller.setLightingBlackout(false);
 assert.deepEqual(messages, ["Error: rejected"]);
 assert.equal(refreshes, 3, "failed action must not pretend to refresh success; pending must reset");
 
-const orderedEvents = [];
-mock.executeTargetBlackout = async () => {
-  orderedEvents.push("commit");
-  return appliedReceipt;
-};
+// The saved project identity converges behind the blackout. A slow or failed
+// read there must never hold the next press.
+let failConvergence;
+let orderedSnapshots = 0;
+const orderedMessages = [];
+const orderedCalls = [];
+mock.setLiveOutputLevel = async (_invoke, { enabled }) => { orderedCalls.push(enabled); };
 const orderedController = exports.createTargetBlackoutController({
   invoke() { throw new Error("unexpected direct IPC"); },
-  refreshProjectAuthority: async receipt => {
-    assert.strictEqual(receipt, appliedReceipt, "canonical refresh receives the durable receipt");
-    orderedEvents.push("canonical");
-  },
-  refreshSnapshot: async () => { orderedEvents.push("snapshot"); },
-  setMessage: message => messages.push(message),
+  refreshProjectAuthority: () => new Promise((_resolve, reject) => { failConvergence = reject; }),
+  refreshSnapshot: async () => { orderedSnapshots += 1; },
+  setMessage: message => orderedMessages.push(message),
 });
-await orderedController.setVideoBlackout(true);
-assert.deepEqual(
-  orderedEvents,
-  ["commit", "canonical", "snapshot"],
-  "an applied target blackout must converge canonical authority before snapshot refresh",
-);
+await orderedController.setLightingBlackout(true);
+await orderedController.setLightingBlackout(false);
+assert.deepEqual(orderedCalls, [true, false], "a pending project read does not hold the next blackout press");
+assert.equal(orderedSnapshots, 2);
+failConvergence(new Error("canonical authority unavailable"));
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.deepEqual(orderedMessages, ["Error: canonical authority unavailable"], "a failed project read stays visible");
 
-const unavailableMessages = [];
-let unavailableSnapshots = 0;
-const unavailableController = exports.createTargetBlackoutController({
-  invoke() { throw new Error("unexpected direct IPC"); },
-  refreshProjectAuthority: async () => { throw new Error("canonical authority unavailable"); },
-  refreshSnapshot: async () => { unavailableSnapshots += 1; },
-  setMessage: message => unavailableMessages.push(message),
-});
-await unavailableController.setVideoBlackout(false);
-assert.deepEqual(
-  unavailableMessages,
-  ["Error: canonical authority unavailable"],
-  "canonical convergence failure remains visible and does not look like a refreshed success",
-);
-assert.equal(unavailableSnapshots, 0, "snapshot refresh waits for canonical authority convergence");
+// The one frontend payload every live level uses.
+{
+  const live = {};
+  new Function("require", "exports", transpileCommonJs(
+    await readFile(new URL("../src/liveOutputLevel.ts", import.meta.url), "utf8"), "liveOutputLevel.ts",
+  ))(name => { assert.fail(`liveOutputLevel needs no runtime import, required ${name}`); }, live);
+  const sent = [];
+  await live.setLiveOutputLevel(async (...args) => { sent.push(args); }, { kind: "blackout", target: "both", enabled: true });
+  await live.setLiveOutputLevel(async (...args) => { sent.push(args); }, { kind: "blackout", target: "both", enabled: false });
+  assert.deepEqual(sent, [
+    ["engage_live_blackout_v1", { target: "both" }],
+    ["set_live_output_level_v1", { level: { kind: "blackout", target: "both", enabled: false } }],
+  ], "engaging has its own command, the only live level a Full Lock admits");
+
+  // One value in flight per fader; overtaken values are skipped, the last one wins.
+  const levels = [];
+  const releases = [];
+  const slow = (_command, { level }) => new Promise((resolve) => { levels.push(level); releases.push(resolve); });
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  const master = level => live.setLiveFaderLevel(slow, { kind: "lighting_master", level });
+  const moves = [master(0.1), master(0.2), master(0.3)];
+  const group = live.setLiveFaderLevel(slow, { kind: "group_submaster", group_id: "front", level: 0.5 });
+  assert.deepEqual(levels.map(({ level }) => level), [0.1, 0.5], "faders do not wait for each other");
+  releases[0](); releases[1]();
+  await settle();
+  assert.deepEqual(levels.map(({ level }) => level), [0.1, 0.5, 0.3], "0.2 was overtaken by 0.3");
+  releases[2]();
+  await Promise.all([...moves, group]);
+  await assert.rejects(live.setLiveFaderLevel(async () => { throw new Error("refused"); }, { kind: "lighting_master", level: 1 }), /refused/);
+  await live.setLiveFaderLevel(async () => undefined, { kind: "lighting_master", level: 1 });
+}
+for (const kind of ["lighting_master", "group_submaster", "video_master"]) {
+  assert.ok(appSource.includes(`await setLiveFaderLevel(invoke, { kind: "${kind}"`), `${kind} moves at once`);
+}
 
 const convergenceSource = await readFile(
   new URL("../src/timelineFollowAuthorityConvergence.ts", import.meta.url),
@@ -211,7 +222,7 @@ assert.match(
     { kind: "driving" },
     "a held Lighting+Video lease always means this machine drives outputs",
   );
-  mock.executeTargetBlackout = async (_invoke, target, enabled) => { standbyCalls.push([target, enabled]); return appliedReceipt; };
+  mock.setLiveOutputLevel = async (_invoke, { target, enabled }) => { standbyCalls.push([target, enabled]); };
   const standby = exports.createTargetBlackoutController({
     invoke() { throw new Error("unexpected direct IPC"); },
     refreshSnapshot: async () => undefined,
@@ -223,7 +234,7 @@ assert.match(
     await standby[method](true);
     await standby[method](false);
   }
-  assert.deepEqual(standbyCalls, [], "no OutputControl command is sent while this machine cannot act");
+  assert.deepEqual(standbyCalls, [], "no blackout command is sent while this machine cannot act");
   assert.equal(standbyMessages.length, 6);
   assert.ok(standbyMessages.every(([message, key]) => key === "blackout-unavailable"
     && message === "No blackout was applied. Standby: this machine is not driving outputs."),
@@ -236,7 +247,7 @@ assert.match(
   }
   assert.deepEqual(standbyCalls, [["video", true], ["video", true]]);
   assert.deepEqual(cleared, ["blackout-unavailable", "blackout-unavailable"], "success retires a stale refusal");
-  // A refusal that still happens after the pre-check explains the role instead of the raw lease error.
+  // A refusal that still happens after the pre-check explains the role instead of the raw error.
   standbyMessages.length = 0;
   let checks = 0;
   const racing = exports.createTargetBlackoutController({
@@ -245,7 +256,7 @@ assert.match(
     setMessage: (message, key) => standbyMessages.push([message, key]),
     checkOutputDrive: async () => (++checks === 1 ? { kind: "driving" } : driveExports.classifyOutputDrive({ state: "Ready", effective_role: "Standby", desired_role: "Standby" }, false)),
   });
-  mock.executeTargetBlackout = async () => { throw new Error("Exactly one active output lease with the requested resources is required; nothing was applied."); };
+  mock.setLiveOutputLevel = async () => { throw new Error("Lighting output is blocked"); };
   await racing.setVideoBlackout(true);
   assert.deepEqual(standbyMessages, [["No blackout was applied. Standby: this machine is not driving outputs.", "blackout-unavailable"]]);
 }
@@ -269,4 +280,4 @@ assert.match(standbyWiring.workspace, /<WorkspaceChrome\b[^>]*blackoutBlockedRea
 assert.equal((standbyWiring.chrome.match(/aria-disabled=\{props\.blackoutBlockedReason \? "true" : undefined\}/g) ?? []).length, 3, "DMX, VID and ALL keys expose the reason without disappearing");
 assert.match(standbyWiring.desk, /aria-disabled=\{blackoutBlockedReason\(\) \? "true" : undefined\}/, "Perform desk Blackout exposes the reason");
 assert.doesNotMatch(standbyWiring.chrome + standbyWiring.desk, /\sdisabled=\{[^}]*blackoutBlockedReason/, "emergency keys are never removed from the tab order");
-console.log("target blackout controller: PASS (canonical ordering, failure visibility, and bounded Timeline Follow stale-read convergence)");
+console.log("target blackout controller: PASS (immediate blackout, failure visibility, and bounded Timeline Follow stale-read convergence)");

@@ -898,6 +898,22 @@ fn bridge_operation(
             OperationRisk::R3,
         )),
         "output.set_video_blackout" => Some(("syndocal.output.blackout.set.v2", OperationRisk::R4)),
+        "operator.get_state" => Some((
+            crate::agent_operator_operations::STATE_OPERATION_ID,
+            OperationRisk::R0,
+        )),
+        "operator.execute" => {
+            let operation = params
+                .get("operation")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| "agent_bridge_operation_invalid".to_string())?;
+            let risk = crate::agent_operator_operations::risk(operation)
+                .ok_or_else(|| "agent_bridge_operation_not_reviewed".to_string())?;
+            return Ok((
+                crate::agent_operator_operations::operation_id(operation),
+                risk,
+            ));
+        }
         "control_plane.execute" => None,
         _ => return Err("agent_bridge_operation_unknown".to_string()),
     };
@@ -916,6 +932,35 @@ fn bridge_operation(
         .find(|operation| operation.operation_id == operation_id)
         .ok_or_else(|| "agent_bridge_operation_not_reviewed".to_string())?;
     Ok((descriptor.operation_id.clone(), descriptor.risk))
+}
+
+#[cfg(test)]
+#[test]
+fn desk_operations_map_to_their_own_operation_id_and_risk() {
+    let state = serde_json::json!({"section": "video"});
+    assert_eq!(
+        bridge_operation("operator.get_state", &state).unwrap(),
+        (
+            crate::agent_operator_operations::STATE_OPERATION_ID.to_string(),
+            OperationRisk::R0
+        )
+    );
+    for (operation, risk) in crate::agent_operator_operations::OPERATIONS {
+        assert_eq!(
+            bridge_operation(
+                "operator.execute",
+                &serde_json::json!({"operation": operation, "args": {}})
+            )
+            .unwrap(),
+            (format!("syndocal.operator.{operation}.v1"), *risk)
+        );
+    }
+    for params in [
+        serde_json::json!({"args": {}}),
+        serde_json::json!({"operation": "arbitrary", "args": {}}),
+    ] {
+        assert!(bridge_operation("operator.execute", &params).is_err());
+    }
 }
 
 fn random_bytes(length: usize) -> Result<Zeroizing<Vec<u8>>, String> {
@@ -1207,6 +1252,76 @@ mod tests {
             AgentGrant::new(AdapterKind::ExternalMcp, AgentCapability::File, "syndocal.diagnostics.export.v1", None).unwrap()).unwrap();
         assert!(service.authorize_bridge_request("client-a", approval.principal_incarnation,
             "diagnostics.export", &serde_json::json!({"destination": "C:/diagnostics/new.zip"}), "c042c186-92ea-4b39-9115-05042bc65785",).is_ok());
+    }
+
+    #[test]
+    fn desk_operations_are_admitted_only_by_their_own_exact_grant() {
+        const REQUEST: &str = "c042c186-92ea-4b39-9115-05042bc65785";
+        let service = service();
+        let challenge = service.begin_pairing("desk").unwrap();
+        let incarnation = service
+            .approve_pairing(&challenge.challenge_id, &challenge.challenge)
+            .unwrap()
+            .principal_incarnation;
+        let admit = |operation: &str| {
+            service.authorize_bridge_request(
+                "desk",
+                incarnation,
+                "operator.execute",
+                &serde_json::json!({"operation": operation, "args": {}}),
+                REQUEST,
+            )
+        };
+        let grant = |operation: &str, capability| {
+            service.grant(
+                "desk",
+                incarnation,
+                AgentGrant::new(
+                    AdapterKind::ExternalMcp,
+                    capability,
+                    crate::agent_operator_operations::operation_id(operation),
+                    None,
+                )
+                .unwrap(),
+            )
+        };
+        // A client that was never promoted cannot run one, granted or not.
+        assert!(admit("cue.trigger").is_err());
+        let _ = grant("cue.trigger", AgentCapability::Live);
+        assert!(admit("cue.trigger").is_err());
+        service.promote("desk", incarnation).unwrap();
+        for (operation, risk) in crate::agent_operator_operations::OPERATIONS {
+            if *operation != "cue.trigger" {
+                assert_eq!(admit(operation).unwrap_err(), "agent_missing_grant");
+            }
+            // A read grant under the same name is not enough either.
+            let _ = grant(operation, AgentCapability::Read);
+            if *operation != "cue.trigger" {
+                assert!(admit(operation).is_err(), "{operation} ran on a read grant");
+            }
+            let capability = match risk {
+                OperationRisk::R0 => AgentCapability::Read,
+                OperationRisk::R1 => AgentCapability::Runtime,
+                OperationRisk::R2 => AgentCapability::Live,
+                OperationRisk::R3 => AgentCapability::Authored,
+                OperationRisk::R4 => AgentCapability::Output,
+                OperationRisk::R5 => AgentCapability::File,
+            };
+            grant(operation, capability).unwrap();
+            assert_eq!(admit(operation), Ok(()), "{operation}");
+        }
+        assert_eq!(
+            service
+                .authorize_bridge_request(
+                    "desk",
+                    incarnation,
+                    "operator.get_state",
+                    &serde_json::json!({"section": "video"}),
+                    REQUEST,
+                )
+                .unwrap_err(),
+            "agent_missing_grant"
+        );
     }
 
     #[test]

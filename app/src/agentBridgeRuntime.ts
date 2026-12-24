@@ -6,6 +6,7 @@ import {
   executeAgentBridgeRequest,
   type AgentBridgeRequest,
 } from "./agentBridgeTools";
+import type { AgentOperatorDesk } from "./agentBridgeOperations";
 
 type Listen = (event: string, handler: (event: { payload: AgentBridgeRequest }) => void) => Promise<() => void>;
 
@@ -18,6 +19,7 @@ export function startAgentBridgeRuntime(
     command: FrontendTauriInvokeCommand,
     args?: Record<string, unknown>,
   ) => invoke<T>(command, args),
+  operatorDesk?: AgentOperatorDesk,
 ) {
   let disposed = false;
   let unsubscribe: (() => void) | undefined;
@@ -34,7 +36,7 @@ export function startAgentBridgeRuntime(
           });
         } catch { return; } // Forged, duplicate and obsolete wake hints never execute.
         if (disposed) return;
-        const result = await executeAgentBridgeRequest(invoke, claimed);
+        const result = await executeAgentBridgeRequest(invoke, claimed, operatorDesk);
         await transport("agent_bridge_complete_v1", {
           rendererGeneration: current, requestId: claimed.requestId, result,
         });

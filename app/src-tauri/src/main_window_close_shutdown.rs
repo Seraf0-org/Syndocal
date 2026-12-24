@@ -121,6 +121,7 @@ pub(crate) fn begin_for_exit(app: &AppHandle) -> bool {
 }
 
 fn begin_shutdown(app: &AppHandle, retire_main_authority: bool) -> bool {
+    super::process_exit_guard::watch(app);
     let shutdown = app.state::<MainWindowCloseShutdown>();
     if !shutdown.begin() {
         return shutdown.hold_exit();
@@ -370,7 +371,7 @@ mod tests {
             .contains(".manage(main_window_close_shutdown::MainWindowCloseShutdown::default())"));
 
         let exit = source
-            .find("if let tauri::RunEvent::ExitRequested { api, .. } = &event {")
+            .find("if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {")
             .expect("ExitRequested handler");
         let exit_body = &source[exit..];
         let hold = exit_body

@@ -159,6 +159,8 @@ interface OutputDiagnosticsControllerOptions {
   refreshSnapshot: () => Promise<EngineSnapshot | null>;
   refreshProjectAuthority: (receipt: OutputControlReceipt, operationLabel?: string) => Promise<void>;
   captureProjectAuthorityIdentity: () => ProjectAuthorityToken;
+  /** Adopt project changes the page has not been told about yet. */
+  convergeProjectAuthority: () => Promise<void>;
   isProjectAuthorityIdentityCurrent: (captured: ProjectAuthorityToken) => boolean;
   serialPorts: Accessor<SerialPortSummary[]>;
   setSerialPorts: Setter<SerialPortSummary[]>;
@@ -797,8 +799,13 @@ export function createOutputDiagnosticsController(options: OutputDiagnosticsCont
     if (activeShowOutputPreparation) throw new Error("Another output operation is in progress. Wait for it to finish before applying routes.");
     const plan = structuredClone(input);
     return runShowOutputAction("dmx-universe-table", async () => {
+      // Cues and faders change the project without telling the page at once.
+      // Catch up first, so Apply is not refused for a change already made. A
+      // different project still stops it: these rows belong to the old one.
+      const originalEpoch = options.captureProjectAuthorityIdentity().project_epoch;
+      await options.convergeProjectAuthority();
       let authority = options.captureProjectAuthorityIdentity();
-      const originalEpoch = authority.project_epoch;
+      if (authority.project_epoch !== originalEpoch) throw new Error("The project changed. Reload output settings before applying.");
       const isCurrent = () => options.isProjectAuthorityIdentityCurrent(authority);
       const requireCurrent = () => {
         if (!isCurrent()) throw new Error("The project changed. Reload output settings before applying.");

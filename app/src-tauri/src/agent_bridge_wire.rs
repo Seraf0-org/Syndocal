@@ -132,6 +132,28 @@ pub(super) enum Command {
     ExportDiagnostics(DiagnosticExport),
     #[serde(rename = "control_plane.execute")]
     ControlPlaneExecute(CanonicalOperation),
+    #[serde(rename = "operator.get_state")]
+    OperatorState(OperatorState),
+    #[serde(rename = "operator.execute")]
+    OperatorExecute(OperatorExecute),
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct OperatorState {
+    pub section: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct OperatorExecute {
+    pub operation: String,
+    pub args: Value,
+    /// Required for anything that edits the show, an output or a file.
+    #[serde(
+        rename = "expectedProject",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub expected_project: Option<Project>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -223,6 +245,8 @@ impl Request {
                 | "recording.get_status"
                 | "diagnostics.export"
                 | "control_plane.execute"
+                | "operator.get_state"
+                | "operator.execute"
         ) {
             return Err("unknown_method");
         }
@@ -290,6 +314,37 @@ impl Request {
                     || !value.request.is_object()
                 {
                     return Err("invalid_canonical_operation");
+                }
+            }
+            Command::OperatorState(value)
+                if !crate::agent_operator_operations::STATE_SECTIONS
+                    .contains(&value.section.as_str()) =>
+            {
+                return Err("invalid_operator_section")
+            }
+            Command::OperatorExecute(value) => {
+                let Some(risk) = crate::agent_operator_operations::risk(&value.operation) else {
+                    return Err("invalid_operator_operation");
+                };
+                if !value.args.is_object() {
+                    return Err("invalid_operator_operation");
+                }
+                match &value.expected_project {
+                    None if crate::agent_operator_operations::requires_project(risk) => {
+                        return Err("invalid_project_fence");
+                    }
+                    Some(project)
+                        if project.project_epoch > MAX_SAFE
+                            || project.project_revision > MAX_SAFE
+                            || project.checkpoint_hash.len() != 64
+                            || !project
+                                .checkpoint_hash
+                                .bytes()
+                                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
+                    {
+                        return Err("invalid_project_fence");
+                    }
+                    _ => {}
                 }
             }
             Command::Status(value) if !valid_uuid(&value.request_id) => {

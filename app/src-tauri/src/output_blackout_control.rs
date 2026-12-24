@@ -147,4 +147,4 @@ pub(crate) fn set_blackout_with_output_control_fence_authorized(
 
 #[cfg(test)]
 #[path = "output_blackout_control_tests.rs"]
-mod tests;
+pub(crate) mod tests;

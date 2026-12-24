@@ -2,7 +2,7 @@ use super::*;
 use crate::output_lease::{OutputLeaseOwner, OutputLeaseResource, OutputLeaseResources};
 use crate::tests::MediaAssetA6CommandHarness;
 
-fn fence(state: &AppState) -> OutputControlFenceV1 {
+pub(crate) fn fence(state: &AppState) -> OutputControlFenceV1 {
     let coordinator = state.project_coordinator.lock().unwrap();
     let output = state.engine.output_ownership_status();
     OutputControlFenceV1 {
@@ -17,7 +17,7 @@ fn fence(state: &AppState) -> OutputControlFenceV1 {
     }
 }
 
-fn authorize(state: &AppState, resources: &[OutputLeaseResource]) -> OutputLeaseRequest {
+pub(crate) fn authorize(state: &AppState, resources: &[OutputLeaseResource]) -> OutputLeaseRequest {
     let mut registry = state.output_lease_registry.lock().unwrap();
     let owner = OutputLeaseOwner::new(
         "blackout-test",

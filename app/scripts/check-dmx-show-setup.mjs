@@ -335,11 +335,22 @@ function leaseFixture(initial = "unavailable", config = {}) {
   },exports);
   const instance=exports.createOutputDiagnosticsController({invoke,setMessage:message=>messages.push(message),
     refreshSnapshot:async()=>config.snapshot ?? {},refreshProjectAuthority:async()=>{},
-    captureProjectAuthorityIdentity:()=>({project_epoch:0,project_revision:1,checkpoint_hash:"fixture-checkpoint"}),
-    isProjectAuthorityIdentityCurrent:()=>authorityCurrent,
+    captureProjectAuthorityIdentity:()=>({project_epoch:0,project_revision:1,checkpoint_hash:"fixture-checkpoint",...config.project}),
+    convergeProjectAuthority:async()=>{events.push("converge");Object.assign(config.project??{},config.converged);},
+    isProjectAuthorityIdentityCurrent:token=>authorityCurrent
+      && (!config.project || token.project_revision===(config.project.project_revision??1)),
     setSerialPorts:()=>{},
   });
   return {instance,events,messages,actions,setStatuses:value=>{statuses=value;}};
+}
+{
+  // A cue moved the project since the page last heard: Apply adopts that first.
+  const moved=leaseFixture("unavailable",{project:{},converged:{project_revision:2}});
+  await assert.rejects(moved.instance.applyDmxOutputRoutes([]),/unexpected invoke get_usb_dmx_universes_v1/);
+  assert.deepEqual(moved.events,["converge","get_usb_dmx_universes_v1"],"Apply goes on with the caught-up project");
+  const replaced=leaseFixture("unavailable",{project:{},converged:{project_epoch:1}});
+  await assert.rejects(replaced.instance.applyDmxOutputRoutes([]),/The project changed\. Reload output settings/);
+  assert.deepEqual(replaced.events,["converge"],"rows of another project are never applied");
 }
 const routeMethods=["enableShowSpoutOutputs","enableStagedShowArtNetLoopbackRoute"];
 for (const method of routeMethods) {

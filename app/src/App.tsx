@@ -671,6 +671,7 @@ import {
   isSerialDmxProtocol,
   outputProtocolLabel,
 } from "./createOutputDiagnosticsController";
+import { networkTableRows, usbTableRows, validateUniverseTablePlan } from "./dmxUniverseTable";
 import { createInitialEngineSnapshot } from "./initialEngineSnapshot";
 import {
   mergeEngineSnapshotSyncResponse,
@@ -682,6 +683,7 @@ import { createTimelineOverviewAutomationController } from "./createTimelineOver
 import { createTimelineKeyframeController } from "./createTimelineKeyframeController";
 import { createTimelineAutomationController } from "./createTimelineAutomationController";
 import { createTargetBlackoutController } from "./createTargetBlackoutController";
+import { setLiveFaderLevel } from "./liveOutputLevel";
 import {
   BLACKOUT_STATUS_KEY,
   blackoutNotAppliedMessage,
@@ -706,9 +708,6 @@ import {
   executeDisplayAddOutputControl,
   enableOutputUnlessCancelled,
   executeDisplayWindowOutputControl,
-  executeGroupSubmasterOutputControl,
-  executeLightingMasterOutputControl,
-  executeVideoMasterOutputControl,
   executeOutputControl,
   applyVideoOutputWindowStatusQuery,
   applyVideoOutputWindowStateEvent,
@@ -888,6 +887,9 @@ import {
   loadProjectRecoveryStorageState,
   projectRecoverySourceLabel,
   projectRecoveryTimeLabel,
+  prepareProjectRecoveryCheckpoint,
+  prepareStoredProjectRecovery,
+  projectRecoverySignatureDigest,
   saveProjectRecoveryCheckpoint,
   startProjectRecoveryPublication,
   tombstoneProjectRecoveryCheckpoint,
@@ -6347,6 +6349,7 @@ function createAppView() {
     refreshSnapshot: () => refreshSnapshot(),
     refreshProjectAuthority: (receipt, operationLabel) =>
       refreshProjectAuthorityAfterTargetBlackout(receipt, operationLabel ?? "Show Spout outputs"),
+    convergeProjectAuthority: () => convergeProjectAuthority(),
     captureProjectAuthorityIdentity,
     isProjectAuthorityIdentityCurrent,
     serialPorts,
@@ -12469,6 +12472,13 @@ function createAppView() {
           expectedRevision: recoveryReadGuard.authority.project_revision,
           expectedCheckpointHash: recoveryReadGuard.authority.checkpoint_hash,
         });
+        const checkpoint = createProjectRecoveryCheckpoint(
+          bundle.project,
+          bundle.current_path,
+          await projectRecoverySignatureDigest(signature),
+          sceneBlockDrafts,
+        );
+        await prepareProjectRecoveryCheckpoint(checkpoint);
         const currentDraftSignature = JSON.stringify(
           Object.entries(dirtyTimelineEventDrafts()).sort(([left], [right]) => Number(left) - Number(right)),
         );
@@ -12487,12 +12497,6 @@ function createAppView() {
           // coherent checkpoint. Never stitch A drafts onto B's root JSON.
           return;
         }
-        const checkpoint = createProjectRecoveryCheckpoint(
-          bundle.project,
-          bundle.current_path,
-          signature,
-          sceneBlockDrafts,
-        );
         if (!saveProjectRecoveryCheckpoint(checkpoint, capturedRecoverySerial)) {
           throw new Error("browser storage is unavailable or full");
         }
@@ -12522,7 +12526,11 @@ function createAppView() {
       // A Save, Save As dialog or other publication in progress: skip this
       // backup rather than queue behind it, so recovery checkpoints keep
       // running. The next timer tick tries again (no attempt is reserved).
+      // It also waits for a playing Timeline to stop: publishing a file checks
+      // the whole project several times, which would delay live OSC/MIDI input.
+      // The recovery checkpoint above does not, and covers the meantime.
       if (projectPublicationsInFlight === 0
+        && !snapshot().timeline.playing
         && projectAutosaveCoordinator.beginDesktopBackup(signature !== lastDesktopBackupSignature)) {
         const backup = await startProjectPublication("backup", "autosave");
         if (backup.state !== "succeeded") {
@@ -12992,6 +13000,11 @@ function createAppView() {
     });
     projectAuthorityPollInFlight = attempt;
     return attempt;
+  };
+  /** Adopt every change made before this call, not only those a running poll saw. */
+  const convergeProjectAuthority = async (): Promise<void> => {
+    await projectAuthorityPollInFlight;
+    await pollProjectAuthorityBundle();
   };
   const scheduleProjectAuthorityPoll = () => {
     if (!isTauriRuntime()) return;
@@ -17378,6 +17391,7 @@ function createAppView() {
         bundle.recovery_authority_serial,
       );
       setProjectRecoveryAuthoritySerial(observedRecoveryAuthoritySerial);
+      await prepareStoredProjectRecovery();
       const stored = loadProjectRecoveryStorageState(bundle.recovery_authority_serial);
       if (projectRecoveryAuthoritySerial() !== bundle.recovery_authority_serial) return;
       applyProjectRecoveryStartupProduction(bundle, stored, {
@@ -18536,7 +18550,84 @@ function createAppView() {
     inFlightAuthorityPoll: () => projectAuthorityPollInFlight,
     pollProjectAuthorityBundle,
   });
-  mountAgentBridge(isTauriRuntime() && !paneWindow, invoke, setMessage);
+  mountAgentBridge(isTauriRuntime() && !paneWindow, invoke, setMessage, () => ({
+    project: projectMappingsAuthority,
+    operatorLock: operatorLockMode,
+    message,
+    snapshot,
+    refreshSnapshot,
+    inputs: () => ({
+      serialPorts: serialPorts(),
+      usbDmx: usbDmxUniversesStale() ? null : usbDmxUniverses(),
+      midiInputs: midiInputs(),
+      midiOutputs: midiOutputs(),
+      midiControlConnected: midiControlConnected(),
+      midiFeedbackConnected: midiFeedbackConnected(),
+      midiMappingCount: midiMappings().length,
+      oscRunning: oscRunning(),
+      oscBindIp: oscBindIp(),
+      oscPort: oscPort(),
+      oscMappingCount: oscMappings().length,
+    }),
+    videoDesk: () => ({
+      deckA: videoDeckALayerId(),
+      deckB: videoDeckBLayerId(),
+      mix: videoAbMix(),
+      recording: videoRecordingStatus(),
+      clipRuntime: videoClipRuntime(),
+      windows: videoOutputWindowStatuses(),
+    }),
+    // The applied routes, as the Setup table reads them; the local route signal may hold an unsaved draft.
+    networkRoutes: () => networkTableRows(snapshot().dmx_outputs.length > 0 ? snapshot().dmx_outputs : [snapshot().output]),
+    usbRows: () => usbTableRows(usbDmxUniverses()),
+    refreshDmx: refreshSerialPorts,
+    validateUniverses: (plan) => validateUniverseTablePlan(plan, usbDmxUniverses(), usbDmxUniversesStale()),
+    applyUniverses: applyDmxOutputRoutes,
+    refreshMidi: () => Promise.all([refreshMidiInputs(), refreshMidiOutputs()]),
+    connectMidiControl: (index) => { setSelectedMidiInput(index); return connectMidiControl(); },
+    disconnectMidiControl,
+    connectMidiFeedback: (index) => { setSelectedMidiOutput(index); return connectMidiFeedback(); },
+    disconnectMidiFeedback,
+    startOsc: (bindIp, port) => { setOscBindIp(bindIp); setOscPort(port); return startOscInput(); },
+    stopOsc: stopOscInput,
+    triggerCue: tryTriggerCue,
+    releaseCue: tryReleaseCueById,
+    selectTimeline,
+    seekTimeline: trySeekTimeline,
+    stopClip: async (layerId, fadeMs) => {
+      const stopped = await stopVideoClip(layerId, fadeMs);
+      if (stopped && videoAudioMonitorStatus().active_layer_ids.includes(layerId)) await stopVideoLayerAudioMonitor(layerId);
+      return stopped;
+    },
+    assignDeck: assignVideoDeck,
+    launchDeck: tryLaunchVideoDeck,
+    mixDecks: (mix) => tryApplyVideoAbMix(mix, true),
+    createSlot: (layerId, mediaAssetId) => createVideoClipSlot(layerId, mediaAssetId, null),
+    assignSlot: assignVideoClipSlotAsset,
+    removeSlot: removeVideoClipSlot,
+    launchSlot: (layerId, slotId, crossfadeMs) => launchVideoClipSlot(layerId, slotId,
+      crossfadeMs > 0 ? "Crossfade" : "Cut", { unit: "Milliseconds", value_milliunits: crossfadeMs }),
+    queueSlot: queueVideoClipSlot,
+    cancelQueuedSlot: cancelQueuedVideoClipSlot,
+    seekSlot: seekVideoClipSlot,
+    addCuePoint: addVideoCuePoint,
+    removeCuePoint: removeVideoCuePoint,
+    jumpCuePoint: tryJumpVideoCuePoint,
+    setLayerState: setVideoLayerState,
+    setLayerBlend: setVideoLayerBlendMode,
+    setLayerLabel: setVideoLayerLabel,
+    moveLayer: moveVideoLayer,
+    removeLayer: removeVideoLayer,
+    duplicateLayer: duplicateVideoLayer,
+    addGeneratorLayer: (label, generator) => { setVideoLabel(label); return addVideoGeneratorLayer(generator); },
+    importMedia: importMediaFilesFromPaths,
+    addMediaLayers: addMediaPathsAsLayers,
+    addComposition: (label, layerIds) => addVideoComposition({ label, layerIds }),
+    removeComposition: removeVideoComposition,
+    setCompositionLayers: setVideoCompositionLayers,
+    startRecording: (outputId, path, includeAudio) => startVideoOutputRecording(outputId, includeAudio, path),
+    stopRecording: stopVideoOutputRecording,
+  }));
 
   // Whether this machine can change output state (Standby cannot). Blackout
   // controls read this to explain themselves instead of failing after a
@@ -18616,7 +18707,7 @@ function createAppView() {
   const blackoutBlockedReason = () => outputDriveBlockedMessage(outputDrive());
   const targetBlackout = createTargetBlackoutController({
     invoke,
-    refreshProjectAuthority: refreshProjectAuthorityAfterTargetBlackout,
+    refreshProjectAuthority: pollProjectAuthorityBundle,
     refreshSnapshot,
     setMessage,
     clearMessage: clearStatusByKey,
@@ -18635,7 +18726,7 @@ function createAppView() {
       return;
     }
     try {
-      await executeLightingMasterOutputControl(invoke, master);
+      await setLiveFaderLevel(invoke, { kind: "lighting_master", level: master });
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));
@@ -18657,7 +18748,7 @@ function createAppView() {
       return;
     }
     try {
-      await executeGroupSubmasterOutputControl(invoke, groupId, level);
+      await setLiveFaderLevel(invoke, { kind: "group_submaster", group_id: groupId, level });
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));
@@ -18677,7 +18768,7 @@ function createAppView() {
       return;
     }
     try {
-      await executeVideoMasterOutputControl(invoke, opacity);
+      await setLiveFaderLevel(invoke, { kind: "video_master", level: opacity });
       await refreshSnapshot();
     } catch (error) {
       setMessage(String(error));
@@ -20546,8 +20637,9 @@ function createAppView() {
     }
   };
 
-  const triggerCue = async (cueId: number) => {
-    if (!requireAuthoritativeCue(cueId)) return;
+  /** Resolves true once the engine accepted the trigger. */
+  const tryTriggerCue = async (cueId: number) => {
+    if (!requireAuthoritativeCue(cueId)) return false;
     const triggeredMessage = () => `Triggered scene ${sceneName(cueId)}.`;
     if (viewportFixture === "scene-matrix") {
       setSnapshot((current) => {
@@ -20569,21 +20661,25 @@ function createAppView() {
         };
       });
       setMessage(triggeredMessage());
-      return;
+      return true;
     }
     try {
       await invoke("trigger_cue", { cueId });
       setMessage(triggeredMessage());
       await refreshSnapshot();
+      return true;
     } catch (error) {
       setMessage(String(error));
+      return false;
     }
   };
 
-  const releaseCueById = async (cueId: number) => {
+  const triggerCue = async (cueId: number) => { await tryTriggerCue(cueId); };
+
+  const tryReleaseCueById = async (cueId: number) => {
     if (!Number.isSafeInteger(cueId) || cueId <= 0) {
       setMessage("Cue release was rejected because its ID is invalid.");
-      return;
+      return false;
     }
     // Release is safety-lowering and may be the second half of a momentary
     // flash that began before Bank authority became unavailable. Never gate
@@ -20610,16 +20706,20 @@ function createAppView() {
         };
       });
       setMessage(`Released scene ${sceneName(cueId)}.`);
-      return;
+      return true;
     }
     try {
       await invoke("release_cue", { cueId });
       setMessage(`Released scene ${sceneName(cueId)}.`);
       await refreshSnapshot();
+      return true;
     } catch (error) {
       setMessage(String(error));
+      return false;
     }
   };
+
+  const releaseCueById = async (cueId: number) => { await tryReleaseCueById(cueId); };
 
   const setCueLiveModifierLive = async (
     cueId: number,
@@ -21871,6 +21971,7 @@ function createAppView() {
     removeTimelineAutomation,
     playTimeline,
     pauseTimeline,
+    trySeekTimeline,
     seekTimeline,
     seekTimelineFromOverviewTime,
   } = createTimelineAutomationController({
@@ -21983,6 +22084,7 @@ function createAppView() {
     setVideoLayerFx,
     addVideoCuePoint,
     removeVideoCuePoint,
+    tryJumpVideoCuePoint,
     jumpVideoCuePoint,
     addVideoGeneratorLayer,
     setVideoLayerGenerator,
@@ -23210,7 +23312,7 @@ function createAppView() {
       if (videoDeckALayerId() === layerId) setVideoDeckALayerId(null);
     }
   };
-  const applyVideoAbMix = async (mix: number, refresh = false) => {
+  const tryApplyVideoAbMix = async (mix: number, refresh = false) => {
     const normalized = Math.max(0, Math.min(1, mix));
     setVideoAbMix(normalized);
     try {
@@ -23229,13 +23331,15 @@ function createAppView() {
         await setVideoLayerAudioMonitorVolume(videoDeckBLayerId()!, audioB);
       }
       if (refresh) await refreshSnapshot();
-    } catch (error) { setMessage(String(error)); }
+      return true;
+    } catch (error) { setMessage(String(error)); return false; }
   };
-  const launchVideoDeck = async (deck: "A" | "B") => {
+  const applyVideoAbMix = async (mix: number, refresh = false) => { await tryApplyVideoAbMix(mix, refresh); };
+  const tryLaunchVideoDeck = async (deck: "A" | "B") => {
     const layerId = deck === "A" ? videoDeckALayerId() : videoDeckBLayerId();
-    if (layerId === null) return;
+    if (layerId === null) return false;
     const launched = await launchVideoClip(layerId, 0);
-    if (!launched) return;
+    if (!launched) return false;
     if (videoProgramAudioEnabled() && videoLayerHasMonitorableAudio(layerId)) {
       const deckGain = deck === "A" ? Math.sqrt(1 - videoAbMix()) : Math.sqrt(videoAbMix());
       await playVideoLayerAudioMonitor(
@@ -23244,8 +23348,9 @@ function createAppView() {
         selectedAudioOutputDevice(),
       );
     }
-    await applyVideoAbMix(videoAbMix(), true);
+    return tryApplyVideoAbMix(videoAbMix(), true);
   };
+  const launchVideoDeck = async (deck: "A" | "B") => { await tryLaunchVideoDeck(deck); };
   createEffect(() => {
     const ids = new Set(snapshot().video.layers.map((layer) => layer.id));
     if (videoDeckALayerId() !== null && !ids.has(videoDeckALayerId()!)) setVideoDeckALayerId(null);
@@ -24417,14 +24522,16 @@ function createAppView() {
     });
   };
 
-  const addVideoComposition = async () => {
+  const addVideoComposition = async (requested?: { label: string; layerIds: number[] }) => {
     try {
-      const compositionId = await invoke<number>("add_video_composition", {
+      const compositionId = await invoke<number>("add_video_composition", requested ?? {
         label: videoCompositionLabel(),
         layerIds: videoCompositionLayerIds(),
       });
-      setVideoCompositionLabel(`Composition ${snapshot().video.compositions.length + 1}`);
-      setVideoCompositionLayerIds([]);
+      if (!requested) {
+        setVideoCompositionLabel(`Composition ${snapshot().video.compositions.length + 1}`);
+        setVideoCompositionLayerIds([]);
+      }
       setMessage(`Added video composition ${compositionId}`);
       await refreshSnapshot();
     } catch (error) {
@@ -29709,7 +29816,7 @@ function createAppView() {
     videoOutputPreviewUrl,
     setVideoCompositionLabel,
     toggleVideoCompositionLayer,
-    addVideoComposition,
+    addVideoComposition: () => addVideoComposition(),
     removeVideoComposition,
     setVideoCompositionLayers,
     setVideoCompositionTimelineLayers,

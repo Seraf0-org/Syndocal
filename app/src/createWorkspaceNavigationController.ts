@@ -1,5 +1,5 @@
 import { createEffect, onCleanup, untrack, type Accessor } from "solid-js";
-import type { ControlMode, EditDeskSurface, SetupSubTab, TimelineDeskSurface, WorkspaceTab } from "./uiModes";
+import type { ControlDomain, ControlMode, EditDeskSurface, SetupSubTab, TimelineDeskSurface, WorkspaceTab } from "./uiModes";
 
 export interface WorkspaceNavigationRoute {
   workspace: WorkspaceTab;
@@ -9,7 +9,7 @@ export interface WorkspaceNavigationRoute {
   editDeskSurface?: EditDeskSurface;
   timelineDeskSurface?: TimelineDeskSurface;
   timelineChildCueId?: number | null;
-  touchControlDomain?: "lighting" | "video" | "both" | "timeline";
+  touchControlDomain?: ControlDomain;
 }
 interface HistoryPort {
   readonly state: unknown;

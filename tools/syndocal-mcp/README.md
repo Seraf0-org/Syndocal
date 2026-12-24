@@ -58,15 +58,17 @@ On Windows, process identity is read through a fixed, hidden PowerShell `Get-Pro
 - `syndocal_get_runtime_status({})`: read the project token, lighting/video blackout bits, up to 64 video-output summaries, Timeline transport state, the exact `timeline_runtime` projection, and a separate `observations.output_ownership_status` read. The authority bundle and ownership observation are captured by separate reads and must not be treated as one atomic image.
 - `syndocal_get_control_plane_capabilities({})`: read a bounded projection of the backend-owned canonical operation/source inventory and exact local adapter policy. `FailClosed` entries are discovery-only and cannot be invoked through MCP.
 - `syndocal_get_recording_status({})`: read bounded active recording, dimensions, frame/drop counters, audio inclusion, path, and last-error state. It never starts, stops, finalizes, or replaces a recording.
-- `syndocal_get_desk_state({section})`: read what the desk shows, with the project identity. `inputs` rescans and lists serial ports, USB-DMX universes, network routes, MIDI devices and OSC; `lighting` lists scenes, timelines and levels; `video` lists layers, clip slots, media, compositions, outputs, decks and recording. Media file paths are left out.
+- `syndocal_get_desk_state({section})`: read what the desk shows, with the project identity. `inputs` rescans and lists serial ports, USB-DMX universes, network routes, MIDI devices and OSC; `fixtures` lists fixtures and groups with their live values; `lighting` lists scenes, timelines and levels; `automation` lists the sound input, Auto Lighting, Auto VJ, sound links and tempo; `video` lists layers, clip slots, media, compositions, outputs, decks and recording. Media file paths are left out.
 - `syndocal_operate_desk({requestId, operation, args, expectedProject?})`: perform one on-screen action. See "Desk operations".
 - `syndocal_execute_control_plane({requestId,operationId,request})`: execute one of the reviewed canonical operations through a static typed Tauri adapter. `operationId` must be present in the capability registry and `request` must be that operation's exact typed request object. Unreviewed or `FailClosed` inventory entries are rejected.
 
 ### Desk operations
 
 These are the actions that otherwise need a hand on the screen: the DMX universe
-table, OSC input, MIDI control and feedback, scenes, timelines, video clips and
-slots, decks, layers, cue points, compositions, media import and recording. The
+table, OSC and MIDI input with their mappings, MTC and LTC, tempo, fixtures and
+groups, storing and editing scenes, timelines, the sound input, Auto Lighting,
+Auto VJ, lights linked to the sound, video clips and slots, decks, layers, cue
+points, compositions, media import and recording. The
 main window runs each one through the function its button calls, so output
 ownership, leases, project fences and the operator lock apply unchanged. Full
 Lock refuses all of them. A result is `ok:true` only after the resulting state
@@ -98,6 +100,8 @@ node cli.mjs state inputs
 node cli.mjs run dmx.apply_universes '{"usb":[{"universe":0,"enabled":true,"port":"COM5"}]}'
 node cli.mjs run osc.start '{"bindIp":"0.0.0.0","port":9000}'
 node cli.mjs run midi.control.connect '{"input":"APC mini mk2"}'
+node cli.mjs run auto_lighting.configure '{"calm":[3],"normal":[4,5],"peak":[8],"followTempo":true}'
+node cli.mjs run auto_lighting.control '{"action":"start"}'
 node cli.mjs run video.media.add_layers '{"kind":"File","paths":["C:/media/loop.mp4"]}'
 ```
 

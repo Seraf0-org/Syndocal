@@ -11,6 +11,7 @@ import { formatShowTimecode } from "../clockDisplay";
 import { AgentAuthorityPanel } from "./AgentAuthorityPanel";
 import { AppStatusLine } from "./AppStatusLine";
 import { ControlAssignMenu } from "./ControlAssignMenu";
+import { AutoPanel } from "./AutoPanel";
 import { ControlBothPanel } from "./ControlBothPanel";
 import { ControlTimelinePlaybackPanel } from "./ControlTimelinePlaybackPanel";
 import { DvcImportReportPanel } from "./DvcImportReportPanel";
@@ -668,11 +669,13 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
     loadMediaAssetPreviewFrame,
     endMediaAssetPreview,
     cancelMediaAssetOperation,
-    emptyAutoVjSnapshot,
-    autoVjBusy,
-    setAutoVjConfig,
-    setAutoVjArmed,
-    setAutoVjHold,
+    liveAudioInputRailProps,
+    autoVjProps,
+    autoLightingInUse,
+    setAutoLightingConfig,
+    controlAutoLighting,
+    addSoundLink,
+    removeSoundLink,
     setNodeGraphEnabled,
     videoLayerListProps,
     loadVideoGroupCanvasPreview,
@@ -1108,6 +1111,9 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
           <Show when={controlMode() !== "both"}>
             <section id="control-domain-panel-both" role="tabpanel" aria-labelledby="control-domain-both" hidden />
           </Show>
+          <Show when={controlMode() !== "auto"}>
+            <section id="control-domain-panel-auto" role="tabpanel" aria-labelledby="control-domain-auto" hidden />
+          </Show>
           <Show when={touchControlDomain() !== "timeline"}>
             <section id="control-domain-panel-timeline" role="tabpanel" aria-labelledby="control-domain-timeline" hidden />
           </Show>
@@ -1207,6 +1213,25 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
             onSetBlackout={(enabled) => void setBlackout(enabled)}
             onSetVideoBlackout={(enabled) => void setVideoBlackout(enabled)}
             onSetAllBlackout={(enabled) => void setAllBlackout(enabled)}
+          />
+        </Show>
+        <Show when={workspaceTab() === "touch" && controlMode() === "auto"}>
+          <AutoPanel
+            localize={liveAudioInputRailProps.localize}
+            audioInput={liveAudioInputRailProps}
+            autoVj={autoVjProps}
+            lighting={autoLightingInUse()}
+            cues={snapshot().cues}
+            cueLists={snapshot().cue_lists}
+            groupIds={[...new Set(snapshot().fixtures.flatMap((fixture) => fixture.group_ids))].sort()}
+            fixtures={snapshot().fixtures}
+            beat={snapshot().clock.beat_counter + snapshot().clock.beat_phase}
+            graphs={snapshot().node_graphs}
+            onConfigure={setAutoLightingConfig}
+            onControl={controlAutoLighting}
+            onAddLink={addSoundLink}
+            onRemoveLink={removeSoundLink}
+            onEnableGraph={setNodeGraphEnabled}
           />
         </Show>
         <Show when={workspaceTab() === "control" && controlMode() === "live"}>
@@ -2088,18 +2113,7 @@ export function AppWorkspaceView(props: { model: AppWorkspaceViewModel; invokeCo
             onPreviewEnd: endMediaAssetPreview,
             onCancelOperation: cancelMediaAssetOperation,
           })}
-          autoVj={{
-            get snapshot() { return snapshot().video.auto_vj ?? emptyAutoVjSnapshot; },
-            get layers() { return snapshot().video.layers; },
-            get busy() { return autoVjBusy(); },
-            onSetConfig: setAutoVjConfig,
-            onSetArmed: setAutoVjArmed,
-            onSetHold: setAutoVjHold,
-          }}
-          audioReactive={{
-            get graphs() { return snapshot().node_graphs; },
-            onSetEnabled: setNodeGraphEnabled,
-          }}
+          autoVj={autoVjProps}
           layerList={videoLayerListProps}
           effectScopes={{
             get catalog() { return videoEffectCatalog(); },

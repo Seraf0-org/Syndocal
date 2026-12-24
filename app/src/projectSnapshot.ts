@@ -1,6 +1,6 @@
 // Project snapshot comparison helpers extracted from App.tsx. Strip volatile/runtime
 // fields so two snapshots can be compared for "has the saved project actually changed".
-import type { AutoVjStatus, EngineSnapshot } from "./types";
+import type { AutoLightingStatus, AutoVjStatus, EngineSnapshot } from "./types";
 
 export const defaultPersistedAutoVjStatus = (): AutoVjStatus => ({
   mode: "Off",
@@ -38,6 +38,29 @@ export const normalizeProjectAutoVjForPersistence = (snapshot: EngineSnapshot): 
   };
 };
 
+export const defaultAutoLightingStatus = (): AutoLightingStatus => ({
+  mode: "Off",
+  heard_level: "Normal",
+  fixed_level: null,
+  current_cue_id: null,
+  change_count: 0,
+  next_change_beat: null,
+  following_tempo: false,
+  unusable_cue_ids: [],
+});
+
+/** Auto Lighting saves its settings, never what it is doing right now. */
+export const normalizeProjectAutoLightingForPersistence = (snapshot: EngineSnapshot): EngineSnapshot =>
+  snapshot.auto_lighting
+    ? {
+      ...snapshot,
+      auto_lighting: {
+        config: snapshot.auto_lighting.config,
+        status: defaultAutoLightingStatus(),
+      },
+    }
+    : snapshot;
+
 /**
  * Collapse the engine's live/rendered transport shape into authored project data.
  * Audio meters and rendered modulation are operational state, not save data.
@@ -67,7 +90,7 @@ export const normalizeProjectSnapshotForStorage = (snapshot: EngineSnapshot): En
       ({ strobe_hz: _strobeHz, strobe_fixture_count: _strobeFixtureCount, ...submaster }) => submaster,
     ),
   };
-  return normalizeProjectAutoVjForPersistence(authoredSnapshot);
+  return normalizeProjectAutoLightingForPersistence(normalizeProjectAutoVjForPersistence(authoredSnapshot));
 };
 
 export const projectComparableSnapshot = (snapshot: EngineSnapshot) => {

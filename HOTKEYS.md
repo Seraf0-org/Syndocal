@@ -20,6 +20,7 @@ Setupでは`Alt+1`〜`Alt+9`でLibrary、Profiles、Patch、Outputs、Stage Map�
 
 | Key | Action |
 | --- | --- |
+| `Alt+1`〜`Alt+5` | Lighting / Video / Both / Timeline / Auto |
 | `E` / `L` / `M` | Live Edit / Timeline / Mixer |
 | `Space` / `Shift+Space` | Next cue / Previous cue |
 | `G` or `Enter` | GO next cue |

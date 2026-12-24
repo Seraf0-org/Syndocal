@@ -15,6 +15,7 @@ pub(super) fn clone_public_snapshot(snapshot: &EngineSnapshot) -> EngineSnapshot
         active_group_cue_ids: snapshot.active_group_cue_ids.clone(),
         cue_live_modifiers: snapshot.cue_live_modifiers.clone(),
         group_colors: snapshot.group_colors.clone(),
+        auto_lighting: snapshot.auto_lighting.clone(),
         active_fade: snapshot.active_fade.clone(),
         programmer: snapshot.programmer.clone(),
         timeline: snapshot.timeline.clone(),

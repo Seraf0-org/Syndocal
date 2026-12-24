@@ -33,7 +33,6 @@ import { VideoClipSlotBankPanel } from "./VideoClipSlotBankPanel";
 import { LiveVideoMonitorPanel } from "./LiveVideoMonitorPanel";
 import { LiveAudioInputRail } from "./LiveAudioInputRail";
 import { AutoVjStrip } from "./AutoVjStrip";
-import { AudioReactiveVjStrip } from "./AudioReactiveVjStrip";
 import { MixerDrawerBar, loadMixerDrawerOpen, saveMixerDrawerOpen, type MixerDrawerId } from "./MixerDrawerBar";
 import { VideoEffectScopePanel } from "./VideoEffectScopePanel";
 import { VideoEffectCatalogSetupPanel } from "./VideoEffectCatalogSetupPanel";
@@ -81,7 +80,6 @@ export interface VideoControlPanelProps {
   };
   timelineAutomation: ComponentProps<typeof VideoTimelineAutomationPanel>;
   autoVj: ComponentProps<typeof AutoVjStrip>;
-  audioReactive: ComponentProps<typeof AudioReactiveVjStrip>;
   mediaLibrary: {
     assets: MediaAssetSummary[];
     ndiInputs?: MediaHealthLibrary["ndiInputs"];
@@ -152,16 +150,14 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
   let effectBrowserDialog: HTMLDialogElement | undefined;
   let mediaHealthDialog: HTMLDialogElement | undefined;
   const [contextSurface, setContextSurface] = createSignal<"outputs" | "layers">("outputs");
-  // T6: Audio/AutoVJ/Reactive settings live behind collapsed drawers so the clip
+  // T6: Audio/AutoVJ settings live behind collapsed drawers so the clip
   // bank dominates the pane. Open state persists per drawer in localStorage.
   const [audioInOpen, setAudioInOpen] = createSignal(loadMixerDrawerOpen("audio-in"));
   const [autoVjOpen, setAutoVjOpen] = createSignal(loadMixerDrawerOpen("auto-vj"));
-  const [reactiveOpen, setReactiveOpen] = createSignal(loadMixerDrawerOpen("reactive"));
   const toggleDrawer = (id: MixerDrawerId) => {
     const [open, setOpen] =
       id === "audio-in" ? [audioInOpen, setAudioInOpen]
-      : id === "auto-vj" ? [autoVjOpen, setAutoVjOpen]
-      : [reactiveOpen, setReactiveOpen];
+      : [autoVjOpen, setAutoVjOpen];
     const next = !open();
     setOpen(next);
     saveMixerDrawerOpen(id, next);
@@ -187,18 +183,9 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
     if (!props.mixer) return;
     if (audioInOpen()) revealMixerDrawer("audio-in");
     if (autoVjOpen()) revealMixerDrawer("auto-vj");
-    if (reactiveOpen()) revealMixerDrawer("reactive");
   }));
   const audioInStatus = () => (props.clipGrid.liveAudioInputStatus.running ? "LIVE" : "OFF");
   const autoVjStatus = () => props.autoVj.snapshot.status.mode.toUpperCase();
-  const reactiveStatus = () => {
-    const audioGraphs = props.audioReactive.graphs.filter((graph) =>
-      graph.nodes.some((node) => node.kind === "Audio"));
-    const enabled = audioGraphs.filter((graph) => graph.enabled);
-    if (audioGraphs.length === 0) return "NONE";
-    if (enabled.length === 0) return `0/${audioGraphs.length} OFF`;
-    return `${enabled.length}/${audioGraphs.length} ON`;
-  };
   const firstRunGuarded = () =>
     props.clipGrid.layers.length === 0 &&
     (props.clipGrid.firstRunBusy || props.clipGrid.firstRunAvailable || Boolean(props.clipGrid.firstRunError));
@@ -620,8 +607,6 @@ export function VideoControlPanel(props: VideoControlPanelProps) {
           <LiveAudioInputRail {...props.clipGrid} compact />
           <MixerDrawerBar id="auto-vj" title="Auto VJ" status={autoVjStatus()} open={autoVjOpen()} onToggle={() => toggleDrawer("auto-vj")} />
           <AutoVjStrip {...props.autoVj} />
-          <MixerDrawerBar id="reactive" title="Reactive" status={reactiveStatus()} open={reactiveOpen()} onToggle={() => toggleDrawer("reactive")} />
-          <AudioReactiveVjStrip {...props.audioReactive} />
         </Show>
         <Show when={!mixerFirstRun()}>
         <details class="videoClipLegacyTransport" open={!props.mixer}>

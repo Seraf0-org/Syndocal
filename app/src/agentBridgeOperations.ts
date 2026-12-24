@@ -1,9 +1,21 @@
 import type { DmxUniverseTablePlan } from "./dmxUniverseTable";
 import type { ProjectAuthorityToken } from "./projectAuthority";
+import type { SoundLink } from "./soundLinks";
 import type {
-  DmxOutputConfig, EngineSnapshot, MidiInputSummary, MidiOutputSummary, OperatorLockMode, SerialPortSummary,
-  UsbDmxUniversesStatus, VideoBlendMode, VideoGenerator, VideoLayerState,
+  AutoLightingAction, AutoLightingConfig, AutoLightingSnapshot, AutoVjConfig, DmxOutputConfig, EngineSnapshot, LiveAudioInputDeviceSummary,
+  LiveAudioInputStatus, LtcInputDeviceSummary, LtcInputStatus, MidiControlMapping, MidiInputSummary, MidiOutputSummary,
+  MtcOutputFrameRate, MtcOutputStatus, OperatorLockMode, OscControlMapping, SerialPortSummary, UsbDmxUniversesStatus,
+  VideoBlendMode, VideoGenerator, VideoLayerState,
 } from "./types";
+
+export type AgentFixtureTarget = { fixtureId: number } | { groupId: string };
+export interface AgentSceneRequest {
+  label: string;
+  cueListId: number;
+  fadeMs: number;
+  /** A group stores only that group. */
+  scope: "all" | "lighting" | "video" | { groupId: string };
+}
 
 /**
  * Desk actions an external agent may request. Every entry is the function the
@@ -29,6 +41,45 @@ export interface AgentOperatorDesk {
     oscPort: number;
     oscMappingCount: number;
   };
+  /** `status` is null while it is not known. */
+  audioInput(): { backend: string; deviceId: string; devices: LiveAudioInputDeviceSummary[]; status: LiveAudioInputStatus | null };
+  refreshAudioInputs(): Promise<unknown>;
+  /** `null` keeps the selected input. */
+  startAudioInput(deviceId: string | null): Promise<unknown>;
+  stopAudioInput(): Promise<unknown>;
+  /** The stored settings, or the suggested ones while it has never been set up. */
+  autoLighting(): AutoLightingSnapshot;
+  configureAutoLighting(config: AutoLightingConfig): Promise<boolean>;
+  controlAutoLighting(action: AutoLightingAction): Promise<boolean>;
+  configureAutoVj(config: AutoVjConfig): Promise<unknown>;
+  armAutoVj(armed: boolean): Promise<unknown>;
+  holdAutoVj(hold: boolean): Promise<unknown>;
+  soundLinks(): { id: number; enabled: boolean; link: SoundLink }[];
+  addSoundLink(link: SoundLink): Promise<unknown>;
+  enableSoundLink(graphId: number, enabled: boolean): Promise<unknown>;
+  removeSoundLink(graphId: number): Promise<unknown>;
+  setBpm(bpm: number): Promise<unknown>;
+  tapBpm(): Promise<boolean>;
+  midiMappings(): MidiControlMapping[];
+  oscMappings(): OscControlMapping[];
+  /** Stored with the project before it resolves true; undone when that fails. */
+  changeMidiMappings(next: MidiControlMapping[]): Promise<boolean>;
+  changeOscMappings(next: OscControlMapping[]): Promise<boolean>;
+  /** Faders currently write into a scene instead of the live light. */
+  editingScene(): boolean;
+  setLight(target: AgentFixtureTarget, attribute: string, value: number): Promise<boolean>;
+  setFixtureFlag(target: AgentFixtureTarget, flag: "highlight" | "solo" | "park", enabled: boolean): Promise<unknown>;
+  clearFixtureFlags(): Promise<unknown>;
+  createScene(request: AgentSceneRequest): Promise<number | null>;
+  overwriteScene(cueId: number, scope: AgentSceneRequest["scope"]): Promise<boolean>;
+  setSceneDetails(cueId: number, details: { label?: string; fade_ms?: number }): Promise<boolean>;
+  /** Without a Bank it steps the way GO and Back do. */
+  stepScene(direction: "next" | "previous", cueListId: number | null): Promise<boolean>;
+  timecode(): Promise<{ ltc: LtcInputStatus; ltcDevices: LtcInputDeviceSummary[]; mtc: MtcOutputStatus }>;
+  startLtc(deviceName: string | null, channelIndex: number): Promise<LtcInputStatus | null>;
+  stopLtc(): Promise<LtcInputStatus | null>;
+  startMtc(output: MidiOutputSummary, frameRate: MtcOutputFrameRate): Promise<MtcOutputStatus | null>;
+  stopMtc(): Promise<MtcOutputStatus | null>;
   videoDesk(): { deckA: number | null; deckB: number | null; mix: number; recording: unknown; clipRuntime: unknown; windows: unknown };
   networkRoutes(): DmxOutputConfig[];
   usbRows(): DmxUniverseTablePlan["usb"];
@@ -149,6 +200,114 @@ const pickDevice = (devices: { index: number; name: string }[], wanted: number |
 };
 const device: Check<number | string> = (value, name) => typeof value === "number" ? integer(0, 4096)(value, name) : text(256)(value, name);
 
+const requireScene = (desk: AgentOperatorDesk, cueId: number) => {
+  const cue = desk.snapshot().cues.find((candidate) => candidate.id === cueId);
+  if (!cue) throw new Error(`Scene ${cueId} does not exist.`);
+  return cue;
+};
+const requireBank = (desk: AgentOperatorDesk, cueListId: number) => {
+  if (!desk.snapshot().cue_lists.some((list) => list.id === cueListId)) throw new Error(`Bank ${cueListId} does not exist.`);
+};
+const groupMembers = (desk: AgentOperatorDesk, groupId: string) => {
+  const members = desk.snapshot().fixtures.filter((fixture) => fixture.group_ids.includes(groupId));
+  if (members.length === 0) throw new Error(`Fixture group ${groupId} does not exist.`);
+  return members;
+};
+/** The one fixture or group an operation names, with its fixtures. */
+const fixtureTarget = (desk: AgentOperatorDesk, a: Args) => {
+  if ((a.fixtureId === null) === (a.groupId === null)) throw new Error("Give args.fixtureId or args.groupId, not both.");
+  if (a.groupId !== null) return { target: { groupId: a.groupId as string }, members: groupMembers(desk, a.groupId) };
+  const fixture = desk.snapshot().fixtures.find((candidate) => candidate.id === a.fixtureId);
+  if (!fixture) throw new Error(`Fixture ${a.fixtureId} does not exist.`);
+  return { target: { fixtureId: fixture.id }, members: [fixture] };
+};
+const requireAttribute = (members: EngineSnapshot["fixtures"], attribute: string) => {
+  if (!members.every((fixture) => fixture.controls.some((control) => control.attribute === attribute))) {
+    const available = members[0].controls.map((control) => control.attribute)
+      .filter((name) => members.every((fixture) => fixture.controls.some((control) => control.attribute === name)));
+    throw new Error(`${attribute} is not available on every fixture. Available: ${available.slice(0, 64).join(", ") || "none"}.`);
+  }
+};
+const oneTarget = { fixtureId: optional<number | null>(id, null), groupId: optional<string | null>(text(256), null) };
+const sceneScope = {
+  scope: optional(oneOf("all", "lighting", "video"), "all" as const), groupId: optional<string | null>(text(256), null),
+};
+const sceneScopeOf = (desk: AgentOperatorDesk, a: Args): AgentSceneRequest["scope"] => {
+  if (a.groupId === null) return a.scope;
+  groupMembers(desk, a.groupId);
+  return { groupId: a.groupId };
+};
+
+/** What each mapping action points at; actions that need more are learned on screen. */
+const MAPPING_ACTIONS = {
+  none: ["TriggerNextCue", "TriggerPreviousCue", "TimelinePlay", "LightingMaster", "SetBpm", "TapBpm", "CueFadePause",
+    "Blackout", "AllBlackout", "VideoMaster", "VideoBlackout", "VideoTake"],
+  scene: ["TriggerCue", "ToggleCue", "FlashCue"],
+  fixture: ["FixtureAttribute", "FixtureHighlight", "FixtureSolo", "FixturePark"],
+  group: ["GroupSubmaster", "GroupHighlight", "GroupSolo", "GroupPark"],
+  layer: ["VideoPlay", "VideoLoop", "VideoLayerEnabled", "VideoLayerSolo", "VideoLayerStop", "VideoClipSlotTrigger"],
+  output: ["VideoOutputEnabled", "VideoOutputOpacity", "VideoOutputBlackout"],
+  graph: ["NodeGraphEnabled"],
+} as const;
+type MappingAction = typeof MAPPING_ACTIONS[keyof typeof MAPPING_ACTIONS][number];
+const mappingArgs = {
+  action: oneOf<MappingAction>(...Object.values(MAPPING_ACTIONS).flat()),
+  targetId: optional<number | null>(id, null), groupId: optional<string | null>(text(256), null),
+  attribute: optional<string | null>(text(256), null), clipSlotId: optional<number | null>(id, null),
+  low: optional(unit, 0), high: optional(unit, 1),
+};
+const mappingTarget = (desk: AgentOperatorDesk, a: Args) => {
+  const kind = (Object.keys(MAPPING_ACTIONS) as (keyof typeof MAPPING_ACTIONS)[])
+    .find((candidate) => (MAPPING_ACTIONS[candidate] as readonly string[]).includes(a.action))!;
+  const needs = (key: string, wanted: boolean) => {
+    if ((a[key] !== null) !== wanted) throw new Error(`${a.action} ${wanted ? "needs" : "does not take"} args.${key}.`);
+  };
+  needs("targetId", kind !== "none" && kind !== "group");
+  needs("groupId", kind === "group");
+  needs("attribute", a.action === "FixtureAttribute");
+  needs("clipSlotId", a.action === "VideoClipSlotTrigger");
+  const { video, node_graphs } = desk.snapshot();
+  if (kind === "scene") requireScene(desk, a.targetId);
+  if (kind === "group") groupMembers(desk, a.groupId);
+  if (kind === "fixture") {
+    const { members } = fixtureTarget(desk, { fixtureId: a.targetId, groupId: null });
+    if (a.attribute !== null) requireAttribute(members, a.attribute);
+  }
+  if (kind === "layer") requireLayer(desk, a.targetId);
+  if (a.clipSlotId !== null) requireSlot(desk, a.targetId, a.clipSlotId);
+  if (kind === "output" && !video.outputs.some((output) => output.id === a.targetId)) throw new Error(`Video output ${a.targetId} does not exist.`);
+  if (kind === "graph" && !node_graphs.some((graph) => graph.id === a.targetId)) throw new Error(`Node graph ${a.targetId} does not exist.`);
+  return {
+    action: a.action as MappingAction, attribute: a.attribute, group_id: a.groupId,
+    fixture_id: kind === "fixture" ? a.targetId : null, cue_id: kind === "scene" || kind === "graph" ? a.targetId : null,
+    layer_id: kind === "layer" ? a.targetId : null, output_id: kind === "output" ? a.targetId : null,
+    video_param: null, cue_point_index: null, duration_ms: null,
+    ...(a.clipSlotId === null ? {} : { clip_slot_id: a.clipSlotId }), low: a.low, high: a.high,
+  };
+};
+const requireMapping = (mappings: readonly { action: string }[], a: Args) => {
+  if (mappings[a.index]?.action !== a.action) throw new Error(`Mapping ${a.index} is not ${a.action}. Read the inputs again.`);
+};
+const without = <T>(rows: readonly T[], index: number) => rows.filter((_, candidate) => candidate !== index);
+
+const autoLightingKeys = {
+  calm: "calm_cue_ids", normal: "normal_cue_ids", peak: "peak_cue_ids", beatsPerChange: "beats_per_change", fadeMs: "fade_ms",
+  sensitivity: "sensitivity", excludedGroups: "excluded_group_ids", followTempo: "follow_tempo",
+} as const;
+const autoVjKeys = {
+  layerIds: "eligible_layer_ids", beatsPerChange: "beats_per_change", transitionMs: "transition_ms",
+  avoidRepeat: "avoid_immediate_repeat", rhythmSource: "rhythm_source",
+} as const;
+/** The current settings with the given arguments in place; an omitted one is kept. */
+const withSettings = <T extends object>(current: T, keys: Record<string, string>, a: Args): T => {
+  const given = Object.entries(keys).filter(([argument]) => a[argument] !== undefined);
+  if (given.length === 0) throw new Error(`Give at least one of ${Object.keys(keys).map((key) => `args.${key}`).join(", ")}.`);
+  return { ...current, ...Object.fromEntries(given.map(([argument, key]) => [key, a[argument]])) };
+};
+const maybe = <T>(check: Check<T>): Check<T | undefined> => optional<T | undefined>(check, undefined);
+const includesSettings = (actual: object | undefined, wanted: object) => actual !== undefined && Object.entries(wanted)
+  .every(([key, value]) => JSON.stringify((actual as Record<string, unknown>)[key]) === JSON.stringify(value));
+
 const layerPatchKeys = {
   enabled: flag, solo: flag, opacity: unit, speed: finite, playing: flag, position_ms: ms,
   loop_enabled: flag, loop_start_ms: ms, loop_end_ms: ms,
@@ -198,10 +357,112 @@ const layerCreated = async (desk: AgentOperatorDesk, action: () => Promise<unkno
 };
 
 export const AGENT_OPERATOR_OPERATIONS: Record<string, Operation> = {
+  "audio_input.refresh": { args: {}, run: async (desk) => { await desk.refreshAudioInputs(); return true; } },
+  "audio_input.start": {
+    args: { input: optional<number | string | null>(device, null) },
+    check: async (desk, a) => {
+      if (desk.audioInput().status?.running) throw new Error("The audio input is already running. Stop it first.");
+      await desk.refreshAudioInputs();
+      const { backend, devices } = desk.audioInput();
+      // Opening an ASIO driver can take the interface away from the sound desk.
+      if (backend === "asio") throw new Error("ASIO is selected. Start it on the desk.");
+      a.deviceId = a.input === null ? null
+        : devices[pickDevice(devices.map((entry, index) => ({ index, name: entry.label })), a.input, "audio input")].id;
+    },
+    run: async (desk, a) => {
+      await desk.startAudioInput(a.deviceId);
+      const { status } = desk.audioInput();
+      return { ok: status?.running === true, result: { device: status?.device_name ?? null } };
+    },
+  },
+  "audio_input.stop": {
+    args: {},
+    run: async (desk) => { await desk.stopAudioInput(); const { status } = desk.audioInput(); return status !== null && (!status.running || status.safety_clear_pending); },
+  },
+  "auto_lighting.configure": {
+    args: {
+      calm: maybe(listOf(id, 0, 64)), normal: maybe(listOf(id, 0, 64)), peak: maybe(listOf(id, 0, 64)),
+      beatsPerChange: maybe(integer(1, 256)), fadeMs: maybe<number | null>((value, name) => value === null ? null : integer(0, 60_000)(value, name)),
+      sensitivity: maybe(integer(0, 100)), excludedGroups: maybe(listOf(text(256), 0, 64)), followTempo: maybe(flag),
+    },
+    check: (desk, a) => {
+      for (const cueId of [...a.calm ?? [], ...a.normal ?? [], ...a.peak ?? []]) requireScene(desk, cueId);
+      for (const groupId of a.excludedGroups ?? []) groupMembers(desk, groupId);
+      a.config = withSettings(desk.autoLighting().config, autoLightingKeys, a);
+    },
+    run: async (desk, a) => ({
+      ok: await desk.configureAutoLighting(a.config) && includesSettings(desk.autoLighting().config, a.config),
+      result: { unusable_scene_ids: desk.autoLighting().status.unusable_cue_ids },
+    }),
+  },
+  "auto_lighting.control": {
+    args: { action: oneOf("start", "stop", "hold", "resume", "next") },
+    run: async (desk, a) => ({ ok: await desk.controlAutoLighting({ action: a.action }), result: desk.autoLighting().status }),
+  },
+  "auto_lighting.fix_level": {
+    args: { level: oneOf("Auto", "Calm", "Normal", "Peak") },
+    run: (desk, a) => desk.controlAutoLighting({ action: "fix_level", level: a.level === "Auto" ? null : a.level }),
+  },
+  "auto_vj.configure": {
+    args: {
+      layerIds: maybe(listOf(id, 1, 256)), beatsPerChange: maybe(integer(1, 256)), transitionMs: maybe(integer(0, 60_000)),
+      avoidRepeat: maybe(flag), rhythmSource: maybe(oneOf("Clock", "LiveAudio")),
+    },
+    check: (desk, a) => {
+      (a.layerIds ?? []).forEach((layerId: number) => requireLayer(desk, layerId));
+      const current = desk.snapshot().video.auto_vj?.config;
+      if (!current) throw new Error("Auto VJ is not available.");
+      a.config = withSettings(current, autoVjKeys, a);
+      if (a.config.eligible_layer_ids.length === 0) throw new Error("Auto VJ needs args.layerIds.");
+    },
+    run: async (desk, a) => { await desk.configureAutoVj(a.config); return includesSettings(desk.snapshot().video.auto_vj?.config, a.config); },
+  },
+  "auto_vj.control": {
+    args: { action: oneOf("arm", "disarm", "hold", "resume") },
+    run: async (desk, a) => {
+      const arming = a.action === "arm" || a.action === "disarm";
+      const wanted = a.action === "arm" || a.action === "hold";
+      await (arming ? desk.armAutoVj(wanted) : desk.holdAutoVj(wanted));
+      const status = desk.snapshot().video.auto_vj?.status;
+      return { ok: (arming ? status?.armed : status?.hold) === wanted, result: { mode: status?.mode ?? null, fault: status?.fault ?? null } };
+    },
+  },
+  "clock.set_bpm": {
+    args: { bpm: (value, name) => typeof value === "number" && value >= 20 && value <= 300 ? value : reject(name, "a number from 20 to 300") },
+    run: async (desk, a) => { await desk.setBpm(a.bpm); return Math.abs(desk.snapshot().clock.bpm - a.bpm) < 0.01; },
+  },
+  "clock.tap": {
+    args: {},
+    run: async (desk) => ({ ok: await desk.tapBpm(), result: { bpm: desk.snapshot().clock.bpm, tap_count: desk.snapshot().clock.tap_count } }),
+  },
+  "cue.create": {
+    args: { cueListId: id, label: text(128), fadeMs: optional(ms, 0), ...sceneScope },
+    check: (desk, a) => { requireBank(desk, a.cueListId); a.capture = sceneScopeOf(desk, a); },
+    run: async (desk, a) => {
+      const cueId = await desk.createScene({ label: a.label, cueListId: a.cueListId, fadeMs: a.fadeMs, scope: a.capture });
+      return { ok: cueId !== null, result: { cue_id: cueId } };
+    },
+  },
+  "cue.overwrite": {
+    args: { cueId: id, ...sceneScope },
+    check: (desk, a) => { requireScene(desk, a.cueId); a.capture = sceneScopeOf(desk, a); },
+    run: (desk, a) => desk.overwriteScene(a.cueId, a.capture),
+  },
   "cue.release": { args: { cueId: id }, run: (desk, a) => desk.releaseCue(a.cueId) },
+  "cue.set_details": {
+    args: { cueId: id, label: maybe(text(128)), fadeMs: maybe(ms) },
+    check: (desk, a) => { requireScene(desk, a.cueId); a.details = withSettings({}, { label: "label", fadeMs: "fade_ms" }, a); },
+    run: async (desk, a) => await desk.setSceneDetails(a.cueId, a.details)
+      && includesSettings(desk.snapshot().cues.find((cue) => cue.id === a.cueId), a.details),
+  },
+  "cue.step": {
+    args: { direction: oneOf("next", "previous"), cueListId: optional<number | null>(id, null) },
+    check: (desk, a) => { if (a.cueListId !== null) requireBank(desk, a.cueListId); },
+    run: (desk, a) => desk.stepScene(a.direction, a.cueListId),
+  },
   "cue.trigger": {
     args: { cueId: id },
-    check: (desk, a) => { if (!desk.snapshot().cues.some((cue) => cue.id === a.cueId)) throw new Error(`Scene ${a.cueId} does not exist.`); },
+    check: (desk, a) => { requireScene(desk, a.cueId); },
     run: (desk, a) => desk.triggerCue(a.cueId),
   },
   "dmx.apply_universes": {
@@ -241,6 +502,42 @@ export const AGENT_OPERATOR_OPERATIONS: Record<string, Operation> = {
     },
   },
   "dmx.refresh": { args: {}, run: async (desk) => { await desk.refreshDmx(); return desk.inputs().usbDmx !== null; } },
+  "fixture.clear_flags": {
+    args: {},
+    run: async (desk) => { await desk.clearFixtureFlags(); return !desk.snapshot().fixtures.some((fixture) => fixture.highlighted || fixture.soloed || fixture.parked); },
+  },
+  "fixture.set": {
+    args: { ...oneTarget, attribute: text(256), level: unit },
+    check: (desk, a) => {
+      if (desk.editingScene()) throw new Error("The desk is editing a scene, so its faders write into that scene. Switch it to Live first.");
+      const { target, members } = fixtureTarget(desk, a);
+      requireAttribute(members, a.attribute);
+      a.target = target;
+    },
+    run: (desk, a) => desk.setLight(a.target, a.attribute, Math.round(a.level * 65_535)),
+  },
+  "fixture.set_flag": {
+    args: { ...oneTarget, flag: oneOf("highlight", "solo", "park"), enabled: flag },
+    check: (desk, a) => { a.target = fixtureTarget(desk, a).target; },
+    run: async (desk, a) => {
+      await desk.setFixtureFlag(a.target, a.flag, a.enabled);
+      const key = ({ highlight: "highlighted", solo: "soloed", park: "parked" } as const)[a.flag as "highlight" | "solo" | "park"];
+      return fixtureTarget(desk, a).members.every((fixture) => fixture[key] === a.enabled);
+    },
+  },
+  "ltc.start": {
+    args: { input: optional<number | string | null>(device, null), channel: optional(integer(1, 256), 1) },
+    check: async (desk, a) => {
+      const { ltc, ltcDevices } = await desk.timecode();
+      if (ltc.running) throw new Error("LTC input is already running. Stop it first.");
+      const chosen = a.input === null ? ltcDevices.find((entry) => entry.is_default)
+        : ltcDevices[pickDevice(ltcDevices.map(({ name }, index) => ({ index, name })), a.input, "audio input")];
+      if (chosen && a.channel > chosen.channels) throw new Error(`${chosen.name} has ${chosen.channels} channels.`);
+      a.deviceName = a.input === null ? null : chosen!.name;
+    },
+    run: async (desk, a) => { const status = await desk.startLtc(a.deviceName, a.channel - 1); return { ok: status?.running === true, result: status }; },
+  },
+  "ltc.stop": { args: {}, run: async (desk) => { const status = await desk.stopLtc(); return status !== null && !status.running; } },
   "midi.control.connect": {
     args: { input: device },
     check: async (desk, a) => { await desk.refreshMidi(); a.index = pickDevice(desk.inputs().midiInputs, a.input, "MIDI input"); },
@@ -253,12 +550,75 @@ export const AGENT_OPERATOR_OPERATIONS: Record<string, Operation> = {
     run: async (desk, a) => { await desk.connectMidiFeedback(a.index); return desk.inputs().midiFeedbackConnected; },
   },
   "midi.feedback.disconnect": { args: {}, run: async (desk) => { await desk.disconnectMidiFeedback(); return !desk.inputs().midiFeedbackConnected; } },
+  "midi.mapping.add": {
+    args: { message: oneOf("NoteOn", "NoteOff", "ControlChange", "ProgramChange", "PitchBend"), channel: optional<number | null>(integer(1, 16), null), number: optional(integer(0, 127), 0), ...mappingArgs },
+    check: (desk, a) => {
+      a.mapping = { ...mappingTarget(desk, a), message: a.message, channel: a.channel === null ? null : a.channel - 1, number: a.message === "PitchBend" ? 0 : a.number };
+    },
+    run: (desk, a) => desk.changeMidiMappings([...desk.midiMappings(), a.mapping]),
+  },
+  "midi.mapping.remove": {
+    args: { index: integer(0, 4096), action: text(64) },
+    check: (desk, a) => requireMapping(desk.midiMappings(), a),
+    run: (desk, a) => desk.changeMidiMappings(without(desk.midiMappings(), a.index)),
+  },
   "midi.refresh": { args: {}, run: async (desk) => { await desk.refreshMidi(); return true; } },
+  "mtc.start": {
+    args: { output: device, frameRate: optional(oneOf<MtcOutputFrameRate>("fps24", "fps25", "fps2997_drop", "fps30"), "fps30") },
+    check: async (desk, a) => {
+      await desk.refreshMidi();
+      const outputs = desk.inputs().midiOutputs;
+      const index = pickDevice(outputs, a.output, "MIDI output");
+      a.port = outputs.find((entry) => entry.index === index);
+    },
+    run: async (desk, a) => { const status = await desk.startMtc(a.port, a.frameRate); return { ok: status?.running === true, result: status }; },
+  },
+  "mtc.stop": { args: {}, run: async (desk) => { const status = await desk.stopMtc(); return status !== null && !status.running; } },
+  "osc.mapping.add": {
+    args: { address: (value, name) => { const address = text(256)(value, name); return /^\/[^\s#*,?[\]{}]+$/.test(address) ? address : reject(name, "an OSC address starting with /"); }, ...mappingArgs },
+    check: (desk, a) => {
+      if (a.action === "ToggleCue" || a.action === "FlashCue") throw new Error(`${a.action} is only for MIDI. Use TriggerCue.`);
+      a.mapping = { ...mappingTarget(desk, a), address: a.address };
+    },
+    run: (desk, a) => desk.changeOscMappings([...desk.oscMappings(), a.mapping]),
+  },
+  "osc.mapping.remove": {
+    args: { index: integer(0, 4096), action: text(64) },
+    check: (desk, a) => requireMapping(desk.oscMappings(), a),
+    run: (desk, a) => desk.changeOscMappings(without(desk.oscMappings(), a.index)),
+  },
   "osc.start": {
     args: { bindIp: optional(text(64), "0.0.0.0"), port: optional(integer(1, 65535), 9000) },
     run: async (desk, a) => { await desk.startOsc(a.bindIp, a.port); return desk.inputs().oscRunning; },
   },
   "osc.stop": { args: {}, run: async (desk) => { await desk.stopOsc(); return !desk.inputs().oscRunning; } },
+  "sound_link.add": {
+    args: {
+      ...oneTarget, attribute: optional(text(256), "Dimmer"), source: oneOf("Low", "Mid", "High", "Level", "Kick", "Snare", "Onset"),
+      mode: optional(oneOf("Flash", "Dim"), "Flash" as const), amount: optional(unit, 1),
+    },
+    check: (desk, a) => requireAttribute(fixtureTarget(desk, a).members, a.attribute),
+    run: async (desk, a) => {
+      const before = new Set(desk.soundLinks().map((entry) => entry.id));
+      const { fixtureId, groupId, attribute, source, mode, amount } = a;
+      await desk.addSoundLink({ fixtureId, groupId, attribute, source, mode, amount });
+      const added = desk.soundLinks().find((entry) => !before.has(entry.id));
+      return { ok: added !== undefined, result: { sound_link_id: added?.id ?? null } };
+    },
+  },
+  "sound_link.enable": {
+    args: { soundLinkId: id, enabled: flag },
+    check: (desk, a) => requireSoundLink(desk, a.soundLinkId),
+    run: async (desk, a) => {
+      await desk.enableSoundLink(a.soundLinkId, a.enabled);
+      return desk.soundLinks().find((entry) => entry.id === a.soundLinkId)?.enabled === a.enabled;
+    },
+  },
+  "sound_link.remove": {
+    args: { soundLinkId: id },
+    check: (desk, a) => requireSoundLink(desk, a.soundLinkId),
+    run: async (desk, a) => { await desk.removeSoundLink(a.soundLinkId); return !desk.soundLinks().some((entry) => entry.id === a.soundLinkId); },
+  },
   "timeline.seek": { args: { positionMs: ms }, run: (desk, a) => desk.seekTimeline(a.positionMs) },
   "timeline.select": {
     args: { timelineId: id, play: optional(flag, false) },
@@ -426,11 +786,18 @@ export const AGENT_OPERATOR_OPERATIONS: Record<string, Operation> = {
   },
 };
 
+const requireSoundLink = (desk: AgentOperatorDesk, graphId: number) => {
+  if (!desk.soundLinks().some((entry) => entry.id === graphId)) throw new Error(`Sound link ${graphId} does not exist.`);
+};
 const timelines = (snapshot: EngineSnapshot) => snapshot.timeline_bank?.length ? snapshot.timeline_bank : [snapshot.timeline];
 const MAX_ROWS = 256;
 const bounded = <T, R>(rows: readonly T[], view: (row: T) => R) => ({
   items: rows.slice(0, MAX_ROWS).map(view), total: rows.length, truncated: rows.length > MAX_ROWS,
 });
+
+/** A mapping without its empty fields; its place in the list is its index. */
+const compactMapping = (mapping: MidiControlMapping | OscControlMapping) =>
+  Object.fromEntries(Object.entries(mapping).filter(([, value]) => value !== null && value !== undefined));
 
 const lightingState = (snapshot: EngineSnapshot) => ({
   blackout: snapshot.blackout,
@@ -444,6 +811,36 @@ const lightingState = (snapshot: EngineSnapshot) => ({
   timeline: { id: snapshot.timeline.id ?? null, playing: snapshot.timeline.playing, position_ms: snapshot.timeline.position_ms, duration_ms: snapshot.timeline.duration_ms },
   timelines: bounded(timelines(snapshot), ({ id, label, duration_ms }) => ({ id: id ?? null, label: label ?? "", duration_ms })),
 });
+const fixtureState = (snapshot: EngineSnapshot) => ({
+  programmer: snapshot.programmer.enabled,
+  // Fits the answer limit: a large rig is read in full, a very large one only in part.
+  fixtures: {
+    items: snapshot.fixtures.slice(0, 128).map((fixture) => ({
+      id: fixture.id, label: fixture.label, group_ids: fixture.group_ids,
+      highlighted: fixture.highlighted, soloed: fixture.soloed, parked: fixture.parked,
+      levels: Object.fromEntries(fixture.attribute_values.slice(0, 48).map(({ attribute, value }) => [attribute, Math.round(value / 65.535) / 1000])),
+    })),
+    total: snapshot.fixtures.length, truncated: snapshot.fixtures.length > 128 || snapshot.fixtures.some((fixture) => fixture.attribute_values.length > 48),
+  },
+});
+const automationState = async (desk: AgentOperatorDesk) => {
+  const { clock, video } = desk.snapshot();
+  const { backend, deviceId, devices, status } = desk.audioInput();
+  return {
+    clock: { bpm: clock.bpm, source: clock.source },
+    audio_input: {
+      backend, selected: devices.find((entry) => entry.id === deviceId)?.label ?? null, inputs: devices.slice(0, 64).map((entry) => entry.label),
+      status: status && {
+        running: status.running, stale: status.stale, device: status.device_name ?? null, level: status.rms, peak: status.peak,
+        bpm: status.bpm ?? null, bpm_confidence: status.bpm_confidence, last_error: status.last_error ?? null,
+      },
+    },
+    auto_lighting: desk.autoLighting(),
+    auto_vj: video.auto_vj ? { config: video.auto_vj.config, mode: video.auto_vj.status.mode, armed: video.auto_vj.status.armed, hold: video.auto_vj.status.hold, fault: video.auto_vj.status.fault ?? null } : null,
+    sound_links: bounded(desk.soundLinks(), (entry) => entry),
+    timecode: await desk.timecode(),
+  };
+};
 const videoState = (desk: AgentOperatorDesk) => {
   const { video } = desk.snapshot();
   return {
@@ -470,12 +867,12 @@ const projectOf = (desk: AgentOperatorDesk) => {
 
 export async function readAgentOperatorState(desk: AgentOperatorDesk, params: Record<string, unknown>) {
   const { section } = params;
-  if (section !== "inputs" && section !== "lighting" && section !== "video") throw new Error("Unknown operator state section.");
+  if (typeof section !== "string" || !["automation", "fixtures", "inputs", "lighting", "video"].includes(section)) throw new Error("Unknown operator state section.");
   if (section === "inputs") await Promise.all([desk.refreshDmx(), desk.refreshMidi()]);
   else await desk.refreshSnapshot();
   const state = section === "inputs"
-    ? { ...desk.inputs(), networkRoutes: desk.networkRoutes() }
-    : section === "lighting" ? lightingState(desk.snapshot()) : videoState(desk);
+    ? { ...desk.inputs(), networkRoutes: desk.networkRoutes(), midiMappings: bounded(desk.midiMappings(), compactMapping), oscMappings: bounded(desk.oscMappings(), compactMapping) }
+    : section === "automation" ? await automationState(desk) : section === "fixtures" ? fixtureState(desk.snapshot()) : section === "lighting" ? lightingState(desk.snapshot()) : videoState(desk);
   return { ok: true, project: projectOf(desk), operator_lock: desk.operatorLock(), section, state };
 }
 

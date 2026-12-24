@@ -162,6 +162,36 @@ assert.deepEqual(
   "Auto VJ persistence normalization is idempotent",
 );
 
+const autoLightingProjectSnapshot = {
+  ...autoVjProjectSnapshot,
+  auto_lighting: {
+    config: {
+      calm_cue_ids: [1], normal_cue_ids: [2], peak_cue_ids: [3], beats_per_change: 8, fade_ms: null,
+      sensitivity: 50, excluded_group_ids: ["laser"], follow_tempo: true,
+    },
+    status: projectSnapshot.defaultAutoLightingStatus(),
+  },
+};
+const runningAutoLighting = JSON.parse(JSON.stringify(autoLightingProjectSnapshot));
+Object.assign(runningAutoLighting.auto_lighting.status, { mode: "Running", heard_level: "Peak", current_cue_id: 3, change_count: 9 });
+assert.equal(
+  projectSnapshot.projectSnapshotSignature(autoLightingProjectSnapshot),
+  projectSnapshot.projectSnapshotSignature(runningAutoLighting),
+  "Auto Lighting changing scenes must not dirty the project",
+);
+const changedAutoLighting = JSON.parse(JSON.stringify(autoLightingProjectSnapshot));
+changedAutoLighting.auto_lighting.config.beats_per_change = 16;
+assert.notEqual(
+  projectSnapshot.projectSnapshotSignature(autoLightingProjectSnapshot),
+  projectSnapshot.projectSnapshotSignature(changedAutoLighting),
+  "Auto Lighting settings are project data",
+);
+assert.equal(
+  projectSnapshot.normalizeProjectAutoLightingForPersistence(autoVjProjectSnapshot),
+  autoVjProjectSnapshot,
+  "a project that never used Auto Lighting stays as it is",
+);
+
 const timelineRuntimeProjectSnapshot = JSON.parse(JSON.stringify(autoVjProjectSnapshot));
 timelineRuntimeProjectSnapshot.timeline = {
   ...timelineRuntimeProjectSnapshot.timeline,

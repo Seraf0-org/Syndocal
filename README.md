@@ -45,6 +45,7 @@ Windows 1.2.0の公開形式はNSISです。SignPath Foundationへの申請・�
 - 1つのLFO/位置ウェーブから灯体属性と映像パラメータを同時駆動
 - マイクLive FFTの16 band／RMS／Peak／onset／BPM／kick／snareから照明・映像を同時駆動。WindowsではWASAPI sharedに加え、通常MIT版と分離したASIO bridge featureでdriver／sample rate／fixed buffer／channel mixを明示選択できる。ASIOは製品リリース要件であり、切断／250ms無入力時は共有0クリアを要求し、未受理を明示する。入力の未完了条件は `qa/ASIO_INPUT_ACCEPTANCE.md`、PROGRAM/CUE出力は `qa/ASIO_PROGRAM_CUE_OUTPUT_ACCEPTANCE.md` を参照する
 - Tap / MIDI Clock / MTC / LTC / Ableton Link用共有クロック境界
+- 自動照明: 登録したシーンを、曲の静か／通常／盛り上がりに合わせて拍の頭で切り替え、聞き取ったテンポに追従（手でシーンを選ぶかTimelineを再生すると譲る。音が途切れると切り替えを止める）
 - MIDI、OSC、WebSocket、iPad/Android向けPWAリモート
 - 10秒間隔の自動Recovery、Recent Project、`.sdc` OS関連付け
 
@@ -52,6 +53,7 @@ Windows 1.2.0の公開形式はNSISです。SignPath Foundationへの申請・�
 
 - **Setup**: Lighting / Video / Mapping / I/Oを分離し、パッチ、灯体プロファイル、出力、投影補正を設定
 - **Control**: LIVEでは上段Timeline、左下の常設2D Stage / Groups、右下のSourcesを配置。Stage / Timelineは個別ウィンドウに分離でき、メイン側の残った領域は空白なく再配分。EDIT / MIXERでは同じ一画面枠内で編集・ミキサー面へ切り替え
+- **Control / Auto**: 音声入力、自動照明、音に反応する照明、自動VJを1画面で操作
 - **Touch**: タブレットやタッチ操作向けのキュー、灯体、映像操作
 
 アプリ本体は一画面内に固定されます。長い灯体ライブラリやリストだけが各パネル内部でスクロールします。

@@ -45,6 +45,7 @@ mod live_audio_input_tests {
             onset_strength: 0.6,
             bpm: Some(120.0),
             bpm_confidence: 0.75,
+            beat_phase: 0.25,
         }
     }
 
@@ -309,22 +310,6 @@ mod live_audio_input_tests {
 
         assert!(current.kick_pulse);
         assert!(current.snare_pulse);
-    }
-
-    #[test]
-    fn live_audio_feature_beat_phase_is_relative_to_the_last_real_onset() {
-        let frame = feature_frame([0.0; audio::live_features::MAX_LIVE_AUDIO_BANDS], 16);
-        assert_eq!(live_audio_feature_beat_phase(&frame, Some(90_000)), 0.25);
-        assert_eq!(
-            live_audio_feature_beat_phase(&frame, Some(frame.end_sample)),
-            0.0
-        );
-        assert_eq!(live_audio_feature_beat_phase(&frame, None), 0.0);
-
-        for bpm in [None, Some(f32::NAN), Some(0.0), Some(-120.0)] {
-            let invalid = audio::live_features::LiveAudioFeatureFrame { bpm, ..frame };
-            assert_eq!(live_audio_feature_beat_phase(&invalid, Some(90_000)), 0.0);
-        }
     }
 
     #[test]

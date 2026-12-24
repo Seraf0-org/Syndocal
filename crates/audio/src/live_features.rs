@@ -1,26 +1,24 @@
 //! Allocation-stable streaming audio features for live lighting and video control.
 //!
-//! The analyzer owns all of its FFT, ring-buffer, filter-bank, and tempo scratch
-//! storage. After construction, [`LiveAudioFeatureAnalyzer::push_samples`] does
-//! not grow or replace that storage. The caller controls what happens to emitted
+//! The analyzer owns its FFT, ring-buffer, and filter-bank storage. After
+//! construction, [`LiveAudioFeatureAnalyzer::push_samples`] does not grow or
+//! replace that storage; only the tempo estimate, twice a second, uses short-lived
+//! buffers, so it belongs on a worker thread. The caller controls what happens to emitted
 //! frames through a callback, so a real-time worker can copy the small fixed-size
 //! frame into its own bounded queue without creating a `Vec` per analysis hop.
 
 use thiserror::Error;
 
+use super::beat_tracker::BeatTracker;
+
 pub const MAX_LIVE_AUDIO_BANDS: usize = 16;
 pub const MIN_LIVE_AUDIO_BANDS: usize = 8;
 /// Bounded mono textures reuse the analyzer's existing window and FFT.
 pub const LIVE_AUDIO_TEXTURE_SAMPLES: usize = 512;
-pub const MIN_TRACKED_BPM: f32 = 60.0;
-pub const MAX_TRACKED_BPM: f32 = 200.0;
 
 const MIN_FFT_SIZE: usize = 256;
 const MAX_FFT_SIZE: usize = 8_192;
 const FLUX_HISTORY_LEN: usize = 64;
-const TEMPO_INTERVAL_HISTORY_LEN: usize = 32;
-const MIN_TEMPO_INTERVALS: usize = 3;
-const TEMPO_STALE_SECONDS: f32 = 4.0;
 const FAST_SPECTRAL_DENSITY_MS: f32 = 80.0;
 const SLOW_SPECTRAL_DENSITY_MS: f32 = 800.0;
 const KICK_MIN_FREQUENCY_HZ: f32 = 35.0;
@@ -144,6 +142,8 @@ pub struct LiveAudioFeatureFrame {
     pub bpm: Option<f32>,
     /// Tempo maturity, interval consistency, and staleness confidence, 0..=1.
     pub bpm_confidence: f32,
+    /// Position inside the current beat, 0 to 1; 0 while there is no tempo.
+    pub beat_phase: f32,
 }
 
 impl LiveAudioFeatureFrame {
@@ -187,7 +187,7 @@ pub struct LiveAudioFeatureAnalyzer {
     last_onset_sample: Option<u64>,
     kick_event_tracker: TransientEventTracker,
     snare_event_tracker: TransientEventTracker,
-    tempo: TempoTracker,
+    beats: BeatTracker,
 }
 
 impl LiveAudioFeatureAnalyzer {
@@ -273,7 +273,7 @@ impl LiveAudioFeatureAnalyzer {
             last_onset_sample: None,
             kick_event_tracker: TransientEventTracker::default(),
             snare_event_tracker: TransientEventTracker::default(),
-            tempo: TempoTracker::default(),
+            beats: BeatTracker::new(config.sample_rate),
         })
     }
 
@@ -302,6 +302,7 @@ impl LiveAudioFeatureAnalyzer {
             } else {
                 0.0
             };
+            self.beats.push_sample(self.sample_ring[self.write_index]);
             self.write_index = (self.write_index + 1) % self.config.fft_size;
             self.total_samples = self.total_samples.saturating_add(1);
 
@@ -342,7 +343,7 @@ impl LiveAudioFeatureAnalyzer {
         self.last_onset_sample = None;
         self.kick_event_tracker = TransientEventTracker::default();
         self.snare_event_tracker = TransientEventTracker::default();
-        self.tempo = TempoTracker::default();
+        self.beats.reset();
     }
 
     fn analyze_window(&mut self) -> LiveAudioFeatureFrame {
@@ -536,15 +537,11 @@ impl LiveAudioFeatureAnalyzer {
         );
         if onset {
             self.last_onset_sample = Some(self.total_samples);
-            self.tempo
-                .record_onset(self.total_samples, self.config.sample_rate);
         }
         self.flux_history.push(spectral_flux);
         self.previous_flux = spectral_flux;
 
-        let (bpm, bpm_confidence) = self
-            .tempo
-            .snapshot(self.total_samples, self.config.sample_rate);
+        let beat = self.beats.estimate();
         let mut bands = [0.0; MAX_LIVE_AUDIO_BANDS];
         bands[..self.config.band_count]
             .copy_from_slice(&self.smoothed_bands[..self.config.band_count]);
@@ -590,8 +587,9 @@ impl LiveAudioFeatureAnalyzer {
             snare_pulse,
             onset,
             onset_strength,
-            bpm,
-            bpm_confidence,
+            bpm: beat.map(|beat| beat.bpm),
+            bpm_confidence: beat.map_or(0.0, |beat| beat.confidence),
+            beat_phase: beat.map_or(0.0, |beat| beat.beat_phase),
         };
         self.sequence = self.sequence.saturating_add(1);
         frame
@@ -762,134 +760,6 @@ impl FluxHistory {
             .sum::<f32>()
             / self.count as f32;
         (mean, variance.sqrt())
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct TempoTracker {
-    intervals: [u64; TEMPO_INTERVAL_HISTORY_LEN],
-    interval_count: usize,
-    write_index: usize,
-    last_onset_sample: Option<u64>,
-    bpm: Option<f32>,
-    confidence: f32,
-}
-
-impl Default for TempoTracker {
-    fn default() -> Self {
-        Self {
-            intervals: [0; TEMPO_INTERVAL_HISTORY_LEN],
-            interval_count: 0,
-            write_index: 0,
-            last_onset_sample: None,
-            bpm: None,
-            confidence: 0.0,
-        }
-    }
-}
-
-impl TempoTracker {
-    fn record_onset(&mut self, sample: u64, sample_rate: u32) {
-        let Some(previous) = self.last_onset_sample else {
-            self.last_onset_sample = Some(sample);
-            return;
-        };
-        let interval = sample.saturating_sub(previous);
-        // Permit one FFT-hop worth of timestamp quantization near the 200 BPM
-        // boundary. The later robust interval filter still rejects inconsistent
-        // double triggers.
-        let minimum_interval = (sample_rate as f32 * 60.0 / MAX_TRACKED_BPM * 0.9).round() as u64;
-        if interval < minimum_interval {
-            return;
-        }
-        let maximum_gap = u64::from(sample_rate) * 2;
-        self.last_onset_sample = Some(sample);
-        if interval > maximum_gap {
-            self.intervals.fill(0);
-            self.interval_count = 0;
-            self.write_index = 0;
-            self.bpm = None;
-            self.confidence = 0.0;
-            return;
-        }
-
-        self.intervals[self.write_index] = interval;
-        self.write_index = (self.write_index + 1) % TEMPO_INTERVAL_HISTORY_LEN;
-        self.interval_count = (self.interval_count + 1).min(TEMPO_INTERVAL_HISTORY_LEN);
-        self.estimate(sample_rate);
-    }
-
-    fn estimate(&mut self, sample_rate: u32) {
-        if self.interval_count < MIN_TEMPO_INTERVALS {
-            return;
-        }
-        let mut sorted = [0_u64; TEMPO_INTERVAL_HISTORY_LEN];
-        sorted[..self.interval_count].copy_from_slice(&self.intervals[..self.interval_count]);
-        sorted[..self.interval_count].sort_unstable();
-        let median = sorted[self.interval_count / 2] as f32;
-        let tolerance = median * 0.2;
-        let mut inlier_sum = 0.0_f32;
-        let mut inlier_squares = 0.0_f32;
-        let mut inliers = 0_usize;
-        for interval in &self.intervals[..self.interval_count] {
-            let interval = *interval as f32;
-            if (interval - median).abs() <= tolerance {
-                inlier_sum += interval;
-                inlier_squares += interval * interval;
-                inliers += 1;
-            }
-        }
-        if inliers < MIN_TEMPO_INTERVALS {
-            return;
-        }
-        let mean_interval = inlier_sum / inliers as f32;
-        let mut bpm = 60.0 * sample_rate as f32 / mean_interval.max(1.0);
-        // Do not octave-flip a valid boundary tempo because hop quantization made
-        // a 60 BPM estimate read 59.x or a 200 BPM estimate read 200.x.
-        while bpm < MIN_TRACKED_BPM * 0.9 {
-            bpm *= 2.0;
-        }
-        while bpm > MAX_TRACKED_BPM * 1.1 {
-            bpm *= 0.5;
-        }
-        bpm = bpm.clamp(MIN_TRACKED_BPM, MAX_TRACKED_BPM);
-        if !bpm.is_finite() {
-            return;
-        }
-
-        let variance = (inlier_squares / inliers as f32 - mean_interval * mean_interval).max(0.0);
-        let coefficient_of_variation = variance.sqrt() / mean_interval.max(1.0);
-        // The FFT-hop timestamp quantizes otherwise perfect pulses by up to one hop.
-        // A 12% variation budget keeps confidence honest for live drummers while not
-        // penalizing the expected 23/24-hop alternation of a 120 BPM pulse at 48 kHz.
-        let consistency = (1.0 - coefficient_of_variation / 0.12).clamp(0.0, 1.0);
-        let inlier_fraction = inliers as f32 / self.interval_count as f32;
-        let maturity = (self.interval_count as f32 / 8.0).clamp(0.0, 1.0);
-        let confidence = (consistency * inlier_fraction * maturity).clamp(0.0, 1.0);
-        self.bpm = Some(match self.bpm {
-            Some(previous) if (previous - bpm).abs() / previous.max(1.0) <= 0.12 => {
-                previous * 0.7 + bpm * 0.3
-            }
-            Some(previous) if confidence < 0.65 => previous,
-            _ => bpm,
-        });
-        self.confidence = confidence;
-    }
-
-    fn snapshot(&self, sample: u64, sample_rate: u32) -> (Option<f32>, f32) {
-        let Some(last_onset) = self.last_onset_sample else {
-            return (None, 0.0);
-        };
-        let age_seconds = sample.saturating_sub(last_onset) as f32 / sample_rate as f32;
-        if age_seconds >= TEMPO_STALE_SECONDS {
-            return (None, 0.0);
-        }
-        let freshness = if age_seconds <= TEMPO_STALE_SECONDS * 0.5 {
-            1.0
-        } else {
-            1.0 - (age_seconds - TEMPO_STALE_SECONDS * 0.5) / (TEMPO_STALE_SECONDS * 0.5)
-        };
-        (self.bpm, (self.confidence * freshness).clamp(0.0, 1.0))
     }
 }
 
@@ -1251,11 +1121,11 @@ mod tests {
     }
 
     #[test]
-    fn tempo_range_boundaries_do_not_octave_flip() {
-        for expected_bpm in [60.0_f32, 200.0] {
+    fn half_and_double_time_clicks_land_in_one_octave() {
+        for (clicks_bpm, expected_bpm) in [(60.0_f32, 120.0_f32), (200.0, 100.0)] {
             let config = LiveAudioFeatureConfig::for_sample_rate(48_000);
             let mut analyzer = LiveAudioFeatureAnalyzer::new(config).unwrap();
-            let samples = click_track(48_000, expected_bpm, 10.0);
+            let samples = click_track(48_000, clicks_bpm, 10.0);
             let mut last = None;
             analyzer.push_samples(&samples, |frame| last = Some(frame));
             let frame = last.unwrap();

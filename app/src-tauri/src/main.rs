@@ -25670,6 +25670,7 @@ const OUTER_FENCED_SYNC_PROJECT_RUNTIME_ROUTES: &[&str] = &[
     "clear_fixture_flags",
     "clear_programmer",
     "clear_vj_preview",
+    "control_auto_lighting",
     "fade_video_layer_opacity",
     "jump_video_cue_point",
     "jump_video_cue_point_relative",
@@ -26603,6 +26604,8 @@ fn external_output_command_requires_local_r4(command: &EngineCommand) -> Option<
         | EngineCommand::SeekDirectChildTimeline { .. }
         | EngineCommand::SeekTimelineBeat { .. }
         | EngineCommand::SyncTimelineTimecode { .. }
+        | EngineCommand::SetAutoLightingConfigPublished { .. }
+        | EngineCommand::ControlAutoLightingPublished { .. }
         | EngineCommand::SetAutoVjConfig(..)
         | EngineCommand::SetAutoVjArmed(..)
         | EngineCommand::SetAutoVjHold(..)
@@ -45129,6 +45132,22 @@ fn take_video_clip_core(
     result
 }
 
+#[tauri::command]
+fn set_auto_lighting_config(
+    state: State<'_, AppState>,
+    config: protocol::auto_lighting::AutoLightingConfig,
+) -> Result<(), String> {
+    state.engine.set_auto_lighting_config(config)
+}
+
+#[tauri::command]
+fn control_auto_lighting(
+    state: State<'_, AppState>,
+    action: protocol::auto_lighting::AutoLightingAction,
+) -> Result<(), String> {
+    state.engine.control_auto_lighting(action)
+}
+
 fn set_auto_vj_config_engine(engine: &EngineHandle, config: AutoVjConfig) -> Result<(), String> {
     engine.set_auto_vj_config(config)
 }
@@ -45719,13 +45738,29 @@ fn list_audio_input_devices(
         LiveAudioInputBackend::WasapiShared => {
             let host = rodio::cpal::default_host();
             let host_label = host.id().name().to_string();
-            host.input_devices()
+            let inputs = host
+                .input_devices()
                 .map_err(|error| format!("Failed to list audio input devices: {error}"))?
+                .map(|device| (device, false));
+            // WASAPI captures what a playback device plays, so music that this
+            // machine plays needs no cable. A PC without outputs has none to list.
+            let playback = if cfg!(target_os = "windows") {
+                host.output_devices().ok()
+            } else {
+                None
+            };
+            inputs
+                .chain(playback.into_iter().flatten().map(|device| (device, true)))
                 .enumerate()
-                .map(|(ordinal, device)| {
+                .map(|(ordinal, (device, playback))| {
                     let name = device
                         .name()
                         .unwrap_or_else(|_| format!("Unnamed audio input {}", ordinal + 1));
+                    let name = if playback {
+                        format!("PC playback: {name}")
+                    } else {
+                        name
+                    };
                     (
                         ordinal,
                         name,
@@ -46127,6 +46162,33 @@ fn resolve_asio_live_audio_start_config(
     })
 }
 
+/// A playback device is captured in the format it plays.
+fn wasapi_capture_default_config(
+    device: &rodio::cpal::Device,
+) -> Result<rodio::cpal::SupportedStreamConfig, String> {
+    use rodio::cpal::traits::DeviceTrait;
+
+    if device.supports_input() {
+        device.default_input_config()
+    } else {
+        device.default_output_config()
+    }
+    .map_err(|error| format!("Failed to read default audio input configuration: {error}"))
+}
+
+fn wasapi_capture_supported_configs(
+    device: &rodio::cpal::Device,
+) -> Result<Vec<rodio::cpal::SupportedStreamConfigRange>, String> {
+    use rodio::cpal::traits::DeviceTrait;
+
+    if device.supports_input() {
+        device.supported_input_configs().map(Iterator::collect)
+    } else {
+        device.supported_output_configs().map(Iterator::collect)
+    }
+    .map_err(|error| format!("Failed to read supported audio input configurations: {error}"))
+}
+
 #[tauri::command]
 fn get_live_audio_input_capabilities(
     request: live_audio_ipc_v1::StrictLiveAudioRequest<
@@ -46146,15 +46208,8 @@ fn get_live_audio_input_capabilities(
     let resolved = resolve_live_audio_input_device(&state, backend, device_id.as_deref())?;
     match &resolved.device {
         LiveAudioInputDevice::Wasapi(device) => {
-            let default_config = device.default_input_config().map_err(|error| {
-                format!("Failed to read default audio input configuration: {error}")
-            })?;
-            let supported_config_ranges = device
-                .supported_input_configs()
-                .map_err(|error| {
-                    format!("Failed to read supported audio input configurations: {error}")
-                })?
-                .collect::<Vec<_>>();
+            let default_config = wasapi_capture_default_config(device)?;
+            let supported_config_ranges = wasapi_capture_supported_configs(device)?;
             let selected = resolve_live_audio_stream_config(
                 &default_config,
                 &supported_config_ranges,
@@ -48421,16 +48476,9 @@ fn start_live_audio_input(
     let device = resolved.device.clone();
     let selected = match &device {
         LiveAudioInputDevice::Wasapi(device) => {
-            let default_config = device
-                .default_input_config()
-                .map_err(|error| format!("Failed to read audio input configuration: {error}"))?;
+            let default_config = wasapi_capture_default_config(device)?;
             let supported_configs = if request.sample_rate.is_some() {
-                device
-                    .supported_input_configs()
-                    .map_err(|error| {
-                        format!("Failed to read supported audio input configurations: {error}")
-                    })?
-                    .collect::<Vec<_>>()
+                wasapi_capture_supported_configs(device)?
             } else {
                 Vec::new()
             };
@@ -49422,21 +49470,6 @@ fn live_audio_feature_spectrum(
     }
 }
 
-fn live_audio_feature_beat_phase(
-    frame: &audio::live_features::LiveAudioFeatureFrame,
-    last_onset_end_sample: Option<u64>,
-) -> f32 {
-    let Some(bpm) = frame.bpm.filter(|bpm| bpm.is_finite() && *bpm > 0.0) else {
-        return 0.0;
-    };
-    let Some(last_onset_end_sample) = last_onset_end_sample else {
-        return 0.0;
-    };
-    let elapsed_samples = frame.end_sample.saturating_sub(last_onset_end_sample);
-    let elapsed_seconds = elapsed_samples as f32 / frame.sample_rate.max(1) as f32;
-    (elapsed_seconds * bpm / 60.0).rem_euclid(1.0)
-}
-
 struct LiveAudioFftContext {
     free_capture_slots: Arc<crossbeam_queue::ArrayQueue<LiveAudioSampleChunk>>,
     ready_capture_chunks: Arc<crossbeam_queue::ArrayQueue<LiveAudioSampleChunk>>,
@@ -49658,7 +49691,7 @@ fn run_live_audio_fft(context: LiveAudioFftContext) {
                 continue;
             };
             let spectrum = live_audio_feature_spectrum(&frame);
-            let beat_phase = live_audio_feature_beat_phase(&frame, last_onset_end_sample);
+            let beat_phase = frame.beat_phase;
             let presentation = LiveAudioFeaturePresentation {
                 generation: generation.load(Ordering::Acquire),
                 frame,
@@ -137678,6 +137711,8 @@ fn main() {
             fade_video_layer_opacity,
             launch_video_clip,
             take_video_clip,
+            set_auto_lighting_config,
+            control_auto_lighting,
             set_auto_vj_config,
             set_auto_vj_armed,
             set_auto_vj_hold,

@@ -33,7 +33,7 @@ await assert.rejects(settling, /native rejected/);
 await failed.settle();
 const app = await fs.readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile("App.tsx", app, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const expected = new Set(["setAttribute","setGroupAttribute","setFixtureColumnControlValue","setFixtureColor","setTouchBindingValue"]);
+const expected = new Set(["trySetAttribute","trySetGroupAttribute","setFixtureColumnControlValue","setFixtureColor","setTouchBindingValue"]);
 const visit = n => {
   if (ts.isVariableDeclaration(n) && expected.has(n.name.getText(ast))) {
     assert.match(n.initializer.getText(ast), /sceneEditWriteBarrier\.track\(async/);

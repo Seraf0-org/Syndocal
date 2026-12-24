@@ -27,6 +27,7 @@ pub mod show_clock;
 pub mod show_clock_runtime;
 pub mod timeline_audio_policy;
 pub mod audio_mapping;
+pub mod auto_lighting;
 pub mod timeline_persistence;
 pub mod playback_layer;
 pub mod hidden_console_command;
@@ -8509,6 +8510,8 @@ pub enum ClockSource {
     Ltc,
     AbletonLink,
     DjLink,
+    /// Tempo heard in the live audio input.
+    LiveAudio,
 }
 
 /// `Debug` is implemented manually for this type so the generic Web Remote
@@ -10370,6 +10373,11 @@ pub struct EngineSnapshot {
     /// skipped when empty so legacy snapshots stay byte-identical.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub group_colors: BTreeMap<String, String>,
+    #[serde(
+        default,
+        skip_serializing_if = "auto_lighting::AutoLightingSnapshot::is_default"
+    )]
+    pub auto_lighting: auto_lighting::AutoLightingSnapshot,
     pub active_fade: Option<ActiveFadeSummary>,
     #[serde(default)]
     pub programmer: ProgrammerSnapshot,
@@ -13463,6 +13471,7 @@ impl Default for EngineSnapshot {
             cue_live_modifiers: Vec::new(),
             active_group_cue_ids: BTreeMap::new(),
             group_colors: BTreeMap::new(),
+            auto_lighting: auto_lighting::AutoLightingSnapshot::default(),
             active_fade: None,
             programmer: ProgrammerSnapshot::default(),
             timeline: TimelineSnapshot::default(),

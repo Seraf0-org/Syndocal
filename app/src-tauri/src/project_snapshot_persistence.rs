@@ -111,6 +111,7 @@ pub(super) fn project_snapshot_for_save(mut snapshot: EngineSnapshot) -> EngineS
     snapshot.direct_child_timeline_transports.clear();
     clear_project_timeline_runtime(&mut snapshot);
     snapshot.video.auto_vj.status = protocol::AutoVjStatus::default();
+    snapshot.auto_lighting.status = Default::default();
     snapshot.dmx_preview.clear();
     snapshot.dmx_previews.clear();
     clear_runtime_programmer_state(&mut snapshot);

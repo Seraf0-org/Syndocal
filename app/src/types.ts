@@ -623,7 +623,7 @@ export interface DjLinkRuntimeStatus {
   lastOperatorReturnDelivery?: string | null;
 }
 
-export type ClockSource = "Manual" | "Tap" | "MidiClock" | "MidiTimecode" | "Ltc" | "AbletonLink";
+export type ClockSource = "Manual" | "Tap" | "MidiClock" | "MidiTimecode" | "Ltc" | "AbletonLink" | "DjLink" | "LiveAudio";
 export type LfoShape = "Sine" | "Cosine" | "Pulse" | "Triangle" | "Ramp" | "Saw" | "Square" | "Strobe" | "Random" | "Perlin" | "Sinus3" | "Tangeant" | "DaslightCustom";
 export type EffectKind = "Lfo" | "PositionWave" | "Color" | "Chaser" | "Move" | "Value" | "Curve" | "Mapping" | "ColorMapping";
 export type EffectBlendMode = "Override" | "Add" | "Multiply";
@@ -2963,6 +2963,43 @@ export interface AutoVjSnapshot {
   status: AutoVjStatus;
 }
 
+export type SongLevel = "Calm" | "Normal" | "Peak";
+
+export interface AutoLightingConfig {
+  calm_cue_ids: number[];
+  normal_cue_ids: number[];
+  peak_cue_ids: number[];
+  beats_per_change: number;
+  /** Null keeps each scene's own fade. */
+  fade_ms: number | null;
+  /** 0 to 100: how readily the music counts as a peak. */
+  sensitivity: number;
+  excluded_group_ids: string[];
+  follow_tempo: boolean;
+}
+
+/** Runtime only; never saved. */
+export interface AutoLightingStatus {
+  mode: "Off" | "Running" | "Hold" | "Timeline" | "NoSound";
+  heard_level: SongLevel;
+  fixed_level: SongLevel | null;
+  current_cue_id: number | null;
+  change_count: number;
+  next_change_beat: number | null;
+  following_tempo: boolean;
+  /** Listed scenes that are never chosen. */
+  unusable_cue_ids: number[];
+}
+
+export interface AutoLightingSnapshot {
+  config: AutoLightingConfig;
+  status: AutoLightingStatus;
+}
+
+export type AutoLightingAction =
+  | { action: "start" | "stop" | "hold" | "resume" | "next" }
+  | { action: "fix_level"; level: SongLevel | null };
+
 /**
  * Runtime-only state for the VJ preview deck. This is deliberately kept out of
  * VideoSnapshot so preview transport never becomes project history or changes
@@ -4632,6 +4669,8 @@ export interface EngineSnapshot {
   cue_live_modifiers?: CueLiveModifierState[];
   /** T7 persistent identity colors per group path (#rrggbb). */
   group_colors?: Record<string, string>;
+  /** Omitted by the backend while Auto Lighting was never set up. */
+  auto_lighting?: AutoLightingSnapshot;
   active_fade?: ActiveFadeSummary | null;
   programmer: ProgrammerSnapshot;
   timeline: TimelineSnapshot;

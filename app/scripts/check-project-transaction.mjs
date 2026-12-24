@@ -370,7 +370,7 @@ assert.match(
   "Cue List create must consume the authoritative receipt and committed Bank ID",
 );
 const createCueHandler = sliceAppHandler(
-  "const createCue = async",
+  "const storeCurrentAsScene = async",
   "const nextCueListLabel = () =>",
 );
 assert.match(
@@ -380,7 +380,7 @@ assert.match(
 );
 assert.match(
   createCueHandler,
-  /authoritativeApplicationIsCurrent\(result\)[\s\S]*?const cueId = result\.cue_id;[\s\S]*?await refreshSnapshot\(\);[\s\S]*?snapshot\(\)\.cues\.some\(\(cue\) => cue\.id === cueId && cue\.cue_list_id === cueList\.id\)/s,
+  /authoritativeApplicationIsCurrent\(result\)[\s\S]*?const cueId = result\.cue_id;[\s\S]*?await refreshSnapshot\(\);[\s\S]*?snapshot\(\)\.cues\.some\(\(cue\) => cue\.id === cueId && cue\.cue_list_id === scene\.cueListId\)/s,
   "Capture-current Scene create must require the committed cue ID to appear in the refreshed authoritative snapshot",
 );
 assert.doesNotMatch(

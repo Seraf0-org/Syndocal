@@ -16,6 +16,7 @@ import type { EngineSnapshot, TimelineSnapshot } from "./types";
 import {
   controlModeLabel,
   controlDomainForMode,
+  isControlOnlyMode,
   type ControlDomain,
   type ControlMode,
   setupSubTabLabel,
@@ -120,9 +121,9 @@ export function createAppKeyboardController(options: AppKeyboardControllerOption
       options.setMappingViewportPanDrag(null);
     },
     setControlMode: (mode) => {
-      // In Control, E / L / M / Alt+1-4 select the Control domains (Lighting,
+      // In Control, E / L / M / Alt+1-5 select the Control domains (Lighting,
       // Timeline playback, Video); only Edit routes to the authoring Timeline.
-      const liveDomain = mode === "perform" || mode === "both"
+      const liveDomain = isControlOnlyMode(mode)
         || (options.workspaceTab() === "touch" && (mode === "edit" || mode === "live"));
       if (liveDomain) {
         if (!options.selectWorkspaceTab("touch")) return;

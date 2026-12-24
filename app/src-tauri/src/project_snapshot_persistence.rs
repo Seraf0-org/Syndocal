@@ -1,7 +1,7 @@
-//! Pure authored snapshot projection for project and node-graph persistence.
+//! Pure authored snapshot projection for project persistence.
 //! Callers retain validation order, transaction ownership, and file I/O.
 use protocol::{
-    ClockSnapshot, EngineSnapshot, EngineTelemetry, NodeGraphSummary, TimelineLayerKind,
+    ClockSnapshot, EngineSnapshot, EngineTelemetry, TimelineLayerKind,
     TimelineSnapshot, TimelineTrackKind,
 };
 use std::collections::HashMap;
@@ -10,11 +10,6 @@ pub(super) fn use_authored_video_snapshot(snapshot: &mut EngineSnapshot) {
     if let Some(authored_video) = snapshot.authored_video.take() {
         snapshot.video = authored_video;
     }
-}
-
-pub(super) fn node_graph_for_persistence(mut graph: NodeGraphSummary) -> NodeGraphSummary {
-    graph.audio_runtime.clear();
-    graph
 }
 
 fn normalize_project_timeline_snapshot_layers(timeline: &mut TimelineSnapshot) {

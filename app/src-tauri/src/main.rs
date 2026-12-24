@@ -78,7 +78,7 @@ mod diagnostic_package_publication;
 mod diagnostic_export_workflow;
 mod diagnostic_export_session;
 use project_snapshot_persistence::{
-    clear_project_timeline_runtime, clear_runtime_programmer_state, node_graph_for_persistence,
+    clear_project_timeline_runtime, clear_runtime_programmer_state,
     normalize_project_timeline_layers,
     project_snapshot_for_save, use_authored_video_snapshot,
 };
@@ -224,7 +224,7 @@ use protocol::{
     MediaAssetAvailability, MediaAssetId, MediaAssetRelinkOutcome, MediaAssetRelinkPolicy,
     MediaAssetSummary, MediaContentHash, MediaHashAlgorithm, MidiControlAction, MidiControlMapping,
     MidiFeedbackMessage, MidiInputSummary, MidiOutputSummary, MoveEffectBeamTarget,
-    MoveEffectRequest, NodeGraphId, NodeGraphNodeKind, NodeGraphPresetFile, NodeGraphSummary,
+    MoveEffectRequest, NodeGraphId, NodeGraphNodeKind, NodeGraphSummary,
     NodeGraphTransformOp, OperatorFeatureFaderResult, OperatorLockMode, OperatorPolicy,
     OperatorSelectionContext, OscControlAction, OscControlMapping, OscInputConfig,
     OutputOwnershipStatus, PatchFixtureRequest, PatchedFixtureSummary, PositionWaveEffectRequest,
@@ -633,44 +633,6 @@ const PROJECT_FILE_VERSION: u32 = 2;
 const VIDEO_CLIP_RUNTIME_GENERATION_MAX: u64 = 9_007_199_254_740_991;
 const PHASE1_SAMPLE_PROJECT_LABEL: &str = "samples/phase1-mini-show.sdc";
 const PHASE1_SAMPLE_PROJECT_JSON: &str = include_str!("../../../samples/phase1-mini-show.sdc");
-const SAMPLE_EFFECT_PRESET_PULSE_LABEL: &str = "samples/front-dimmer-pulse.effect";
-const SAMPLE_EFFECT_PRESET_PULSE_JSON: &str =
-    include_str!("../../../samples/front-dimmer-pulse.effect");
-const SAMPLE_EFFECT_PRESET_SHARED_LABEL: &str = "samples/front-dimmer-shared.effect";
-const SAMPLE_EFFECT_PRESET_SHARED_JSON: &str =
-    include_str!("../../../samples/front-dimmer-shared.effect");
-const SAMPLE_EFFECT_PRESET_WAVE_LABEL: &str = "samples/front-dimmer-wave.effect";
-const SAMPLE_EFFECT_PRESET_WAVE_JSON: &str =
-    include_str!("../../../samples/front-dimmer-wave.effect");
-const SAMPLE_EFFECT_PRESET_FLASH_LABEL: &str = "samples/front-dimmer-flash.effect";
-const SAMPLE_EFFECT_PRESET_FLASH_JSON: &str =
-    include_str!("../../../samples/front-dimmer-flash.effect");
-const SAMPLE_EFFECT_PRESET_RANDOM_LABEL: &str = "samples/front-dimmer-random.effect";
-const SAMPLE_EFFECT_PRESET_RANDOM_JSON: &str =
-    include_str!("../../../samples/front-dimmer-random.effect");
-const SAMPLE_EFFECT_PRESET_PERLIN_LABEL: &str = "samples/front-dimmer-perlin.effect";
-const SAMPLE_EFFECT_PRESET_PERLIN_JSON: &str =
-    include_str!("../../../samples/front-dimmer-perlin.effect");
-const SAMPLE_EFFECT_PRESET_CHASE_LABEL: &str = "samples/front-dimmer-chase.effect";
-const SAMPLE_EFFECT_PRESET_CHASE_JSON: &str =
-    include_str!("../../../samples/front-dimmer-chase.effect");
-const SAMPLE_EFFECT_PRESET_BALL_LABEL: &str = "samples/front-dimmer-ball.effect";
-const SAMPLE_EFFECT_PRESET_BALL_JSON: &str =
-    include_str!("../../../samples/front-dimmer-ball.effect");
-const SAMPLE_EFFECT_PRESET_FAN_LABEL: &str = "samples/front-pan-fan.effect";
-const SAMPLE_EFFECT_PRESET_FAN_JSON: &str = include_str!("../../../samples/front-pan-fan.effect");
-const SAMPLE_EFFECT_PRESET_CIRCLE_LABEL: &str = "samples/front-move-circle.effect";
-const SAMPLE_EFFECT_PRESET_CIRCLE_JSON: &str =
-    include_str!("../../../samples/front-move-circle.effect");
-const SAMPLE_EFFECT_PRESET_CURVE_SAW_LABEL: &str = "samples/front-curve-saw.effect";
-const SAMPLE_EFFECT_PRESET_CURVE_SAW_JSON: &str =
-    include_str!("../../../samples/front-curve-saw.effect");
-const SAMPLE_EFFECT_PRESET_COLOUR_SPECTRUM_LABEL: &str = "samples/front-colour-spectrum.effect";
-const SAMPLE_EFFECT_PRESET_COLOUR_SPECTRUM_JSON: &str =
-    include_str!("../../../samples/front-colour-spectrum.effect");
-const SAMPLE_EFFECT_PRESET_COLOUR_CHASE_LABEL: &str = "samples/front-colour-chase.effect";
-const SAMPLE_EFFECT_PRESET_COLOUR_CHASE_JSON: &str =
-    include_str!("../../../samples/front-colour-chase.effect");
 const PHASE1_SMOKE_EXPECTED_FIRST_8: [u8; 8] = [255, 255, 255, 255, 0x80, 0x00, 0x80, 0x00];
 const TELEMETRY_DMX_TARGET_FRAME_RATE_HZ: u32 = 44;
 const TELEMETRY_DMX_TARGET_TICK_INTERVAL_US: u64 =
@@ -3686,8 +3648,6 @@ impl MediaAssetOperationAdmission {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum MediaAssetCommitReceiptKind {
     Import,
-    Relink,
-    Layers,
     Bootstrap,
 }
 
@@ -3706,8 +3666,6 @@ struct MediaAssetCommitReceiptKey {
 #[derive(Debug, Clone)]
 enum MediaAssetCommitReceipt {
     Import(MediaAssetImportReport),
-    Relink(MediaAssetRelinkReport),
-    Layers(Vec<VideoLayerId>),
     Bootstrap(VjFirstRunSetupResult),
 }
 
@@ -13536,9 +13494,9 @@ fn commit_prepared_media_asset_layers(
     expected_epoch: u64,
     owner_id: &str,
     labels: Vec<String>,
-    bootstrap_output: Option<VideoOutputSummary>,
+    bootstrap_output: VideoOutputSummary,
     receipt_key: MediaAssetCommitReceiptKey,
-    bootstrap_receipt: Option<(VideoOutputId, CompositionId)>,
+    bootstrap_receipt: (VideoOutputId, CompositionId),
 ) -> Result<MediaAssetCommitReceipt, String> {
     let registry = Arc::clone(&state.media_asset_operations);
     let receipt = registry.commit_terminal_single_flight(&receipt_key, || {
@@ -13584,8 +13542,8 @@ fn commit_prepared_media_asset_layers_locked(
     expected_epoch: u64,
     owner_id: &str,
     labels: Vec<String>,
-    bootstrap_output: Option<VideoOutputSummary>,
-    bootstrap_receipt: Option<(VideoOutputId, CompositionId)>,
+    bootstrap_output: VideoOutputSummary,
+    bootstrap_receipt: (VideoOutputId, CompositionId),
 ) -> Result<MediaAssetCommitReceipt, String> {
     let registry = Arc::clone(&state.media_asset_operations);
     let prepared = registry.prepared_exact(
@@ -13653,14 +13611,11 @@ fn commit_prepared_media_asset_layers_locked(
         || state.engine.allocate_media_asset_id(),
         || state.engine.allocate_video_layer_id(),
         || state.engine.allocate_video_clip_slot_id(),
-        bootstrap_output.is_none(),
+        false,
     )?;
-    let transaction = match bootstrap_output {
-        Some(output) => MediaAssetTransaction::BootstrapVjShow {
-            candidate,
-            output: Box::new(output),
-        },
-        None => MediaAssetTransaction::Import(candidate),
+    let transaction = MediaAssetTransaction::BootstrapVjShow {
+        candidate,
+        output: Box::new(bootstrap_output),
     };
     // Linearization point: admit iff no cancel has won. Once admitted, cancel
     // loses, so a published layer set and a `cancel == true` cannot coexist. A
@@ -13689,27 +13644,12 @@ fn commit_prepared_media_asset_layers_locked(
     // The single-flight seam records this receipt before releasing the lane, so
     // an exact retry after a lost reply returns the same freshly allocated
     // layer/output IDs instead of allocating and publishing a second time.
-    Ok(match bootstrap_receipt {
-        Some((output_id, composition_id)) => {
-            MediaAssetCommitReceipt::Bootstrap(VjFirstRunSetupResult {
-                layer_ids,
-                composition_id,
-                output_id,
-            })
-        }
-        None => MediaAssetCommitReceipt::Layers(layer_ids),
-    })
-}
-
-/// Extract the published layer IDs from a layer/bootstrap commit receipt. The
-/// layer commit commands only ever record `Layers` or `Bootstrap`; the other
-/// variants cannot key to a layer command and so yield no layers.
-fn media_asset_commit_receipt_layer_ids(receipt: &MediaAssetCommitReceipt) -> Vec<VideoLayerId> {
-    match receipt {
-        MediaAssetCommitReceipt::Layers(layer_ids) => layer_ids.clone(),
-        MediaAssetCommitReceipt::Bootstrap(result) => result.layer_ids.clone(),
-        MediaAssetCommitReceipt::Import(_) | MediaAssetCommitReceipt::Relink(_) => Vec::new(),
-    }
+    let (output_id, composition_id) = bootstrap_receipt;
+    Ok(MediaAssetCommitReceipt::Bootstrap(VjFirstRunSetupResult {
+        layer_ids,
+        composition_id,
+        output_id,
+    }))
 }
 
 /// Owns the presenter thread for one native Display output window. The
@@ -25671,14 +25611,11 @@ const OUTER_FENCED_SYNC_PROJECT_RUNTIME_ROUTES: &[&str] = &[
     "clear_programmer",
     "clear_vj_preview",
     "control_auto_lighting",
-    "fade_video_layer_opacity",
     "jump_video_cue_point",
-    "jump_video_cue_point_relative",
     "release_cue",
     "reset_engine_telemetry",
     "seek_direct_child_timeline",
     "seek_timeline",
-    "seek_timeline_beat",
     "seek_vj_preview",
     "set_auto_vj_armed",
     "set_auto_vj_hold",
@@ -25709,8 +25646,6 @@ const OUTER_FENCED_SYNC_PROJECT_RUNTIME_ROUTES: &[&str] = &[
     "set_vj_preview_effect",
     "set_vj_preview_playing",
     "set_vj_preview_speed",
-    "sync_ableton_link_clock",
-    "sync_ltc_timecode",
     "tap_bpm",
     "trigger_cue",
     "trigger_cue_list_next",
@@ -25729,9 +25664,6 @@ const PREFLIGHT_ONLY_NONPROJECT_OR_INNER_RUNTIME_ROUTES: &[&str] = &[
     "acquire_output_lease_v2",
     "add_display_output_v2",
     "add_external_output_v2",
-    "add_local_media_layers",
-    "add_still_image_layer",
-    "add_video_file_layer",
     "analyze_timeline_audio_clip_path",
     "arm_dj_link_machine",
     "arm_output_control_v2",
@@ -25776,7 +25708,6 @@ const PREFLIGHT_ONLY_NONPROJECT_OR_INNER_RUNTIME_ROUTES: &[&str] = &[
     "learn_osc_control",
     "list_asio_output_drivers",
     "load_custom_fixture_profile",
-    "load_gdtf_model_file",
     "load_gdtf_wheel_media",
     "load_midi_mappings",
     "load_osc_mappings",
@@ -25794,7 +25725,6 @@ const PREFLIGHT_ONLY_NONPROJECT_OR_INNER_RUNTIME_ROUTES: &[&str] = &[
     "queue_video_clip_slot_authoritative",
     "rearm_show_clock",
     "recover_output_lease_v2",
-    "refresh_video_layer_metadata",
     "release_video_layer_transition_bus_authoritative",
     "relink_media_asset",
     "relinquish_output_lease_v2",
@@ -27987,15 +27917,6 @@ struct VisualizerResolvedRenderPayload {
     resolved_meshes: Vec<visualizer::FixtureModelPrimitiveMesh>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-struct VisualizerModelAssetCacheSummary {
-    entry_count: usize,
-    loaded_count: usize,
-    missing_count: usize,
-    byte_length: usize,
-    limit: usize,
-}
-
 #[derive(Debug, Serialize)]
 struct FixturePresetGroupLoadResult {
     path: String,
@@ -28268,18 +28189,6 @@ fn gdtf_wheel_media_mime_type(media: &str) -> &'static str {
 }
 
 #[tauri::command]
-fn load_gdtf_model_file(
-    state: State<'_, AppState>,
-    path: String,
-    model_file: String,
-) -> Result<Option<Vec<u8>>, String> {
-    if path.starts_with("memory://") || path.starts_with("snapshot://") {
-        return Ok(None);
-    }
-    load_gdtf_model_file_cached(&state.visualizer_model_assets, &path, &model_file)
-}
-
-#[tauri::command]
 fn download_gdtf_from_url(window: WebviewWindow, url: String) -> Result<Option<String>, String> {
     let trimmed_url = validate_gdtf_download_url(&url)?;
     let Some(path) = parented_file_dialog(&window)
@@ -28360,36 +28269,6 @@ fn search_gdtf_share(request: GdtfShareSearchRequest) -> Result<GdtfShareSearchR
 }
 
 #[tauri::command]
-fn download_gdtf_from_share(
-    window: WebviewWindow,
-    request: GdtfShareDownloadRequest,
-) -> Result<Option<String>, String> {
-    validate_gdtf_share_credentials(&request.user, &request.password)?;
-    validate_gdtf_share_download_identity(&request)?;
-    let Some(path) = parented_file_dialog(&window)
-        .add_filter("GDTF Fixture", &["gdtf"])
-        .set_file_name(gdtf_share_download_file_name(&request))
-        .save_file()
-    else {
-        return Ok(None);
-    };
-    let path = normalize_gdtf_save_path(path)?;
-
-    let cookie_path = gdtf_share_cookie_path();
-    let result = (|| {
-        login_gdtf_share(&request.user, &request.password, &cookie_path)?;
-        download_gdtf_share_file(&request, &cookie_path, &path)?;
-        gdtf::load_profile(&path).map_err(|error| {
-            let _ = fs::remove_file(&path);
-            format!("Downloaded GDTF Share file is not a valid GDTF archive: {error}")
-        })?;
-        Ok(Some(path.to_string_lossy().to_string()))
-    })();
-    let _ = fs::remove_file(&cookie_path);
-    result
-}
-
-#[tauri::command]
 fn list_gdtf_fixture_cache(app: tauri::AppHandle) -> Result<Vec<GdtfFixtureCacheEntry>, String> {
     let directory = app_data_subdirectory_path(&app, FIXTURE_PROFILE_CACHE_DIRECTORY)?;
     inspect_gdtf_fixture_cache_directory(&directory)
@@ -28454,14 +28333,6 @@ fn get_fixture_profile_health(
         &state.engine.fixtures_snapshot(),
         &state.custom_profiles,
     )
-}
-
-#[tauri::command]
-fn list_verified_fixture_profiles() -> Vec<VerifiedFixtureProfileSummary> {
-    verified_fixture_profiles()
-        .into_iter()
-        .map(|(summary, _)| summary)
-        .collect()
 }
 
 #[tauri::command]
@@ -29069,30 +28940,6 @@ fn set_fixture_limits(
     state
         .engine
         .send(EngineCommand::SetFixtureLimits { fixture_id, limits })
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-fn set_group_fixture_limits(
-    state: State<'_, AppState>,
-    group_id: String,
-    limits: FixtureLimits,
-) -> Result<(), String> {
-    validate_fixture_limits(&limits)?;
-    let limits = normalize_fixture_limits(limits);
-    let group_id = normalize_control_group_id(group_id)?;
-    if !state.engine.fixture_group_ids_snapshot().iter().any(|group_ids| {
-        group_ids
-            .iter()
-            .any(|fixture_group_id| group_matches(fixture_group_id, &group_id))
-    }) {
-        return Err(format!(
-            "Group '{group_id}' was not found or has no fixtures"
-        ));
-    }
-    state
-        .engine
-        .send(EngineCommand::SetGroupFixtureLimits { group_id, limits })
         .map_err(|error| error.to_string())
 }
 
@@ -30493,28 +30340,6 @@ fn tap_bpm(state: State<'_, AppState>) -> Result<(), String> {
         .send(EngineCommand::TapBpm)
         .map_err(|error| error.to_string())?;
     state.engine.await_snapshot_publication()
-}
-
-#[tauri::command]
-fn sync_ableton_link_clock(
-    state: State<'_, AppState>,
-    bpm: f32,
-    beat_phase: f32,
-) -> Result<(), String> {
-    if !bpm.is_finite() || !(20.0..=300.0).contains(&bpm) {
-        return Err("Ableton Link BPM must be between 20 and 300".to_string());
-    }
-    if !beat_phase.is_finite() {
-        return Err("Ableton Link beat phase must be finite".to_string());
-    }
-    state
-        .engine
-        .send(EngineCommand::SyncExternalClock {
-            bpm,
-            beat_phase,
-            source: protocol::ClockSource::AbletonLink,
-        })
-        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -36975,30 +36800,6 @@ fn reorder_timeline_layers(state: State<'_, AppState>, layer_ids: Vec<u32>) -> R
 }
 
 #[tauri::command]
-fn add_timeline_cue_event(
-    state: State<'_, AppState>,
-    cue_id: CueId,
-    time_ms: u64,
-    time_beats: Option<f64>,
-    track: TimelineTrackKind,
-    layer_id: Option<u32>,
-) -> Result<TimelineEventId, String> {
-    validate_timeline_time_beats("Timeline cue event", time_beats)?;
-    if !state
-        .engine
-        .timeline_cue_ids_snapshot()
-        .contains(&cue_id)
-    {
-        return Err(format!("Cue {cue_id} was not found"));
-    }
-    let event_id = state.engine.allocate_timeline_event_id();
-    state
-        .engine
-        .add_timeline_cue_event_published(event_id, cue_id, time_ms, time_beats, track, layer_id)?;
-    Ok(event_id)
-}
-
-#[tauri::command]
 fn set_timeline_cue_event(
     state: State<'_, AppState>,
     event_id: TimelineEventId,
@@ -37504,11 +37305,6 @@ fn remove_timeline_automation(
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-fn reconform_timeline_to_bpm(state: State<'_, AppState>) -> Result<(), String> {
-    state.engine.reconform_timeline_to_bpm()
-}
-
 #[cfg(all(target_os = "windows", target_arch = "x86_64", feature = "asio"))]
 fn admit_asio_timeline_live_playback(
     runtime: &mut asio_output_runtime::AsioOutputRuntime,
@@ -37724,17 +37520,6 @@ fn seek_direct_child_timeline(
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-fn seek_timeline_beat(state: State<'_, AppState>, direction: i32) -> Result<(), String> {
-    if direction == 0 {
-        return Err("Timeline beat direction must be non-zero".to_string());
-    }
-    state
-        .engine
-        .send(EngineCommand::SeekTimelineBeat { direction })
-        .map_err(|error| error.to_string())
-}
-
 fn current_ltc_input_status(state: &AppState) -> Result<ltc_input::LtcInputStatus, String> {
     Ok(state
         .ltc_input
@@ -37813,17 +37598,6 @@ async fn ltc_input_status_v1(app: tauri::AppHandle) -> Result<ltc_input::LtcInpu
     tauri::async_runtime::spawn_blocking(move || current_ltc_input_status(&app.state::<AppState>()))
         .await
         .map_err(|error| format!("LTC input status query worker failed: {error}"))?
-}
-
-#[tauri::command]
-fn sync_ltc_timecode(state: State<'_, AppState>, position_ms: u64) -> Result<(), String> {
-    state
-        .engine
-        .send(EngineCommand::SyncTimelineTimecode {
-            position_ms,
-            source: protocol::ClockSource::Ltc,
-        })
-        .map_err(|error| error.to_string())
 }
 
 /// Reserve a server-owned staged operation for an old wire-compatible IPC
@@ -38219,44 +37993,6 @@ async fn run_media_asset_availability_inspection(
         checkpoint_hash: authority.checkpoint_hash,
         availability,
     })
-}
-
-/// Inspect machine-local availability without opening a project transaction or
-/// mutating catalog/history state. The second exact capture prevents a report
-/// for project A being presented as a report for a replaced project B.
-#[tauri::command]
-async fn inspect_media_asset_availability(
-    state: State<'_, AppState>,
-    request_id: u64,
-    asset_ids: Vec<MediaAssetId>,
-    verify_hash: bool,
-    expected_epoch: u64,
-    owner_id: String,
-) -> Result<MediaAssetAvailabilityReport, String> {
-    if verify_hash {
-        return Err(
-            "Verified availability requires start_media_asset_availability_operation followed by inspect_reserved_media_asset_availability"
-                .to_string(),
-        );
-    }
-    let owner_id = normalize_project_transaction_owner_id(owner_id)?;
-    let (authority, assets) =
-        capture_media_asset_availability_inventory(&state, &owner_id, expected_epoch)?;
-    let registry = Arc::clone(&state.media_asset_operations);
-    let operation = registry.begin_for(
-        request_id,
-        owner_id.clone(),
-        MediaAssetOperationPurpose::Availability,
-    )?;
-    run_media_asset_availability_inspection(
-        &state,
-        operation,
-        authority,
-        (assets, asset_ids, false),
-        expected_epoch,
-        &owner_id,
-    )
-    .await
 }
 
 /// Adopt a purpose-bound availability reservation and run the potentially long
@@ -38700,165 +38436,6 @@ async fn finalize_prepared_media_asset_relink(
         None,
     )
     .await
-}
-
-#[tauri::command]
-async fn commit_prepared_media_asset_relink(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    args: FlatInvokeArgs<Value>,
-) -> Result<MediaAssetRelinkReport, String> {
-    read_flat_invoke_args!(args;
-        prepared_relink_token: u64 => "preparedRelinkToken",
-        request_id: u64 => "requestId",
-        operation_generation: u64 => "operationGeneration",
-        project_transaction_id: u64 => "projectTransactionId",
-        expected_epoch: u64 => "expectedEpoch",
-        owner_id: String => "ownerId",
-    );
-    let owner_id = normalize_project_transaction_owner_id(owner_id)?;
-    project_transaction_owner_binding_for_window(&state, window.label(), &owner_id)?;
-    let registry = Arc::clone(&state.media_asset_operations);
-    let receipt_key = MediaAssetCommitReceiptKey {
-        kind: MediaAssetCommitReceiptKind::Relink,
-        prepared_token: prepared_relink_token,
-        request_id,
-        operation_generation,
-        project_transaction_id,
-        owner_id: owner_id.clone(),
-    };
-    // Exact retry after a lost engine-ACK reply: fast-path the recorded outcome
-    // without taking the single-flight lane or touching the engine again.
-    if let Some(MediaAssetCommitReceipt::Relink(report)) = registry.commit_receipt(&receipt_key) {
-        return Ok(report);
-    }
-    // Serialize the terminal publication per exact receipt key so a concurrent
-    // exact duplicate returns the recorded outcome instead of publishing a
-    // second engine update.
-    let receipt = registry.commit_terminal_single_flight(&receipt_key, || {
-        let registry = Arc::clone(&state.media_asset_operations);
-        let prepared = registry.prepared_relink_exact(
-            prepared_relink_token,
-            request_id,
-            operation_generation,
-            &owner_id,
-        )?;
-        let finalized_replacement_source = prepared
-            .finalized_replacement_source
-            .clone()
-            .ok_or_else(|| {
-                "Prepared media asset relink must be finalized before opening a project transaction"
-                    .to_string()
-            })?;
-        if prepared.cancel.load(Ordering::Acquire) {
-            return Err("Media asset operation was cancelled".to_string());
-        }
-        {
-            let _external_admission =
-                lock_project_external_command_admission_for_display_finalize(&state)?;
-            let mut coordinator = lock_project_coordinator(&state)?;
-            let _ = validate_media_asset_commit_ticket_and_authority(
-                &state,
-                &mut coordinator,
-                project_transaction_id,
-                expected_epoch,
-                &owner_id,
-                &prepared.authority,
-            )?;
-        }
-        verify_finalized_local_media_asset_fingerprints(
-            std::slice::from_ref(&prepared.replacement),
-            std::slice::from_ref(&finalized_replacement_source),
-            prepared.cancel.as_ref(),
-        )?;
-        if let Some(identity) = &prepared.legacy_source_identity {
-            let legacy_source = prepared.finalized_legacy_source.as_ref().ok_or_else(|| {
-                "Prepared legacy media source was not finalized before relink commit".to_string()
-            })?;
-            let legacy = legacy_media_asset_prepared_for_identity(identity);
-            verify_finalized_local_media_asset_fingerprints(
-                std::slice::from_ref(&legacy),
-                std::slice::from_ref(legacy_source),
-                prepared.cancel.as_ref(),
-            )?;
-        }
-        let (_external_admission, mut coordinator) = (
-            lock_project_external_command_admission_for_display_finalize(&state)?,
-            lock_project_coordinator(&state)?,
-        );
-        let _transaction_admission = validate_media_asset_commit_ticket_and_authority(
-            &state,
-            &mut coordinator,
-            project_transaction_id,
-            expected_epoch,
-            &owner_id,
-            &prepared.authority,
-        )?;
-        let snapshot = state.engine.persistence_snapshot()?;
-        let current_asset = media_asset_catalog_for_snapshot(&snapshot)
-            .iter()
-            .find(|asset| asset.id == prepared.asset_id)
-            .cloned()
-            .ok_or_else(|| format!("Media asset {} was not found", prepared.asset_id))?;
-        if current_asset != prepared.original_asset {
-            return Err("Media asset changed while relink was being finalized; retry".to_string());
-        }
-        let mut updated_asset = prepared.original_asset.clone();
-        updated_asset.source = prepared.replacement.source.clone();
-        updated_asset.content_hash = Some(prepared.replacement.content_hash.clone());
-        updated_asset.byte_size = Some(prepared.replacement.byte_size);
-        // Linearization point: admit iff no cancel has won. Once admitted, a
-        // concurrent cancel loses and returns `false`, so an engine publish and a
-        // `cancel == true` can never coexist. A duplicate that finds the
-        // operation already admitted (only reachable via a different receipt key,
-        // since the same key was already returned from the lane's receipt check)
-        // fails closed rather than publishing a second update.
-        let mut current_sources: Vec<&FinalizedLocalMediaSource> =
-            vec![&finalized_replacement_source];
-        if let Some(legacy_source) = prepared.finalized_legacy_source.as_ref() {
-            current_sources.push(legacy_source);
-        }
-        match prepared.admission.try_admit() {
-            Ok(MediaAssetCommitAdmission::Admitted) => {}
-            Ok(MediaAssetCommitAdmission::AlreadyAdmitted) => {
-                return Err(
-                    "Media asset operation was already committed; prepare the relink again"
-                        .to_string(),
-                )
-            }
-            Err(()) => return Err("Media asset operation was cancelled".to_string()),
-        }
-        // Directly before the definitive ACK, compare only the bounded finalized
-        // identity/version for both replacement and legacy source. Full hashes
-        // remain outside the coordinator lock above.
-        ensure_finalized_local_media_sources_current(&current_sources)?;
-        state
-            .engine
-            .media_asset_transaction_published(MediaAssetTransaction::Update(updated_asset))?;
-        Ok(MediaAssetCommitReceipt::Relink(MediaAssetRelinkReport {
-            request_id,
-            operation_generation,
-            project_epoch: prepared.authority.epoch,
-            project_revision: prepared.authority.revision,
-            checkpoint_hash: prepared.authority.checkpoint_hash.clone(),
-            outcome: MediaAssetRelinkOutcome::Relinked {
-                asset_id: prepared.asset_id,
-                adopted_replacement: prepared.adopted_replacement,
-            },
-        }))
-    })?;
-    registry.consume_prepared_relink_after_commit(
-        prepared_relink_token,
-        request_id,
-        operation_generation,
-        &owner_id,
-    );
-    match receipt {
-        MediaAssetCommitReceipt::Relink(report) => Ok(report),
-        other => Err(format!(
-            "Media asset relink received an unexpected commit receipt: {other:?}"
-        )),
-    }
 }
 
 /// Run the final full byte proof while no generic project transaction is
@@ -42751,132 +42328,6 @@ fn commit_prepared_bootstrap_vj_show_authoritative(
     )
 }
 
-/// Staged compatibility commit for a single File layer. New UI callers must
-/// prepare and finalize the local bytes before opening the generic ticket.
-#[tauri::command]
-fn commit_prepared_video_file_layer(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    args: FlatInvokeArgs<Value>,
-) -> Result<VideoLayerId, String> {
-    read_flat_invoke_args!(args;
-        label: String => "label",
-        prepared_import_token: u64 => "preparedImportToken",
-        request_id: u64 => "requestId",
-        operation_generation: u64 => "operationGeneration",
-        project_transaction_id: u64 => "projectTransactionId",
-        expected_epoch: u64 => "expectedEpoch",
-        owner_id: String => "ownerId",
-    );
-    let owner_id = normalize_project_transaction_owner_id(owner_id)?;
-    project_transaction_owner_binding_for_window(&state, window.label(), &owner_id)?;
-    let label = normalize_video_layer_label(label)?;
-    let receipt_key = media_asset_commit_receipt_key(
-        MediaAssetCommitReceiptKind::Layers,
-        prepared_import_token,
-        request_id,
-        operation_generation,
-        project_transaction_id,
-        &owner_id,
-    );
-    if let Some(MediaAssetCommitReceipt::Layers(layer_ids)) =
-        state.media_asset_operations.commit_receipt(&receipt_key)
-    {
-        return layer_ids
-            .into_iter()
-            .next()
-            .ok_or_else(|| "Video layer add published no layer".to_string());
-    }
-    let prepared = state.media_asset_operations.prepared_exact(
-        prepared_import_token,
-        request_id,
-        operation_generation,
-        &owner_id,
-    )?;
-    require_legacy_prepared_media_all_or_nothing(&prepared, "Video layer add")?;
-    require_prepared_local_media_kind(&prepared.assets, VideoSourceKind::File, "Video layer add")?;
-    let receipt = commit_prepared_media_asset_layers(
-        &state,
-        prepared_import_token,
-        request_id,
-        operation_generation,
-        project_transaction_id,
-        expected_epoch,
-        &owner_id,
-        vec![label],
-        None,
-        receipt_key,
-        None,
-    )?;
-    media_asset_commit_receipt_layer_ids(&receipt)
-        .into_iter()
-        .next()
-        .ok_or_else(|| "Video layer add published no layer".to_string())
-}
-
-/// Staged compatibility commit for the historical batch-layer affordance.
-#[tauri::command]
-fn commit_prepared_local_media_layers(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    args: FlatInvokeArgs<Value>,
-) -> Result<Vec<VideoLayerId>, String> {
-    read_flat_invoke_args!(args;
-        kind: VideoSourceKind => "kind",
-        prepared_import_token: u64 => "preparedImportToken",
-        request_id: u64 => "requestId",
-        operation_generation: u64 => "operationGeneration",
-        project_transaction_id: u64 => "projectTransactionId",
-        expected_epoch: u64 => "expectedEpoch",
-        owner_id: String => "ownerId",
-    );
-    let owner_id = normalize_project_transaction_owner_id(owner_id)?;
-    project_transaction_owner_binding_for_window(&state, window.label(), &owner_id)?;
-    if !matches!(kind, VideoSourceKind::File | VideoSourceKind::StillImage) {
-        return Err("Batch media import supports video files and still images only".to_string());
-    }
-    let receipt_key = media_asset_commit_receipt_key(
-        MediaAssetCommitReceiptKind::Layers,
-        prepared_import_token,
-        request_id,
-        operation_generation,
-        project_transaction_id,
-        &owner_id,
-    );
-    if let Some(MediaAssetCommitReceipt::Layers(layer_ids)) =
-        state.media_asset_operations.commit_receipt(&receipt_key)
-    {
-        return Ok(layer_ids);
-    }
-    let prepared = state.media_asset_operations.prepared_exact(
-        prepared_import_token,
-        request_id,
-        operation_generation,
-        &owner_id,
-    )?;
-    require_legacy_prepared_media_all_or_nothing(&prepared, "Batch media import")?;
-    require_prepared_local_media_kind(&prepared.assets, kind, "Batch media import")?;
-    let labels = prepared
-        .assets
-        .iter()
-        .map(|asset| asset.label.clone())
-        .collect();
-    let receipt = commit_prepared_media_asset_layers(
-        &state,
-        prepared_import_token,
-        request_id,
-        operation_generation,
-        project_transaction_id,
-        expected_epoch,
-        &owner_id,
-        labels,
-        None,
-        receipt_key,
-        None,
-    )?;
-    Ok(media_asset_commit_receipt_layer_ids(&receipt))
-}
-
 /// The first-run Program output starts On (owner decision 2026-12-11): per-output
 /// Off/Blackout cannot be changed after creation, so an Off output left a new
 /// show with no way to send video. It stays windowed and is shown only when the
@@ -42978,9 +42429,9 @@ fn commit_prepared_bootstrap_vj_show(
         expected_epoch,
         &owner_id,
         labels,
-        Some(safe_first_run_vj_output(output_id)),
+        safe_first_run_vj_output(output_id),
         receipt_key,
-        Some((output_id, composition_id)),
+        (output_id, composition_id),
     )?;
     // A duplicate that lost the single-flight race returns the first publisher's
     // terminal Bootstrap result — including its original output ID — so both
@@ -42991,71 +42442,6 @@ fn commit_prepared_bootstrap_vj_show(
             "First-run VJ setup received an unexpected commit receipt: {other:?}"
         )),
     }
-}
-
-/// Staged compatibility commit for one StillImage layer.
-#[tauri::command]
-fn commit_prepared_still_image_layer(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    args: FlatInvokeArgs<Value>,
-) -> Result<VideoLayerId, String> {
-    read_flat_invoke_args!(args;
-        label: String => "label",
-        prepared_import_token: u64 => "preparedImportToken",
-        request_id: u64 => "requestId",
-        operation_generation: u64 => "operationGeneration",
-        project_transaction_id: u64 => "projectTransactionId",
-        expected_epoch: u64 => "expectedEpoch",
-        owner_id: String => "ownerId",
-    );
-    let owner_id = normalize_project_transaction_owner_id(owner_id)?;
-    project_transaction_owner_binding_for_window(&state, window.label(), &owner_id)?;
-    let label = normalize_video_layer_label(label)?;
-    let receipt_key = media_asset_commit_receipt_key(
-        MediaAssetCommitReceiptKind::Layers,
-        prepared_import_token,
-        request_id,
-        operation_generation,
-        project_transaction_id,
-        &owner_id,
-    );
-    if let Some(MediaAssetCommitReceipt::Layers(layer_ids)) =
-        state.media_asset_operations.commit_receipt(&receipt_key)
-    {
-        return layer_ids
-            .into_iter()
-            .next()
-            .ok_or_else(|| "Still image layer add published no layer".to_string());
-    }
-    let prepared = state.media_asset_operations.prepared_exact(
-        prepared_import_token,
-        request_id,
-        operation_generation,
-        &owner_id,
-    )?;
-    require_prepared_local_media_kind(
-        &prepared.assets,
-        VideoSourceKind::StillImage,
-        "Still image layer add",
-    )?;
-    let receipt = commit_prepared_media_asset_layers(
-        &state,
-        prepared_import_token,
-        request_id,
-        operation_generation,
-        project_transaction_id,
-        expected_epoch,
-        &owner_id,
-        vec![label],
-        None,
-        receipt_key,
-        None,
-    )?;
-    media_asset_commit_receipt_layer_ids(&receipt)
-        .into_iter()
-        .next()
-        .ok_or_else(|| "Still image layer add published no layer".to_string())
 }
 
 /// The legacy IPC's historic batch rule is all-or-nothing for invalid input,
@@ -43161,121 +42547,6 @@ async fn legacy_media_asset_compatibility_commit_layers(
     result
 }
 
-#[derive(Debug, Clone)]
-struct LegacyMediaAssetRefreshTarget {
-    asset_id: MediaAssetId,
-    source: VideoSourceSummary,
-}
-
-/// Resolve the source from the catalog relationship rather than trusting a
-/// mutable layer projection. A legacy row lacking the reference is rejected
-/// fail-closed: raw `SetVideoLayerSource` is no longer allowed to invent it.
-fn legacy_media_asset_refresh_target(
-    snapshot: &EngineSnapshot,
-    layer_id: VideoLayerId,
-) -> Result<LegacyMediaAssetRefreshTarget, String> {
-    let video = snapshot.authored_video.as_ref().unwrap_or(&snapshot.video);
-    let layer = video
-        .layers
-        .iter()
-        .find(|layer| layer.id == layer_id)
-        .ok_or_else(|| format!("Video layer {layer_id} was not found"))?;
-    let asset_id = layer.media_asset_id.ok_or_else(|| {
-        format!(
-            "Video layer {layer_id} has no media asset reference; refresh requires an acknowledged media asset update"
-        )
-    })?;
-    let asset = video
-        .media_assets
-        .iter()
-        .find(|asset| asset.id == asset_id)
-        .ok_or_else(|| {
-            format!("Media asset {asset_id} was not found for video layer {layer_id}")
-        })?;
-    if layer.source != asset.source {
-        return Err(format!(
-            "Video layer {layer_id} source diverged from media asset {asset_id}; refresh requires project repair"
-        ));
-    }
-    if !matches!(
-        asset.source.kind,
-        VideoSourceKind::File | VideoSourceKind::StillImage
-    ) {
-        return Err("Live video inputs do not expose local file metadata".to_string());
-    }
-    if asset
-        .source
-        .path
-        .as_deref()
-        .is_none_or(|path| path.trim().is_empty())
-    {
-        return Err("Video layer local media source path is required".to_string());
-    }
-    Ok(LegacyMediaAssetRefreshTarget {
-        asset_id,
-        source: asset.source.clone(),
-    })
-}
-
-fn legacy_media_asset_refresh_message(source: &VideoSourceSummary) -> Result<String, String> {
-    match source.kind {
-        VideoSourceKind::File => Ok(if source.metadata.is_some() {
-            "Refreshed video file metadata".to_string()
-        } else {
-            "Refreshed video codec; ffprobe returned no stream metadata".to_string()
-        }),
-        VideoSourceKind::StillImage => Ok("Refreshed still image metadata".to_string()),
-        VideoSourceKind::Generator(_) => Err("Generators have no local file metadata".to_string()),
-        VideoSourceKind::Camera
-        | VideoSourceKind::ScreenCapture
-        | VideoSourceKind::Ndi
-        | VideoSourceKind::Spout
-        | VideoSourceKind::Syphon => {
-            Err("Live video inputs do not expose local file metadata".to_string())
-        }
-    }
-}
-
-/// Transitional wire-compatible route. The existing renderer still invokes
-/// `{ label, path }`; the result remains a bare `VideoLayerId`, while the
-/// implementation is the A1 hash/finalize/Published/history path.
-#[tauri::command]
-async fn add_video_file_layer(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    label: String,
-    path: String,
-) -> Result<VideoLayerId, String> {
-    let label = normalize_video_layer_label(label)?;
-    let shape = media_asset_authoritative_shape(
-        MediaAssetAuthoritativeCommitKind::VideoFileLayer,
-        &[&label],
-    );
-    match legacy_media_asset_compatibility_commit_layers(
-        &state,
-        &window,
-        VideoSourceKind::File,
-        vec![path],
-        shape,
-        Some(vec![label]),
-        "Add video file layer",
-        false,
-    )
-    .await?
-    {
-        MediaAssetAuthoritativeTerminalResult::Layers(result) if result.layer_ids.len() == 1 => {
-            Ok(result.layer_ids[0])
-        }
-        MediaAssetAuthoritativeTerminalResult::Layers(_) => Err(
-            "Authoritative video file layer add published an unexpected layer count".to_string(),
-        ),
-        MediaAssetAuthoritativeTerminalResult::Failure(failure) => Err(failure.message),
-        other => Err(format!(
-            "Authoritative video file layer add received an unexpected terminal result: {other:?}"
-        )),
-    }
-}
-
 #[cfg(test)]
 fn prepare_legacy_local_media_layers(
     kind: VideoSourceKind,
@@ -43343,40 +42614,6 @@ fn prepare_legacy_local_media_layers(
         return Err("No unique media files were selected".to_string());
     }
     Ok(prepared)
-}
-
-#[tauri::command]
-async fn add_local_media_layers(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    kind: VideoSourceKind,
-    paths: Vec<String>,
-) -> Result<Vec<VideoLayerId>, String> {
-    if !matches!(kind, VideoSourceKind::File | VideoSourceKind::StillImage) {
-        return Err("Batch media import supports video files and still images only".to_string());
-    }
-    let shape = media_asset_authoritative_shape(
-        MediaAssetAuthoritativeCommitKind::LocalMediaLayers,
-        &[media_asset_video_source_kind_name(&kind)],
-    );
-    match legacy_media_asset_compatibility_commit_layers(
-        &state,
-        &window,
-        kind,
-        paths,
-        shape,
-        None,
-        "Add local media layers",
-        false,
-    )
-    .await?
-    {
-        MediaAssetAuthoritativeTerminalResult::Layers(result) => Ok(result.layer_ids),
-        MediaAssetAuthoritativeTerminalResult::Failure(failure) => Err(failure.message),
-        other => Err(format!(
-            "Authoritative local media layer add received an unexpected terminal result: {other:?}"
-        )),
-    }
 }
 
 #[cfg(test)]
@@ -43451,130 +42688,6 @@ async fn bootstrap_vj_show(
             "Authoritative first-run VJ setup received an unexpected terminal result: {other:?}"
         )),
     }
-}
-
-#[tauri::command]
-async fn add_still_image_layer(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    label: String,
-    path: String,
-) -> Result<VideoLayerId, String> {
-    let label = normalize_video_layer_label(label)?;
-    let shape = media_asset_authoritative_shape(
-        MediaAssetAuthoritativeCommitKind::StillImageLayer,
-        &[&label],
-    );
-    match legacy_media_asset_compatibility_commit_layers(
-        &state,
-        &window,
-        VideoSourceKind::StillImage,
-        vec![path],
-        shape,
-        Some(vec![label]),
-        "Add still image layer",
-        false,
-    )
-    .await?
-    {
-        MediaAssetAuthoritativeTerminalResult::Layers(result) if result.layer_ids.len() == 1 => {
-            Ok(result.layer_ids[0])
-        }
-        MediaAssetAuthoritativeTerminalResult::Layers(_) => Err(
-            "Authoritative still image layer add published an unexpected layer count".to_string(),
-        ),
-        MediaAssetAuthoritativeTerminalResult::Failure(failure) => Err(failure.message),
-        other => Err(format!(
-            "Authoritative still image layer add received an unexpected terminal result: {other:?}"
-        )),
-    }
-}
-
-#[tauri::command]
-async fn refresh_video_layer_metadata(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    layer_id: VideoLayerId,
-) -> Result<String, String> {
-    // Operator/owner admission happens before even reading the local source.
-    // The target is then re-captured during reserved relink Prepare against this
-    // exact A authority, so a stale layer cannot update B after a reload.
-    let operation = reserve_legacy_media_asset_compatibility_operation(&state, &window)?;
-    let result = async {
-        let target = legacy_media_asset_refresh_target(&state.engine.persistence_snapshot()?, layer_id)?;
-        let replacement_path = target.source.path.clone().ok_or_else(|| {
-            "Video layer local media source path is required".to_string()
-        })?;
-        let prepared = prepare_reserved_media_asset_relink_impl(
-            &state,
-            (operation.request_id, operation.operation_generation),
-            target.asset_id,
-            replacement_path,
-            // Metadata refresh never adopts different bytes. Same-path bytes
-            // are rehashed/probed, then update the catalog and every layer
-            // projection through one acknowledged MediaAssetTransaction::Update.
-            MediaAssetRelinkPolicy::RequireContentMatch,
-            MediaAssetRelinkPrepareContext {
-                expected_epoch: operation.authority.epoch,
-                owner_id: &operation.owner_id,
-                legacy_operation: Some(&operation),
-            },
-        )
-        .await?;
-        let prepared_relink_token = prepared.prepared_relink_token.ok_or_else(|| {
-            format!(
-                "Video layer metadata refresh did not produce an acknowledged relink: {:?}",
-                prepared.outcome
-            )
-        })?;
-        let refreshed_source = state.media_asset_operations.prepared_relink_exact(
-            prepared_relink_token,
-            operation.request_id,
-            operation.operation_generation,
-            &operation.owner_id,
-        )?.replacement.source;
-        let message = legacy_media_asset_refresh_message(&refreshed_source)?;
-        let finalized = finalize_prepared_media_asset_relink_impl(
-            &state,
-            prepared_relink_token,
-            operation.request_id,
-            operation.operation_generation,
-            operation.authority.epoch,
-            &operation.owner_id,
-            Some(&operation),
-        )
-        .await?;
-        if finalized.prepared_relink_token != Some(prepared_relink_token) || finalized.outcome.is_some() {
-            return Err("Video layer metadata refresh finalization was not acknowledged".to_string());
-        }
-        let committed = commit_prepared_media_asset_relink_authoritative_impl(
-            &state,
-            MediaAssetAuthoritativeRequest {
-                prepared_token: prepared_relink_token,
-                request_id: operation.request_id,
-                operation_generation: operation.operation_generation,
-                expected_epoch: operation.authority.epoch,
-                expected_revision: operation.authority.revision,
-                expected_checkpoint_hash: operation.authority.checkpoint_hash.clone(),
-                owner_id: operation.owner_id.clone(),
-            },
-            Some(&operation),
-            None,
-        )?;
-        match committed.report.outcome {
-            MediaAssetRelinkOutcome::Relinked { asset_id, .. } if asset_id == target.asset_id => {
-                Ok(message)
-            }
-            outcome => Err(format!(
-                "Video layer metadata refresh received an unexpected authoritative outcome: {outcome:?}"
-            )),
-        }
-    }
-    .await;
-    if result.is_err() {
-        cancel_legacy_media_asset_compatibility_operation(&state, &operation);
-    }
-    result
 }
 
 #[tauri::command]
@@ -44983,26 +44096,6 @@ fn validate_project_isf_source_budget_after_change(
         .and_then(|total| total.checked_add(added_source_bytes))
         .ok_or_else(|| "Project ISF source size overflowed".to_string())?;
     validate_project_isf_source_budget(total_source_bytes)
-}
-
-#[tauri::command]
-fn fade_video_layer_opacity(
-    state: State<'_, AppState>,
-    layer_id: VideoLayerId,
-    opacity: f32,
-    duration_ms: u64,
-) -> Result<(), String> {
-    if !opacity.is_finite() {
-        return Err("Video layer opacity must be finite".to_string());
-    }
-    state
-        .engine
-        .send(EngineCommand::FadeVideoLayerOpacity {
-            layer_id,
-            opacity,
-            duration_ms,
-        })
-        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -49985,34 +49078,6 @@ fn remove_video_cue_point(
 }
 
 #[tauri::command]
-fn set_video_cue_point(
-    state: State<'_, AppState>,
-    layer_id: VideoLayerId,
-    cue_point_index: usize,
-    position_ms: u64,
-    label: String,
-    color: Option<String>,
-) -> Result<(), String> {
-    let label = label.trim().to_string();
-    if label.is_empty() {
-        return Err("Video cue point label is required".to_string());
-    }
-    if let Some(color) = color.as_deref() {
-        validate_video_cue_point_color(color)?;
-    }
-    state
-        .engine
-        .send(EngineCommand::SetVideoCuePoint {
-            layer_id,
-            cue_point_index,
-            position_ms,
-            label,
-            color,
-        })
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
 fn jump_video_cue_point(
     state: State<'_, AppState>,
     layer_id: VideoLayerId,
@@ -50023,24 +49088,6 @@ fn jump_video_cue_point(
         .send(EngineCommand::JumpVideoCuePoint {
             layer_id,
             cue_point_index,
-        })
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-fn jump_video_cue_point_relative(
-    state: State<'_, AppState>,
-    layer_id: VideoLayerId,
-    direction: i32,
-) -> Result<(), String> {
-    if direction == 0 {
-        return Err("Video cue point direction must be non-zero".to_string());
-    }
-    state
-        .engine
-        .send(EngineCommand::JumpVideoCuePointRelative {
-            layer_id,
-            direction,
         })
         .map_err(|error| error.to_string())
 }
@@ -51205,57 +50252,6 @@ fn remove_node_graph(state: State<'_, AppState>, graph_id: NodeGraphId) -> Resul
 }
 
 #[tauri::command]
-fn save_node_graph_preset_file(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    graph_id: NodeGraphId,
-) -> Result<Option<String>, String> {
-    let graph = state
-        .engine
-        .node_graph_summary_snapshot(graph_id)
-        .ok_or_else(|| format!("Node graph {graph_id} was not found"))?;
-    let graph = node_graph_for_persistence(graph);
-    let file = NodeGraphPresetFile {
-        version: 1,
-        app: APP_NAME.to_string(),
-        graph,
-    };
-    let Some(path) = parented_file_dialog(&window)
-        .add_filter("Syndocal Node Graph", &["graph"])
-        .set_file_name(format!("{}.graph", safe_file_stem(&file.graph.label)))
-        .save_file()
-    else {
-        return Ok(None);
-    };
-    let json = serde_json::to_string_pretty(&file).map_err(|error| error.to_string())?;
-    fs::write(&path, json).map_err(|error| error.to_string())?;
-    Ok(Some(path.to_string_lossy().to_string()))
-}
-
-#[tauri::command]
-fn load_node_graph_preset_file(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-) -> Result<Option<NodeGraphId>, String> {
-    let Some(path) = parented_file_dialog(&window)
-        .add_filter("Syndocal Node Graph", &["graph"])
-        .pick_file()
-    else {
-        return Ok(None);
-    };
-    let json = fs::read_to_string(&path).map_err(|error| error.to_string())?;
-    let file: NodeGraphPresetFile =
-        serde_json::from_str(&json).map_err(|error| error.to_string())?;
-    let (fixtures, video_layer_ids) = state.engine.node_graph_admission_snapshot();
-    validate_node_graph_preset_file_from_published(&file, &fixtures, &video_layer_ids)?;
-    let mut graph = file.graph;
-    graph.id = state.engine.allocate_node_graph_id();
-    graph = node_graph_for_persistence(graph);
-    state.engine.upsert_node_graph(graph.clone())?;
-    Ok(Some(graph.id))
-}
-
-#[tauri::command]
 fn set_effect_enabled(
     window: WebviewWindow,
     state: State<'_, AppState>,
@@ -52355,99 +51351,6 @@ fn remove_effect(state: State<'_, AppState>, effect_id: EffectId) -> Result<(), 
         .map_err(|error| error.to_string())
 }
 
-fn sample_effect_preset_json(preset: &str) -> Result<(&'static str, &'static str), String> {
-    match preset.trim().to_ascii_lowercase().as_str() {
-        "pulse" | "front-dimmer-pulse" | "front_dimmer_pulse" => Ok((
-            SAMPLE_EFFECT_PRESET_PULSE_LABEL,
-            SAMPLE_EFFECT_PRESET_PULSE_JSON,
-        )),
-        "shared" | "front-dimmer-shared" | "front_dimmer_shared" => Ok((
-            SAMPLE_EFFECT_PRESET_SHARED_LABEL,
-            SAMPLE_EFFECT_PRESET_SHARED_JSON,
-        )),
-        "wave" | "front-dimmer-wave" | "front_dimmer_wave" => Ok((
-            SAMPLE_EFFECT_PRESET_WAVE_LABEL,
-            SAMPLE_EFFECT_PRESET_WAVE_JSON,
-        )),
-        "flash" | "front-dimmer-flash" | "front_dimmer_flash" => Ok((
-            SAMPLE_EFFECT_PRESET_FLASH_LABEL,
-            SAMPLE_EFFECT_PRESET_FLASH_JSON,
-        )),
-        "random" | "front-dimmer-random" | "front_dimmer_random" => Ok((
-            SAMPLE_EFFECT_PRESET_RANDOM_LABEL,
-            SAMPLE_EFFECT_PRESET_RANDOM_JSON,
-        )),
-        "perlin" | "front-dimmer-perlin" | "front_dimmer_perlin" => Ok((
-            SAMPLE_EFFECT_PRESET_PERLIN_LABEL,
-            SAMPLE_EFFECT_PRESET_PERLIN_JSON,
-        )),
-        "chase" | "front-dimmer-chase" | "front_dimmer_chase" => Ok((
-            SAMPLE_EFFECT_PRESET_CHASE_LABEL,
-            SAMPLE_EFFECT_PRESET_CHASE_JSON,
-        )),
-        "ball" | "front-dimmer-ball" | "front_dimmer_ball" => Ok((
-            SAMPLE_EFFECT_PRESET_BALL_LABEL,
-            SAMPLE_EFFECT_PRESET_BALL_JSON,
-        )),
-        "fan" | "front-pan-fan" | "front_pan_fan" => {
-            Ok((SAMPLE_EFFECT_PRESET_FAN_LABEL, SAMPLE_EFFECT_PRESET_FAN_JSON))
-        }
-        "circle" | "front-circle" | "front_circle" | "front-move-circle"
-        | "front_move_circle" => Ok((
-            SAMPLE_EFFECT_PRESET_CIRCLE_LABEL,
-            SAMPLE_EFFECT_PRESET_CIRCLE_JSON,
-        )),
-        "curve" | "curve-saw" | "front-curve-saw" | "front_curve_saw" => Ok((
-            SAMPLE_EFFECT_PRESET_CURVE_SAW_LABEL,
-            SAMPLE_EFFECT_PRESET_CURVE_SAW_JSON,
-        )),
-        "spectrum" | "colour-spectrum" | "color-spectrum" => Ok((
-            SAMPLE_EFFECT_PRESET_COLOUR_SPECTRUM_LABEL,
-            SAMPLE_EFFECT_PRESET_COLOUR_SPECTRUM_JSON,
-        )),
-        "colour-chase" | "color-chase" | "colour-mapping" | "color-mapping" => Ok((
-            SAMPLE_EFFECT_PRESET_COLOUR_CHASE_LABEL,
-            SAMPLE_EFFECT_PRESET_COLOUR_CHASE_JSON,
-        )),
-        value => Err(format!(
-            "Unknown sample effect preset '{value}'. Expected 'pulse', 'shared', 'wave', 'flash', 'random', 'perlin', 'chase', 'ball', 'fan', 'circle', 'curve', 'spectrum', or 'colour-chase'."
-        )),
-    }
-}
-
-fn sample_effect_bundle_jsons(preset: &str) -> Result<Vec<(&'static str, &'static str)>, String> {
-    match preset.trim().to_ascii_lowercase().as_str() {
-        "circle" | "front-circle" | "front_circle" => Ok(vec![(
-            SAMPLE_EFFECT_PRESET_CIRCLE_LABEL,
-            SAMPLE_EFFECT_PRESET_CIRCLE_JSON,
-        )]),
-        value => Err(format!(
-            "Unknown sample effect bundle '{value}'. Expected 'circle'."
-        )),
-    }
-}
-
-fn sample_effect_requires_target(preset: &str) -> bool {
-    matches!(
-        preset.trim().to_ascii_lowercase().as_str(),
-        "chase"
-            | "front-dimmer-chase"
-            | "front_dimmer_chase"
-            | "spectrum"
-            | "colour-spectrum"
-            | "color-spectrum"
-            | "colour-chase"
-            | "color-chase"
-            | "colour-mapping"
-            | "color-mapping"
-            | "circle"
-            | "front-circle"
-            | "front_circle"
-            | "front-move-circle"
-            | "front_move_circle"
-    )
-}
-
 fn add_effect_preset_to_engine(
     engine: &EngineHandle,
     preset: EffectPreset,
@@ -52662,127 +51565,6 @@ fn add_effect_preset_to_engine(
             .map_err(|error| error.to_string())?;
     }
     Ok(effect_id)
-}
-
-fn add_sample_effect_preset_to_engine(
-    engine: &EngineHandle,
-    mut preset: EffectPreset,
-    target_override: Option<&EffectTargetOverride>,
-) -> Result<EffectId, String> {
-    if preset.effect_type == EffectKind::Chaser {
-        if let Some(target_override) = target_override {
-            let request = preset
-                .chaser
-                .take()
-                .ok_or_else(|| "Chaser effect preset is missing its request body".to_string())?;
-            let (fixtures, _) = engine.effect_target_admission_snapshot();
-            preset.chaser = Some(apply_fixture_index_chaser_effect_target_override(
-                request,
-                target_override,
-                &fixtures,
-            )?);
-            return add_effect_preset_to_engine(engine, preset, None);
-        }
-    }
-    add_effect_preset_to_engine(engine, preset, target_override)
-}
-
-#[tauri::command]
-fn load_sample_effect_preset(
-    state: State<'_, AppState>,
-    preset: String,
-    target_override: Option<EffectTargetOverride>,
-) -> Result<EffectId, String> {
-    if sample_effect_requires_target(&preset) && target_override.is_none() {
-        return Err(format!(
-            "Sample effect '{}' requires an explicit current target",
-            preset.trim()
-        ));
-    }
-    let (label, json) = sample_effect_preset_json(&preset)?;
-    let preset: EffectPreset =
-        serde_json::from_str(json).map_err(|error| format!("Failed to parse {label}: {error}"))?;
-    validate_effect_preset(&preset)?;
-    if let Some(target_override) = &target_override {
-        validate_effect_target_override_for_preset(&preset, target_override)?;
-    }
-    add_sample_effect_preset_to_engine(&state.engine, preset, target_override.as_ref())
-}
-
-#[tauri::command]
-fn load_sample_effect_bundle(
-    state: State<'_, AppState>,
-    preset: String,
-) -> Result<Vec<EffectId>, String> {
-    let mut effect_ids = Vec::new();
-    for (label, json) in sample_effect_bundle_jsons(&preset)? {
-        let preset: EffectPreset = serde_json::from_str(json)
-            .map_err(|error| format!("Failed to parse {label}: {error}"))?;
-        validate_effect_preset(&preset)?;
-        let effect_id = add_effect_preset_to_engine(&state.engine, preset, None)?;
-        effect_ids.push(effect_id);
-    }
-    Ok(effect_ids)
-}
-
-#[tauri::command]
-fn save_effect_preset(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    effect_id: EffectId,
-) -> Result<Option<String>, String> {
-    let effect = state
-        .engine
-        .effect_summary_snapshot(effect_id)
-        .ok_or_else(|| format!("Effect {effect_id} was not found"))?;
-    let preset = effect_summary_to_preset(&effect)?;
-    let Some(path) = parented_file_dialog(&window)
-        .add_filter("Syndocal Effect", &["effect"])
-        .set_file_name(format!("{}.effect", safe_file_stem(&effect.label)))
-        .save_file()
-    else {
-        return Ok(None);
-    };
-    let json = serde_json::to_string_pretty(&preset).map_err(|error| error.to_string())?;
-    fs::write(&path, json).map_err(|error| error.to_string())?;
-    Ok(Some(path.to_string_lossy().to_string()))
-}
-
-#[tauri::command]
-fn load_effect_preset(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-) -> Result<Option<EffectId>, String> {
-    let Some(path) = parented_file_dialog(&window)
-        .add_filter("Syndocal Effect", &["effect"])
-        .pick_file()
-    else {
-        return Ok(None);
-    };
-    let json = fs::read_to_string(&path).map_err(|error| error.to_string())?;
-    let preset: EffectPreset = serde_json::from_str(&json).map_err(|error| error.to_string())?;
-    validate_effect_preset(&preset)?;
-    add_effect_preset_to_engine(&state.engine, preset, None).map(Some)
-}
-
-#[tauri::command]
-fn load_effect_preset_for_target(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    target_override: EffectTargetOverride,
-) -> Result<Option<EffectId>, String> {
-    let Some(path) = parented_file_dialog(&window)
-        .add_filter("Syndocal Effect", &["effect"])
-        .pick_file()
-    else {
-        return Ok(None);
-    };
-    let json = fs::read_to_string(&path).map_err(|error| error.to_string())?;
-    let preset: EffectPreset = serde_json::from_str(&json).map_err(|error| error.to_string())?;
-    validate_effect_preset(&preset)?;
-    validate_effect_target_override_for_preset(&preset, &target_override)?;
-
-    add_effect_preset_to_engine(&state.engine, preset, Some(&target_override)).map(Some)
 }
 
 #[tauri::command]
@@ -72894,55 +71676,6 @@ fn apply_color_mapping_effect_target_override(
     request
 }
 
-fn apply_fixture_index_chaser_effect_target_override(
-    mut request: ChaserEffectRequest,
-    target_override: &EffectTargetOverride,
-    fixtures: &[PatchedFixtureSummary],
-) -> Result<ChaserEffectRequest, String> {
-    validate_chaser_effect_target_override(target_override)?;
-    let fixture_ids = resolve_chaser_effect_target_override(target_override, fixtures)?;
-    let single_fixture_target = fixture_ids.len() == 1;
-
-    let active_level = request
-        .steps
-        .iter()
-        .map(|step| step.level)
-        .max()
-        .filter(|level| *level > 0)
-        .unwrap_or(u16::MAX);
-    request.steps = fixture_ids
-        .into_iter()
-        .map(|fixture_id| ChaserStep {
-            fixture_ids: vec![fixture_id],
-            target_group_ids: Vec::new(),
-            beam_targets: Vec::new(),
-            level: active_level,
-        })
-        .collect();
-    if request.steps.len() == 1 {
-        request.steps.push(ChaserStep {
-            fixture_ids: Vec::new(),
-            target_group_ids: Vec::new(),
-            beam_targets: Vec::new(),
-            level: 0,
-        });
-    }
-    if single_fixture_target {
-        request.active_step_count = 1;
-        request.wings = 1;
-    } else {
-        request.active_step_count = request
-            .active_step_count
-            .max(1)
-            .min(request.steps.len().min(64) as u16);
-        request.wings = request.wings.max(1).min(request.steps.len().min(16) as u8);
-    }
-    if request.features.len() == 1 && !target_override.attribute.trim().is_empty() {
-        request.features[0].attribute = overridden_light_attribute(target_override);
-    }
-    Ok(request)
-}
-
 fn resolve_chaser_effect_target_override(
     target_override: &EffectTargetOverride,
     fixtures: &[PatchedFixtureSummary],
@@ -73023,70 +71756,6 @@ fn overridden_light_attribute(target_override: &EffectTargetOverride) -> String 
         String::new()
     } else {
         target_override.attribute.trim().to_string()
-    }
-}
-
-fn validate_effect_target_override(target_override: &EffectTargetOverride) -> Result<(), String> {
-    let has_light_targets =
-        !target_override.fixture_ids.is_empty() || !target_override.target_group_ids.is_empty();
-    let has_video_targets = !target_override.video_targets.is_empty();
-    if !has_light_targets && !has_video_targets {
-        return Err("At least one fixture, group, or video layer must be targeted".to_string());
-    }
-    if has_light_targets && target_override.attribute.trim().is_empty() {
-        return Err("Effect attribute is required".to_string());
-    }
-    validate_group_ids(&target_override.target_group_ids)?;
-    validate_video_effect_targets(&target_override.video_targets)?;
-    Ok(())
-}
-
-fn validate_effect_target_override_for_preset(
-    preset: &EffectPreset,
-    target_override: &EffectTargetOverride,
-) -> Result<(), String> {
-    match preset.effect_type {
-        EffectKind::Color | EffectKind::ColorMapping => {
-            validate_color_effect_target_override(target_override)
-        }
-        EffectKind::Chaser => {
-            preset
-                .chaser
-                .as_ref()
-                .ok_or_else(|| "Chaser effect preset is missing its request body".to_string())?;
-            validate_chaser_effect_target_override(target_override)
-        }
-        EffectKind::Move => {
-            preset
-                .move_effect
-                .as_ref()
-                .ok_or_else(|| "Move effect preset is missing its request body".to_string())?;
-            validate_move_effect_target_override(target_override)
-        }
-        EffectKind::Value => {
-            preset
-                .value
-                .as_ref()
-                .ok_or_else(|| "Value effect preset is missing its request body".to_string())?;
-            validate_effect_target_override(target_override)
-        }
-        EffectKind::Curve => {
-            preset
-                .curve
-                .as_ref()
-                .ok_or_else(|| "Curve effect preset is missing its request body".to_string())?;
-            validate_effect_target_override(target_override)
-        }
-        EffectKind::Mapping => {
-            preset
-                .mapping
-                .as_ref()
-                .ok_or_else(|| "Mapping effect preset is missing its request body".to_string())?;
-            validate_effect_target_override(target_override)
-        }
-        EffectKind::Lfo | EffectKind::PositionWave => {
-            validate_effect_target_override(target_override)
-        }
     }
 }
 
@@ -73421,36 +72090,6 @@ fn validate_node_graph_summary_from_published(
     }
 
     Ok(())
-}
-
-#[cfg(test)]
-fn validate_node_graph_preset_file(
-    file: &NodeGraphPresetFile,
-    snapshot: &EngineSnapshot,
-) -> Result<(), String> {
-    if file.version != 1 {
-        return Err(format!(
-            "Unsupported node graph preset version {}",
-            file.version
-        ));
-    }
-    validate_app_name("node graph preset", &file.app)?;
-    validate_node_graph_summary(&file.graph, snapshot)
-}
-
-fn validate_node_graph_preset_file_from_published(
-    file: &NodeGraphPresetFile,
-    fixtures: &[PatchedFixtureSummary],
-    video_layer_ids: &[VideoLayerId],
-) -> Result<(), String> {
-    if file.version != 1 {
-        return Err(format!(
-            "Unsupported node graph preset version {}",
-            file.version
-        ));
-    }
-    validate_app_name("node graph preset", &file.app)?;
-    validate_node_graph_summary_from_published(&file.graph, fixtures, video_layer_ids)
 }
 
 fn validate_effect_preset(preset: &EffectPreset) -> Result<(), String> {
@@ -74438,17 +73077,6 @@ fn get_visualizer_resolved_render_payload(
     visualizer_resolved_render_payload(payload, Some(&state.visualizer_model_assets))
 }
 
-#[tauri::command]
-fn get_visualizer_model_asset_cache_summary(
-    state: State<'_, AppState>,
-) -> Result<VisualizerModelAssetCacheSummary, String> {
-    let cache = state
-        .visualizer_model_assets
-        .lock()
-        .map_err(|_| "Visualizer model asset cache is unavailable".to_string())?;
-    Ok(visualizer_model_asset_cache_summary(&cache))
-}
-
 fn visualizer_resolved_render_payload(
     payload: visualizer::VisualizerRenderPayload,
     cache: Option<&Mutex<HashMap<String, VisualizerModelAssetCacheEntry>>>,
@@ -74578,29 +73206,6 @@ fn visualizer_model_asset_file_fingerprint(
         .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
         .map(|duration| duration.as_millis());
     (Some(metadata.len()), modified_millis)
-}
-
-fn visualizer_model_asset_cache_summary(
-    cache: &HashMap<String, VisualizerModelAssetCacheEntry>,
-) -> VisualizerModelAssetCacheSummary {
-    let mut loaded_count = 0usize;
-    let mut missing_count = 0usize;
-    let mut byte_length = 0usize;
-    for entry in cache.values() {
-        if let Some(bytes) = &entry.bytes {
-            loaded_count += 1;
-            byte_length += bytes.len();
-        } else {
-            missing_count += 1;
-        }
-    }
-    VisualizerModelAssetCacheSummary {
-        entry_count: cache.len(),
-        loaded_count,
-        missing_count,
-        byte_length,
-        limit: VISUALIZER_MODEL_ASSET_CACHE_LIMIT,
-    }
 }
 
 fn load_visualizer_external_model_asset(
@@ -74781,12 +73386,6 @@ fn visualizer_external_model_asset_format(
             }
         }
     }
-}
-
-#[tauri::command]
-fn get_video_composition_plans(state: State<'_, AppState>) -> Vec<video::CompositionPlan> {
-    let snapshot = state.engine.video_snapshot();
-    video::build_composition_plans(&snapshot)
 }
 
 #[tauri::command]
@@ -90721,20 +89320,6 @@ fn filter_gdtf_share_results(
     }
 }
 
-fn gdtf_share_download_file_name(request: &GdtfShareDownloadRequest) -> String {
-    let label = [
-        request.manufacturer.as_str(),
-        request.fixture.as_str(),
-        request.revision.as_str(),
-    ]
-    .iter()
-    .map(|value| value.trim())
-    .filter(|value| !value.is_empty())
-    .collect::<Vec<_>>()
-    .join("-");
-    format!("{}.gdtf", safe_file_stem(&label))
-}
-
 fn gdtf_share_download_url(request: &GdtfShareDownloadRequest) -> Result<String, String> {
     let rid = request.rid.ok_or_else(|| {
         "GDTF Share download requires a revision ID from the public catalog".to_string()
@@ -99110,20 +97695,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn add_timeline_cue_event_uses_the_narrow_engine_reader() {
-        let source = include_str!("main.rs");
-        let function_start = source
-            .find("fn add_timeline_cue_event(")
-            .expect("missing add timeline cue event command");
-        let next_attribute = source[function_start..]
-            .find("\n#[tauri::command]")
-            .map(|offset| function_start + offset);
-        let body = &source[function_start..next_attribute.unwrap_or(source.len())];
-        assert!(body.contains("timeline_cue_ids_snapshot"));
-        assert!(!body.contains("engine.snapshot()"));
-    }
-
-    #[test]
     fn set_timeline_cue_event_uses_the_narrow_engine_reader() {
         let source = include_str!("main.rs");
         let function_start = source
@@ -99310,10 +97881,6 @@ pub(crate) mod tests {
         let source = include_str!("main.rs");
         let expectations = [
             ("save_node_graph", "node_graph_admission_snapshot"),
-            (
-                "load_node_graph_preset_file",
-                "node_graph_preset_file_from_published",
-            ),
         ];
         for (command, reader) in expectations {
             let function_start = source
@@ -99413,20 +97980,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn save_effect_preset_uses_the_narrow_engine_reader() {
-        let source = include_str!("main.rs");
-        let function_start = source
-            .find("fn save_effect_preset(")
-            .expect("missing save_effect_preset command");
-        let next_attribute = source[function_start..]
-            .find("\n#[tauri::command]")
-            .map(|offset| function_start + offset);
-        let body = &source[function_start..next_attribute.unwrap_or(source.len())];
-        assert!(body.contains("effect_summary_snapshot"));
-        assert!(!body.contains("engine.snapshot()"));
-    }
-
-    #[test]
     fn duplicate_effect_uses_the_narrow_engine_reader() {
         let source = include_str!("main.rs");
         let function_start = source
@@ -99509,20 +98062,6 @@ pub(crate) mod tests {
             assert!(body.contains("fixtures_snapshot"));
             assert!(!body.contains("engine.snapshot()"));
         }
-    }
-
-    #[test]
-    fn save_node_graph_preset_file_uses_the_narrow_engine_reader() {
-        let source = include_str!("main.rs");
-        let function_start = source
-            .find("fn save_node_graph_preset_file(")
-            .expect("missing save_node_graph_preset_file command");
-        let next_attribute = source[function_start..]
-            .find("\n#[tauri::command]")
-            .map(|offset| function_start + offset);
-        let body = &source[function_start..next_attribute.unwrap_or(source.len())];
-        assert!(body.contains("node_graph_summary_snapshot"));
-        assert!(!body.contains("engine.snapshot()"));
     }
 
     #[test]
@@ -100246,10 +98785,9 @@ pub(crate) mod tests {
             "save_project_v1",
             "save_user_template_v1",
         ];
-        const SNAPSHOT_OR_EXTERNAL_FILE_ONLY: [&str; 19] = [
+        const SNAPSHOT_OR_EXTERNAL_FILE_ONLY: [&str; 16] = [
             "cache_gdtf_from_share",
             "delete_project_backup",
-            "download_gdtf_from_share",
             "download_gdtf_from_url",
             "export_diagnostic_package",
             "prepare_diagnostic_export_v1",
@@ -100257,11 +98795,9 @@ pub(crate) mod tests {
             "import_video_output_bitmap_mask",
             "install_application_update",
             "save_custom_fixture_profile",
-            "save_effect_preset",
             "save_engine_telemetry_report",
             "save_fixture_preset",
             "save_midi_mappings",
-            "save_node_graph_preset_file",
             "save_osc_mappings",
             "save_stage_map_preset_file",
             "save_video_output_mapping_preset_file",
@@ -106436,12 +104972,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn media_asset_commit_single_flight_publishes_once_for_layers_and_import() {
+    fn media_asset_commit_single_flight_publishes_once_for_bootstrap_and_import() {
         // P1-1: two identical concurrent commits that both miss the pre-lane
         // receipt check must publish exactly once and return the same terminal
         // receipt. The barrier maximizes the overlap; the per-key single-flight
         // lane makes the single-publication invariant deterministic regardless of
-        // thread scheduling. Covers Layers and Import at minimum.
+        // thread scheduling. Covers Bootstrap and Import.
         fn assert_single_publication(
             key: MediaAssetCommitReceiptKey,
             make_receipt: fn(u64) -> MediaAssetCommitReceipt,
@@ -106484,14 +105020,14 @@ pub(crate) mod tests {
         let owner_id = "renderer:test";
         assert_single_publication(
             media_asset_commit_receipt_key(
-                MediaAssetCommitReceiptKind::Layers,
+                MediaAssetCommitReceiptKind::Bootstrap,
                 5,
                 6,
                 5,
                 7,
                 owner_id,
             ),
-            |ordinal| MediaAssetCommitReceipt::Layers(vec![100 + ordinal]),
+            |ordinal| MediaAssetCommitReceipt::Bootstrap(VjFirstRunSetupResult { layer_ids: vec![100 + ordinal], composition_id: 1, output_id: 1 }),
         );
         assert_single_publication(
             media_asset_commit_receipt_key(
@@ -106547,7 +105083,7 @@ pub(crate) mod tests {
                 7,
                 owner_id,
             ),
-            MediaAssetCommitReceipt::Layers(vec![9]),
+            MediaAssetCommitReceipt::Bootstrap(VjFirstRunSetupResult { layer_ids: vec![9], composition_id: 1, output_id: 1 }),
         );
         // A far-future clock treats every TTL as elapsed; the single reaper pass
         // reclaims the reserved slot, the prepared import, and the receipt.
@@ -106762,7 +105298,7 @@ pub(crate) mod tests {
         let registry = Arc::new(MediaAssetOperationRegistry::default());
         let owner_id = "renderer:test";
         let key = media_asset_commit_receipt_key(
-            MediaAssetCommitReceiptKind::Layers,
+            MediaAssetCommitReceiptKind::Bootstrap,
             5,
             6,
             5,
@@ -106770,10 +105306,10 @@ pub(crate) mod tests {
             owner_id,
         );
         assert!(registry.commit_receipt(&key).is_none());
-        registry.record_commit_receipt(key.clone(), MediaAssetCommitReceipt::Layers(vec![11, 12]));
+        registry.record_commit_receipt(key.clone(), MediaAssetCommitReceipt::Bootstrap(VjFirstRunSetupResult { layer_ids: vec![11, 12], composition_id: 1, output_id: 1 }));
         match registry.commit_receipt(&key) {
-            Some(MediaAssetCommitReceipt::Layers(ids)) => assert_eq!(ids, vec![11, 12]),
-            other => panic!("expected recorded Layers receipt, got {other:?}"),
+            Some(MediaAssetCommitReceipt::Bootstrap(result)) => assert_eq!(result.layer_ids, vec![11, 12]),
+            other => panic!("expected the recorded receipt, got {other:?}"),
         }
         // A different receipt kind at the same token identity does not collide.
         let import_key = MediaAssetCommitReceiptKey {
@@ -107701,7 +106237,7 @@ pub(crate) mod tests {
         );
 
         let commit_receipt_key = media_asset_commit_receipt_key(
-            MediaAssetCommitReceiptKind::Layers,
+            MediaAssetCommitReceiptKind::Bootstrap,
             43,
             base + 3,
             43,
@@ -107710,7 +106246,7 @@ pub(crate) mod tests {
         );
         registry.record_commit_receipt(
             commit_receipt_key,
-            MediaAssetCommitReceipt::Layers(Vec::new()),
+            MediaAssetCommitReceipt::Bootstrap(VjFirstRunSetupResult { layer_ids: Vec::new(), composition_id: 1, output_id: 1 }),
         );
         let commit_lane_key = media_asset_commit_receipt_key(
             MediaAssetCommitReceiptKind::Bootstrap,
@@ -108211,38 +106747,6 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(duplicate_only.prepared, 1);
         assert_eq!(duplicate_only.skipped, 1);
-    }
-
-    #[test]
-    fn legacy_media_asset_refresh_target_requires_catalog_reference_and_exact_projection() {
-        let source = media_asset_commit_test_source("C:/media/clip.mov");
-        let mut snapshot = EngineSnapshot::default();
-        snapshot.video.media_assets.push(MediaAssetSummary {
-            id: 41,
-            label: "Clip".to_string(),
-            source: source.clone(),
-            content_hash: Some(media_asset_commit_test_hash('r')),
-            byte_size: Some(12),
-        });
-        snapshot.video.layers.push(VideoLayerSummary {
-            id: 7,
-            label: "Clip".to_string(),
-            source: source.clone(),
-            media_asset_id: Some(41),
-            blend_mode: VideoBlendMode::Normal,
-            state: VideoLayerState::default(),
-            isf_effect: None,
-            clip_slots: Vec::new(),
-            default_clip_slot_id: None,
-        });
-        let target = legacy_media_asset_refresh_target(&snapshot, 7).unwrap();
-        assert_eq!(target.asset_id, 41);
-        assert_eq!(target.source, source);
-
-        snapshot.video.layers[0].media_asset_id = None;
-        assert!(legacy_media_asset_refresh_target(&snapshot, 7)
-            .unwrap_err()
-            .contains("no media asset reference"));
     }
 
     #[test]
@@ -118395,28 +116899,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn gdtf_share_download_file_name_is_safe() {
-        let request = GdtfShareDownloadRequest {
-            user: "user".to_string(),
-            password: "pass".to_string(),
-            rid: Some(7),
-            uuid: None,
-            manufacturer: "Robe/Lighting".to_string(),
-            fixture: "Mega Pointe".to_string(),
-            revision: "Mode:Standard".to_string(),
-        };
-
-        assert_eq!(
-            gdtf_share_download_file_name(&request),
-            "Robe_Lighting-Mega_Pointe-Mode_Standard.gdtf"
-        );
-        assert_eq!(
-            gdtf_share_download_url(&request).unwrap(),
-            "https://gdtf-share.com/apis/public/downloadFile.php?rid=7"
-        );
-    }
-
-    #[test]
     fn fixture_cache_metadata_is_stable_and_never_contains_credentials() {
         let request = GdtfShareDownloadRequest {
             user: "operator@example.com".to_string(),
@@ -118702,35 +117184,6 @@ pub(crate) mod tests {
         );
 
         assert!(load_gdtf_model_file_cached(&cache, source_path, model_file).is_err());
-    }
-
-    #[test]
-    fn visualizer_model_asset_cache_summary_counts_entries_and_bytes() {
-        let mut cache = HashMap::new();
-        cache.insert(
-            "a".to_string(),
-            VisualizerModelAssetCacheEntry {
-                file_length: None,
-                modified_millis: None,
-                bytes: Some(vec![1, 2, 3]),
-            },
-        );
-        cache.insert(
-            "b".to_string(),
-            VisualizerModelAssetCacheEntry {
-                file_length: None,
-                modified_millis: None,
-                bytes: None,
-            },
-        );
-
-        let summary = visualizer_model_asset_cache_summary(&cache);
-
-        assert_eq!(summary.entry_count, 2);
-        assert_eq!(summary.loaded_count, 1);
-        assert_eq!(summary.missing_count, 1);
-        assert_eq!(summary.byte_length, 3);
-        assert_eq!(summary.limit, VISUALIZER_MODEL_ASSET_CACHE_LIMIT);
     }
 
     #[test]
@@ -124147,23 +122600,6 @@ f 1 2 3
     }
 
     #[test]
-    fn node_graph_preset_persistence_never_serializes_audio_runtime() {
-        let mut graph = project_node_graph(3, 1);
-        graph.audio_runtime = vec![protocol::NodeGraphAudioRuntimeStatus {
-            node_id: 1,
-            output_value: 0.75,
-            source_available: true,
-            ..protocol::NodeGraphAudioRuntimeStatus::default()
-        }];
-
-        let persisted = node_graph_for_persistence(graph);
-        let json = serde_json::to_string(&persisted).unwrap();
-
-        assert!(persisted.audio_runtime.is_empty());
-        assert!(!json.contains("audio_runtime"));
-    }
-
-    #[test]
     fn rendered_modulation_and_runtime_telemetry_do_not_create_history_changes() {
         let mut before_rendered = project_video_layer(10);
         before_rendered.state.opacity = 0.6;
@@ -125490,40 +123926,6 @@ f 1 2 3
         assert!(validate_project_file(&project)
             .unwrap_err()
             .contains("audio node"));
-    }
-
-    #[test]
-    fn node_graph_preset_file_serializes_and_validates() {
-        let snapshot = EngineSnapshot {
-            fixtures: vec![project_fixture(1, "Fixture 1", 0, 1)],
-            ..EngineSnapshot::default()
-        };
-        let file = NodeGraphPresetFile {
-            version: 1,
-            app: "Syndocal".to_string(),
-            graph: project_node_graph(3, 1),
-        };
-
-        validate_node_graph_preset_file(&file, &snapshot).unwrap();
-        let json = serde_json::to_string_pretty(&file).unwrap();
-        let parsed: NodeGraphPresetFile = serde_json::from_str(&json).unwrap();
-        assert_eq!(parsed.graph.label, "Graph");
-
-        let unsupported = NodeGraphPresetFile {
-            version: 2,
-            ..file.clone()
-        };
-        assert!(validate_node_graph_preset_file(&unsupported, &snapshot)
-            .unwrap_err()
-            .contains("version"));
-
-        let wrong_app = NodeGraphPresetFile {
-            app: "Other".to_string(),
-            ..file
-        };
-        assert!(validate_node_graph_preset_file(&wrong_app, &snapshot)
-            .unwrap_err()
-            .contains("Unsupported node graph preset app"));
     }
 
     fn project_fixture(
@@ -133833,93 +132235,6 @@ f 1 2 3
     }
 
     #[test]
-    fn fixture_index_chaser_target_override_expands_groups_in_patch_order_and_adds_single_gap() {
-        let mut first = project_fixture(3, "Front 3", 0, 1);
-        first.group_ids = vec!["front".to_string()];
-        let mut second = project_fixture(1, "Front 1", 0, 10);
-        second.group_ids = vec!["front".to_string()];
-        let third = project_fixture(2, "Back 2", 0, 20);
-        let snapshot = EngineSnapshot {
-            fixtures: vec![first, second, third],
-            ..EngineSnapshot::default()
-        };
-        let mut request = sample_chaser_effect_request();
-        request.features.truncate(1);
-        request.features[0].attribute = "Old".to_string();
-        let target_override = EffectTargetOverride {
-            fixture_ids: vec![2],
-            target_group_ids: vec!["front".to_string()],
-            attribute: "Dimmer".to_string(),
-            video_targets: Vec::new(),
-        };
-
-        let retargeted = apply_fixture_index_chaser_effect_target_override(
-            request.clone(),
-            &target_override,
-            &snapshot.fixtures,
-        )
-        .unwrap();
-        assert_eq!(
-            retargeted
-                .steps
-                .iter()
-                .map(|step| step.fixture_ids.clone())
-                .collect::<Vec<_>>(),
-            vec![vec![2], vec![3], vec![1]]
-        );
-        assert!(retargeted
-            .steps
-            .iter()
-            .all(|step| step.target_group_ids.is_empty()));
-        assert_eq!(retargeted.features[0].attribute, "Dimmer");
-
-        let single_override = EffectTargetOverride {
-            fixture_ids: vec![1],
-            target_group_ids: Vec::new(),
-            attribute: "Dimmer".to_string(),
-            video_targets: Vec::new(),
-        };
-        let single = apply_fixture_index_chaser_effect_target_override(
-            request.clone(),
-            &single_override,
-            &snapshot.fixtures,
-        )
-        .unwrap();
-        assert_eq!(single.steps.len(), 2);
-        assert_eq!(single.steps[0].fixture_ids, vec![1]);
-        assert!(single.steps[1].fixture_ids.is_empty());
-        assert!(single.steps[1].target_group_ids.is_empty());
-        assert_eq!(single.steps[1].level, 0);
-        assert_eq!(single.active_step_count, 1);
-        assert_eq!(single.wings, 1);
-
-        let multi_feature_override = EffectTargetOverride {
-            fixture_ids: vec![1, 2],
-            target_group_ids: Vec::new(),
-            attribute: String::new(),
-            video_targets: Vec::new(),
-        };
-        let multi_feature = apply_fixture_index_chaser_effect_target_override(
-            sample_chaser_effect_request(),
-            &multi_feature_override,
-            &snapshot.fixtures,
-        )
-        .unwrap();
-        assert_eq!(multi_feature.features[0].attribute, "Dimmer");
-        assert_eq!(multi_feature.features[1].attribute, "Pan");
-
-        let mut video_override = single_override;
-        video_override.video_targets = vec![sample_video_effect_target(7)];
-        assert!(apply_fixture_index_chaser_effect_target_override(
-            request,
-            &video_override,
-            &snapshot.fixtures
-        )
-        .unwrap_err()
-        .contains("cannot target video"));
-    }
-
-    #[test]
     fn general_chaser_target_override_preserves_step_pattern_levels_and_features() {
         let snapshot = EngineSnapshot {
             fixtures: vec![
@@ -134184,535 +132499,25 @@ f 1 2 3
         }
     }
 
+    /// The `.effect` files in `samples/` are ready-made bodies for these tests.
+    fn sample_effect_preset(name: &str) -> EffectPreset {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples").join(name);
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+    }
+
     #[test]
     fn sample_effect_presets_are_valid_for_phase1_mini_show() {
-        let show: ProjectFile =
-            serde_json::from_str(include_str!("../../../samples/phase1-mini-show.sdc")).unwrap();
-        validate_project_file(&show).unwrap();
-        let group_ids: HashSet<&str> = show
-            .snapshot
-            .fixtures
-            .iter()
-            .flat_map(|fixture| fixture.group_ids.iter().map(String::as_str))
-            .collect();
-        assert!(group_ids.contains("Front"));
-
-        let pulse: EffectPreset =
-            serde_json::from_str(include_str!("../../../samples/front-dimmer-pulse.effect"))
-                .unwrap();
-        validate_effect_preset(&pulse).unwrap();
-        let (pulse_label, pulse_json) = sample_effect_preset_json("pulse").unwrap();
-        assert_eq!(pulse_label, SAMPLE_EFFECT_PRESET_PULSE_LABEL);
-        assert_eq!(pulse_json, SAMPLE_EFFECT_PRESET_PULSE_JSON);
-        assert_eq!(pulse.effect_type, EffectKind::Lfo);
-        assert_eq!(
-            pulse.lfo.as_ref().unwrap().target_group_ids,
-            vec!["Front".to_string()]
-        );
-        assert_eq!(pulse.lfo.as_ref().unwrap().attribute, "Dimmer");
-
-        let shared: EffectPreset =
-            serde_json::from_str(include_str!("../../../samples/front-dimmer-shared.effect"))
-                .unwrap();
-        validate_effect_preset(&shared).unwrap();
-        let (shared_label, shared_json) = sample_effect_preset_json("shared").unwrap();
-        assert_eq!(shared_label, SAMPLE_EFFECT_PRESET_SHARED_LABEL);
-        assert_eq!(shared_json, SAMPLE_EFFECT_PRESET_SHARED_JSON);
-        assert_eq!(shared.effect_type, EffectKind::Lfo);
-        let shared_lfo = shared.lfo.as_ref().unwrap();
-        assert_eq!(shared_lfo.target_group_ids, vec!["Front".to_string()]);
-        assert_eq!(shared_lfo.attribute, "Dimmer");
-        assert!(shared_lfo.video_targets.is_empty());
-        assert_eq!(shared_lfo.period_ms, 1000);
-        assert_eq!(
-            shared_lfo.clock_sync,
-            Some(protocol::EffectClockSync { beats: 2.0 })
-        );
-        assert_eq!(shared_lfo.phase, 0.25);
-
-        let wave: EffectPreset =
-            serde_json::from_str(include_str!("../../../samples/front-dimmer-wave.effect"))
-                .unwrap();
-        validate_effect_preset(&wave).unwrap();
-        let (wave_label, wave_json) = sample_effect_preset_json("wave").unwrap();
-        assert_eq!(wave_label, SAMPLE_EFFECT_PRESET_WAVE_LABEL);
-        assert_eq!(wave_json, SAMPLE_EFFECT_PRESET_WAVE_JSON);
-        assert_eq!(wave.effect_type, EffectKind::Mapping);
-        assert_eq!(
-            wave.mapping.as_ref().unwrap().target_group_ids,
-            vec!["Front".to_string()]
-        );
-        let wave_mapping = wave.mapping.as_ref().unwrap();
-        assert_eq!(wave_mapping.attribute, "Dimmer");
-        assert_eq!(wave_mapping.shape, protocol::LfoShape::Triangle);
-        assert_eq!(
-            wave_mapping.direction,
-            protocol::MappingEffectDirection::Forward
-        );
-        assert_eq!(wave_mapping.fixture_spread, 1.0);
-        assert_eq!(wave_mapping.repetitions, 1.0);
-
-        let flash: EffectPreset =
-            serde_json::from_str(include_str!("../../../samples/front-dimmer-flash.effect"))
-                .unwrap();
-        validate_effect_preset(&flash).unwrap();
-        let (flash_label, flash_json) = sample_effect_preset_json("flash").unwrap();
-        assert_eq!(flash_label, SAMPLE_EFFECT_PRESET_FLASH_LABEL);
-        assert_eq!(flash_json, SAMPLE_EFFECT_PRESET_FLASH_JSON);
-        assert_eq!(flash.effect_type, EffectKind::Lfo);
-        let flash_lfo = flash.lfo.as_ref().unwrap();
-        assert_eq!(flash_lfo.target_group_ids, vec!["Front".to_string()]);
-        assert_eq!(flash_lfo.attribute, "Dimmer");
-        assert_eq!(flash_lfo.shape, protocol::LfoShape::Square);
-        assert_eq!(flash_lfo.period_ms, 125);
-        assert_eq!(
-            flash_lfo.clock_sync,
-            Some(protocol::EffectClockSync { beats: 0.25 })
-        );
-
-        let random: EffectPreset =
-            serde_json::from_str(include_str!("../../../samples/front-dimmer-random.effect"))
-                .unwrap();
-        validate_effect_preset(&random).unwrap();
-        let (random_label, random_json) = sample_effect_preset_json("random").unwrap();
-        assert_eq!(random_label, SAMPLE_EFFECT_PRESET_RANDOM_LABEL);
-        assert_eq!(random_json, SAMPLE_EFFECT_PRESET_RANDOM_JSON);
-        assert_eq!(random.effect_type, EffectKind::Lfo);
-        let random_lfo = random.lfo.as_ref().unwrap();
-        assert_eq!(random_lfo.target_group_ids, vec!["Front".to_string()]);
-        assert_eq!(random_lfo.attribute, "Dimmer");
-        assert_eq!(random_lfo.shape, protocol::LfoShape::Random);
-        assert_eq!(random_lfo.period_ms, 1000);
-        assert_eq!(
-            random_lfo.clock_sync,
-            Some(protocol::EffectClockSync { beats: 1.0 })
-        );
-
-        let perlin: EffectPreset =
-            serde_json::from_str(include_str!("../../../samples/front-dimmer-perlin.effect"))
-                .unwrap();
-        validate_effect_preset(&perlin).unwrap();
-        let (perlin_label, perlin_json) = sample_effect_preset_json("perlin").unwrap();
-        assert_eq!(perlin_label, SAMPLE_EFFECT_PRESET_PERLIN_LABEL);
-        assert_eq!(perlin_json, SAMPLE_EFFECT_PRESET_PERLIN_JSON);
-        assert_eq!(perlin.effect_type, EffectKind::Lfo);
-        let perlin_lfo = perlin.lfo.as_ref().unwrap();
-        assert_eq!(perlin_lfo.target_group_ids, vec!["Front".to_string()]);
-        assert_eq!(perlin_lfo.attribute, "Dimmer");
-        assert_eq!(perlin_lfo.shape, protocol::LfoShape::Perlin);
-        assert_eq!(perlin_lfo.period_ms, 4000);
-        assert_eq!(
-            perlin_lfo.clock_sync,
-            Some(protocol::EffectClockSync { beats: 8.0 })
-        );
-
-        let chase: EffectPreset =
-            serde_json::from_str(include_str!("../../../samples/front-dimmer-chase.effect"))
-                .unwrap();
-        validate_effect_preset(&chase).unwrap();
-        let (chase_label, chase_json) = sample_effect_preset_json("chase").unwrap();
-        assert_eq!(chase_label, SAMPLE_EFFECT_PRESET_CHASE_LABEL);
-        assert_eq!(chase_json, SAMPLE_EFFECT_PRESET_CHASE_JSON);
-        assert_eq!(chase.effect_type, EffectKind::Chaser);
-        let chase_request = chase.chaser.as_ref().unwrap();
-        assert_eq!(
-            chase_request.steps[0].target_group_ids,
-            vec!["Front".to_string()]
-        );
-        assert!(chase_request.steps[1].fixture_ids.is_empty());
-        assert!(chase_request.steps[1].target_group_ids.is_empty());
-        assert_eq!(chase_request.features[0].attribute, "Dimmer");
-        assert_eq!(chase_request.active_step_count, 1);
-        assert_eq!(chase_request.duty_cycle, 0.75);
-        assert_eq!(chase_request.overlap, 0.2);
-        assert_eq!(
-            chase_request.clock_sync,
-            Some(protocol::EffectClockSync { beats: 0.5 })
-        );
-
-        let ball: EffectPreset =
-            serde_json::from_str(include_str!("../../../samples/front-dimmer-ball.effect"))
-                .unwrap();
-        validate_effect_preset(&ball).unwrap();
-        let (ball_label, ball_json) = sample_effect_preset_json("ball").unwrap();
-        assert_eq!(ball_label, SAMPLE_EFFECT_PRESET_BALL_LABEL);
-        assert_eq!(ball_json, SAMPLE_EFFECT_PRESET_BALL_JSON);
-        assert_eq!(ball.effect_type, EffectKind::Mapping);
-        let ball_mapping = ball.mapping.as_ref().unwrap();
-        assert_eq!(ball_mapping.target_group_ids, vec!["Front".to_string()]);
-        assert_eq!(ball_mapping.attribute, "Dimmer");
-        assert_eq!(ball_mapping.shape, protocol::LfoShape::Sine);
-        assert_eq!(
-            ball_mapping.direction,
-            protocol::MappingEffectDirection::Bounce
-        );
-        assert_eq!(ball_mapping.fixture_spread, 1.0);
-        assert_eq!(ball_mapping.repetitions, 1.0);
-        assert_eq!(
-            ball_mapping.clock_sync,
-            Some(protocol::EffectClockSync { beats: 4.0 })
-        );
-
-        let fan: EffectPreset =
-            serde_json::from_str(include_str!("../../../samples/front-pan-fan.effect")).unwrap();
-        validate_effect_preset(&fan).unwrap();
-        let (fan_label, fan_json) = sample_effect_preset_json("fan").unwrap();
-        assert_eq!(fan_label, SAMPLE_EFFECT_PRESET_FAN_LABEL);
-        assert_eq!(fan_json, SAMPLE_EFFECT_PRESET_FAN_JSON);
-        assert_eq!(fan.effect_type, EffectKind::Mapping);
-        let fan_mapping = fan.mapping.as_ref().unwrap();
-        assert_eq!(fan_mapping.target_group_ids, vec!["Front".to_string()]);
-        assert_eq!(fan_mapping.attribute, "Pan");
-        assert_eq!(fan_mapping.shape, protocol::LfoShape::Triangle);
-        assert_eq!(
-            fan_mapping.direction,
-            protocol::MappingEffectDirection::Static
-        );
-        assert_eq!(fan_mapping.fixture_spread, 0.5);
-        assert_eq!(fan_mapping.repetitions, 1.0);
-        assert_eq!(fan_mapping.low, 24576);
-        assert_eq!(fan_mapping.high, 40960);
-        assert_eq!(fan_mapping.clock_sync, None);
-
-        let (circle_label, circle_json) = sample_effect_preset_json("circle").unwrap();
-        assert_eq!(circle_label, SAMPLE_EFFECT_PRESET_CIRCLE_LABEL);
-        assert_eq!(circle_json, SAMPLE_EFFECT_PRESET_CIRCLE_JSON);
-        let circle: EffectPreset = serde_json::from_str(circle_json).unwrap();
-        validate_effect_preset(&circle).unwrap();
-        assert_eq!(circle.effect_type, EffectKind::Move);
-        let circle_move = circle.move_effect.as_ref().unwrap();
-        assert_eq!(circle_move.target_group_ids, vec!["Front".to_string()]);
-        assert_eq!(circle_move.points.len(), 12);
-        assert!(circle_move.closed);
-        assert_eq!(
-            circle_move.interpolation,
-            protocol::MoveInterpolation::Smooth
-        );
-        assert_eq!(
-            circle_move.coordinate_mode,
-            protocol::MoveCoordinateMode::Absolute
-        );
-        assert_eq!(circle_move.center_x, 0.5);
-        assert_eq!(circle_move.center_y, 0.5);
-        assert_eq!(circle_move.size_x, 0.25);
-        assert_eq!(circle_move.size_y, 0.25);
-        assert_eq!(circle_move.period_ms, 2000);
-        assert_eq!(
-            circle_move.clock_sync,
-            Some(protocol::EffectClockSync { beats: 4.0 })
-        );
-        assert_eq!(circle_move.direction, protocol::MoveDirection::Forward);
-        assert_eq!(circle_move.blend_mode, protocol::EffectBlendMode::Override);
-        let circle_bundle = sample_effect_bundle_jsons("circle").unwrap();
-        assert_eq!(circle_bundle, vec![(circle_label, circle_json)]);
-        assert!(sample_effect_preset_json("missing").is_err());
-        assert!(sample_effect_bundle_jsons("missing").is_err());
-    }
-
-    #[test]
-    fn seven_family_effect_library_presets_validate_and_require_colour_targets() {
-        let expected = [
-            (
-                "curve",
-                SAMPLE_EFFECT_PRESET_CURVE_SAW_LABEL,
-                EffectKind::Curve,
-            ),
-            (
-                "spectrum",
-                SAMPLE_EFFECT_PRESET_COLOUR_SPECTRUM_LABEL,
-                EffectKind::Color,
-            ),
-            (
-                "colour-chase",
-                SAMPLE_EFFECT_PRESET_COLOUR_CHASE_LABEL,
-                EffectKind::ColorMapping,
-            ),
-        ];
-        for (id, expected_label, expected_kind) in expected {
-            let (label, json) = sample_effect_preset_json(id).unwrap();
-            assert_eq!(label, expected_label);
-            let preset: EffectPreset = serde_json::from_str(json).unwrap();
-            validate_effect_preset(&preset).unwrap();
-            assert_eq!(preset.effect_type, expected_kind);
+        let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples");
+        let mut checked = 0;
+        for entry in fs::read_dir(samples).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            if name.ends_with(".effect") {
+                validate_effect_preset(&sample_effect_preset(&name))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                checked += 1;
+            }
         }
-
-        assert!(!sample_effect_requires_target("curve"));
-        assert!(sample_effect_requires_target("chase"));
-        assert!(sample_effect_requires_target("front_dimmer_chase"));
-        assert!(sample_effect_requires_target("spectrum"));
-        assert!(sample_effect_requires_target("color-spectrum"));
-        assert!(sample_effect_requires_target("colour-chase"));
-        assert!(sample_effect_requires_target("color-mapping"));
-        assert!(sample_effect_requires_target("circle"));
-        assert!(sample_effect_requires_target("front_move_circle"));
-
-        let target_override = EffectTargetOverride {
-            fixture_ids: vec![42],
-            target_group_ids: Vec::new(),
-            attribute: String::new(),
-            video_targets: Vec::new(),
-        };
-        let (_, spectrum_json) = sample_effect_preset_json("spectrum").unwrap();
-        let spectrum: EffectPreset = serde_json::from_str(spectrum_json).unwrap();
-        validate_effect_target_override_for_preset(&spectrum, &target_override).unwrap();
-        assert!(spectrum.lfo.is_none());
-        assert!(spectrum.position_wave.is_none());
-        let spectrum_request =
-            apply_color_effect_target_override(spectrum.color.unwrap(), &target_override).unwrap();
-        assert_eq!(spectrum_request.fixture_ids, vec![42]);
-        assert_eq!(spectrum_request.stops.len(), 7);
-        assert_eq!(
-            spectrum_request.algorithm,
-            protocol::ColorEffectAlgorithm::Cycle
-        );
-        assert_eq!(
-            spectrum_request.interpolation,
-            protocol::ColorEffectInterpolation::HsvShortest
-        );
-
-        let (_, colour_chase_json) = sample_effect_preset_json("colour-chase").unwrap();
-        let colour_chase: EffectPreset = serde_json::from_str(colour_chase_json).unwrap();
-        validate_effect_target_override_for_preset(&colour_chase, &target_override).unwrap();
-        assert!(colour_chase.lfo.is_none());
-        assert!(colour_chase.position_wave.is_none());
-        assert!(colour_chase.color.is_none());
-        let colour_chase_request = apply_color_mapping_effect_target_override(
-            colour_chase.color_mapping.unwrap(),
-            &target_override,
-        );
-        assert_eq!(colour_chase_request.fixture_ids, vec![42]);
-        assert_eq!(colour_chase_request.frames.len(), 8);
-        assert_eq!(colour_chase_request.width, 8);
-        assert_eq!(colour_chase_request.height, 1);
-        assert_eq!(
-            colour_chase_request.source_kind,
-            protocol::ColorMappingSourceKind::Video
-        );
-        assert_eq!(
-            colour_chase_request.playback_direction,
-            protocol::ColorMappingPlaybackDirection::Forward
-        );
-        assert!(colour_chase_request.cells.is_empty());
-
-        let mut video_target = target_override;
-        video_target.video_targets = vec![sample_video_effect_target(7)];
-        let colour_chase: EffectPreset = serde_json::from_str(colour_chase_json).unwrap();
-        assert!(
-            validate_effect_target_override_for_preset(&colour_chase, &video_target)
-                .unwrap_err()
-                .contains("cannot target video")
-        );
-    }
-
-    #[test]
-    fn embedded_sample_effect_presets_can_retarget_current_effect_target() {
-        let target_override = EffectTargetOverride {
-            fixture_ids: vec![42],
-            target_group_ids: vec!["floor".to_string()],
-            attribute: "ColorRed".to_string(),
-            video_targets: vec![sample_video_effect_target(7)],
-        };
-        validate_effect_target_override(&target_override).unwrap();
-
-        let (_, pulse_json) = sample_effect_preset_json("pulse").unwrap();
-        let pulse: EffectPreset = serde_json::from_str(pulse_json).unwrap();
-        validate_effect_preset(&pulse).unwrap();
-        let pulse_request = apply_lfo_effect_target_override(pulse.lfo.unwrap(), &target_override);
-        validate_lfo_effect_request(&pulse_request).unwrap();
-        assert_eq!(pulse_request.fixture_ids, vec![42]);
-        assert_eq!(pulse_request.target_group_ids, vec!["floor".to_string()]);
-        assert_eq!(pulse_request.attribute, "ColorRed");
-        assert_eq!(
-            pulse_request.video_targets,
-            vec![sample_video_effect_target(7)]
-        );
-        assert_eq!(pulse_request.period_ms, 500);
-        assert_eq!(
-            pulse_request.clock_sync,
-            Some(protocol::EffectClockSync { beats: 1.0 })
-        );
-
-        let (_, shared_json) = sample_effect_preset_json("front_dimmer_shared").unwrap();
-        let shared: EffectPreset = serde_json::from_str(shared_json).unwrap();
-        validate_effect_preset(&shared).unwrap();
-        let shared_request =
-            apply_lfo_effect_target_override(shared.lfo.unwrap(), &target_override);
-        validate_lfo_effect_request(&shared_request).unwrap();
-        assert_eq!(shared_request.fixture_ids, vec![42]);
-        assert_eq!(shared_request.target_group_ids, vec!["floor".to_string()]);
-        assert_eq!(shared_request.attribute, "ColorRed");
-        assert_eq!(
-            shared_request.video_targets,
-            vec![sample_video_effect_target(7)]
-        );
-        assert_eq!(shared_request.period_ms, 1000);
-        assert_eq!(
-            shared_request.clock_sync,
-            Some(protocol::EffectClockSync { beats: 2.0 })
-        );
-        assert_eq!(shared_request.phase, 0.25);
-
-        let (_, flash_json) = sample_effect_preset_json("front_dimmer_flash").unwrap();
-        let flash: EffectPreset = serde_json::from_str(flash_json).unwrap();
-        validate_effect_preset(&flash).unwrap();
-        let flash_request = apply_lfo_effect_target_override(flash.lfo.unwrap(), &target_override);
-        validate_lfo_effect_request(&flash_request).unwrap();
-        assert_eq!(flash_request.fixture_ids, vec![42]);
-        assert_eq!(flash_request.target_group_ids, vec!["floor".to_string()]);
-        assert_eq!(flash_request.attribute, "ColorRed");
-        assert_eq!(
-            flash_request.video_targets,
-            vec![sample_video_effect_target(7)]
-        );
-        assert_eq!(flash_request.shape, protocol::LfoShape::Square);
-        assert_eq!(flash_request.period_ms, 125);
-        assert_eq!(
-            flash_request.clock_sync,
-            Some(protocol::EffectClockSync { beats: 0.25 })
-        );
-
-        let (_, random_json) = sample_effect_preset_json("front-dimmer-random").unwrap();
-        let random: EffectPreset = serde_json::from_str(random_json).unwrap();
-        validate_effect_preset(&random).unwrap();
-        let random_request =
-            apply_lfo_effect_target_override(random.lfo.unwrap(), &target_override);
-        validate_lfo_effect_request(&random_request).unwrap();
-        assert_eq!(random_request.fixture_ids, vec![42]);
-        assert_eq!(random_request.target_group_ids, vec!["floor".to_string()]);
-        assert_eq!(random_request.attribute, "ColorRed");
-        assert_eq!(
-            random_request.video_targets,
-            vec![sample_video_effect_target(7)]
-        );
-        assert_eq!(random_request.shape, protocol::LfoShape::Random);
-        assert_eq!(random_request.period_ms, 1000);
-        assert_eq!(
-            random_request.clock_sync,
-            Some(protocol::EffectClockSync { beats: 1.0 })
-        );
-
-        let (_, perlin_json) = sample_effect_preset_json("front_dimmer_perlin").unwrap();
-        let perlin: EffectPreset = serde_json::from_str(perlin_json).unwrap();
-        validate_effect_preset(&perlin).unwrap();
-        let perlin_request =
-            apply_lfo_effect_target_override(perlin.lfo.unwrap(), &target_override);
-        validate_lfo_effect_request(&perlin_request).unwrap();
-        assert_eq!(perlin_request.fixture_ids, vec![42]);
-        assert_eq!(perlin_request.target_group_ids, vec!["floor".to_string()]);
-        assert_eq!(perlin_request.attribute, "ColorRed");
-        assert_eq!(
-            perlin_request.video_targets,
-            vec![sample_video_effect_target(7)]
-        );
-        assert_eq!(perlin_request.shape, protocol::LfoShape::Perlin);
-        assert_eq!(perlin_request.period_ms, 4000);
-        assert_eq!(
-            perlin_request.clock_sync,
-            Some(protocol::EffectClockSync { beats: 8.0 })
-        );
-
-        let (_, wave_json) = sample_effect_preset_json("wave").unwrap();
-        let wave: EffectPreset = serde_json::from_str(wave_json).unwrap();
-        validate_effect_preset(&wave).unwrap();
-        let wave_request =
-            apply_mapping_effect_target_override(wave.mapping.unwrap(), &target_override);
-        validate_mapping_effect_request(&wave_request).unwrap();
-        assert_eq!(wave_request.fixture_ids, vec![42]);
-        assert_eq!(wave_request.target_group_ids, vec!["floor".to_string()]);
-        assert_eq!(wave_request.attribute, "ColorRed");
-        assert_eq!(wave_request.shape, protocol::LfoShape::Triangle);
-        assert_eq!(
-            wave_request.direction,
-            protocol::MappingEffectDirection::Forward
-        );
-        assert_eq!(wave_request.fixture_spread, 1.0);
-        assert_eq!(wave_request.repetitions, 1.0);
-        assert_eq!(
-            wave_request.clock_sync,
-            Some(protocol::EffectClockSync { beats: 4.0 })
-        );
-
-        let (_, chase_json) = sample_effect_preset_json("front-dimmer-chase").unwrap();
-        let chase: EffectPreset = serde_json::from_str(chase_json).unwrap();
-        validate_effect_preset(&chase).unwrap();
-        assert_eq!(chase.effect_type, EffectKind::Chaser);
-        assert!(chase.position_wave.is_none());
-        let mut first = project_fixture(42, "Floor 1", 0, 1);
-        first.group_ids = vec!["floor".to_string()];
-        let mut second = project_fixture(43, "Floor 2", 0, 10);
-        second.group_ids = vec!["floor".to_string()];
-        let snapshot = EngineSnapshot {
-            fixtures: vec![first, second],
-            ..EngineSnapshot::default()
-        };
-        let light_target_override = EffectTargetOverride {
-            fixture_ids: vec![42],
-            target_group_ids: vec!["floor".to_string()],
-            attribute: "Dimmer".to_string(),
-            video_targets: Vec::new(),
-        };
-        let chase_request = apply_fixture_index_chaser_effect_target_override(
-            chase.chaser.unwrap(),
-            &light_target_override,
-            &snapshot.fixtures,
-        )
-        .unwrap();
-        validate_chaser_effect_request(&chase_request).unwrap();
-        assert_eq!(
-            chase_request
-                .steps
-                .iter()
-                .map(|step| step.fixture_ids.clone())
-                .collect::<Vec<_>>(),
-            vec![vec![42], vec![43]]
-        );
-        assert_eq!(chase_request.features[0].attribute, "Dimmer");
-        assert_eq!(chase_request.active_step_count, 1);
-        assert_eq!(
-            chase_request.clock_sync,
-            Some(protocol::EffectClockSync { beats: 0.5 })
-        );
-
-        let (_, ball_json) = sample_effect_preset_json("front_dimmer_ball").unwrap();
-        let ball: EffectPreset = serde_json::from_str(ball_json).unwrap();
-        validate_effect_preset(&ball).unwrap();
-        let ball_request =
-            apply_mapping_effect_target_override(ball.mapping.unwrap(), &target_override);
-        validate_mapping_effect_request(&ball_request).unwrap();
-        assert_eq!(ball_request.fixture_ids, vec![42]);
-        assert_eq!(ball_request.target_group_ids, vec!["floor".to_string()]);
-        assert_eq!(ball_request.attribute, "ColorRed");
-        assert_eq!(ball_request.shape, protocol::LfoShape::Sine);
-        assert_eq!(
-            ball_request.direction,
-            protocol::MappingEffectDirection::Bounce
-        );
-        assert_eq!(ball_request.fixture_spread, 1.0);
-        assert_eq!(ball_request.repetitions, 1.0);
-        assert_eq!(
-            ball_request.clock_sync,
-            Some(protocol::EffectClockSync { beats: 4.0 })
-        );
-
-        let (_, fan_json) = sample_effect_preset_json("front-pan-fan").unwrap();
-        let fan: EffectPreset = serde_json::from_str(fan_json).unwrap();
-        validate_effect_preset(&fan).unwrap();
-        let fan_request =
-            apply_mapping_effect_target_override(fan.mapping.unwrap(), &target_override);
-        validate_mapping_effect_request(&fan_request).unwrap();
-        assert_eq!(fan_request.fixture_ids, vec![42]);
-        assert_eq!(fan_request.target_group_ids, vec!["floor".to_string()]);
-        assert_eq!(fan_request.attribute, "ColorRed");
-        assert_eq!(fan_request.shape, protocol::LfoShape::Triangle);
-        assert_eq!(
-            fan_request.direction,
-            protocol::MappingEffectDirection::Static
-        );
-        assert_eq!(fan_request.fixture_spread, 0.5);
-        assert_eq!(fan_request.repetitions, 1.0);
-        assert_eq!(fan_request.low, 24576);
-        assert_eq!(fan_request.high, 40960);
-        assert_eq!(fan_request.clock_sync, None);
+        assert!(checked >= 13);
     }
 
     #[test]
@@ -134762,8 +132567,7 @@ f 1 2 3
             .iter()
             .any(|fixture| fixture.id == fixture_id));
 
-        let (_, pulse_json) = sample_effect_preset_json("pulse").unwrap();
-        let pulse: EffectPreset = serde_json::from_str(pulse_json).unwrap();
+        let pulse = sample_effect_preset("front-dimmer-pulse.effect");
         let target_override = EffectTargetOverride {
             fixture_ids: vec![fixture_id],
             target_group_ids: Vec::new(),
@@ -134936,8 +132740,7 @@ f 1 2 3
             std::thread::sleep(Duration::from_millis(25));
         }
 
-        let (_, json) = sample_effect_preset_json("spectrum").unwrap();
-        let mut preset: EffectPreset = serde_json::from_str(json).unwrap();
+        let mut preset = sample_effect_preset("front-colour-spectrum.effect");
         preset.enabled = false;
         let target_override = EffectTargetOverride {
             fixture_ids: vec![fixture_id],
@@ -134945,9 +132748,8 @@ f 1 2 3
             attribute: String::new(),
             video_targets: Vec::new(),
         };
-        validate_effect_target_override_for_preset(&preset, &target_override).unwrap();
         let source_id =
-            add_sample_effect_preset_to_engine(&engine, preset, Some(&target_override)).unwrap();
+            add_effect_preset_to_engine(&engine, preset, Some(&target_override)).unwrap();
         let source = engine
             .snapshot()
             .effects
@@ -134987,7 +132789,7 @@ f 1 2 3
     }
 
     #[test]
-    fn embedded_chaser_sample_expands_group_and_publishes_add_update_duplicate() {
+    fn embedded_chaser_sample_publishes_add_update_duplicate() {
         let engine = EngineHandle::start_for_tests(DmxOutputConfig {
             enabled: false,
             ..DmxOutputConfig::default()
@@ -135028,17 +132830,14 @@ f 1 2 3
             std::thread::sleep(Duration::from_millis(25));
         }
 
-        let (_, json) = sample_effect_preset_json("chase").unwrap();
-        let mut preset: EffectPreset = serde_json::from_str(json).unwrap();
+        let mut preset = sample_effect_preset("front-dimmer-chase.effect");
         preset.enabled = false;
-        let target_override = EffectTargetOverride {
-            fixture_ids: Vec::new(),
-            target_group_ids: vec!["Front".to_string()],
-            attribute: "Dimmer".to_string(),
-            video_targets: Vec::new(),
-        };
-        let source_id =
-            add_sample_effect_preset_to_engine(&engine, preset, Some(&target_override)).unwrap();
+        let steps = &mut preset.chaser.as_mut().unwrap().steps;
+        for (step, fixture_id) in steps.iter_mut().zip([first_id, second_id]) {
+            step.fixture_ids = vec![fixture_id];
+            step.target_group_ids.clear();
+        }
+        let source_id = add_effect_preset_to_engine(&engine, preset, None).unwrap();
         let source = engine
             .snapshot()
             .effects
@@ -135283,8 +133082,7 @@ f 1 2 3
             .iter()
             .any(|fixture| fixture.id == fixture_id));
 
-        let (_, json) = sample_effect_preset_json("front_circle").unwrap();
-        let preset: EffectPreset = serde_json::from_str(json).unwrap();
+        let preset = sample_effect_preset("front-move-circle.effect");
         let effect_id = add_effect_preset_to_engine(&engine, preset, None).unwrap();
 
         snapshot = engine.snapshot();
@@ -137390,14 +135188,11 @@ fn main() {
             import_video_output_bitmap_mask,
             import_gdtf,
             load_gdtf_wheel_media,
-            load_gdtf_model_file,
             download_gdtf_from_url,
             search_gdtf_share,
-            download_gdtf_from_share,
             list_gdtf_fixture_cache,
             cache_gdtf_from_share,
             get_fixture_profile_health,
-            list_verified_fixture_profiles,
             load_verified_fixture_profile,
             repair_fixture_profile,
             create_custom_fixture_profile,
@@ -137411,7 +135206,6 @@ fn main() {
             set_fixture_patch,
             set_fixture_patches,
             set_fixture_limits,
-            set_group_fixture_limits,
             set_fixture_groups,
             get_fixture_groups,
             create_fixture_group,
@@ -137472,7 +135266,6 @@ fn main() {
             get_engine_telemetry_report,
             set_bpm,
             tap_bpm,
-            sync_ableton_link_clock,
             analyze_audio_file,
             select_timeline_audio_clip_file,
             analyze_timeline_audio_clip_path,
@@ -137614,7 +135407,6 @@ fn main() {
             update_timeline_layer,
             remove_timeline_layer,
             reorder_timeline_layers,
-            add_timeline_cue_event,
             set_timeline_cue_event,
             add_timeline_scene_block,
             set_timeline_scene_block,
@@ -137628,26 +135420,21 @@ fn main() {
             set_timeline_video_automation,
             set_timeline_automation_enabled,
             remove_timeline_automation,
-            reconform_timeline_to_bpm,
             set_timeline_playing,
             set_timeline_metronome,
             seek_timeline,
             set_direct_child_timeline_playing,
             seek_direct_child_timeline,
-            seek_timeline_beat,
-            sync_ltc_timecode,
             start_media_asset_operation,
             start_media_asset_availability_operation,
             prepare_local_media_assets,
             prepare_reserved_media_assets,
             cancel_media_asset_operation,
-            inspect_media_asset_availability,
             inspect_reserved_media_asset_availability,
             relink_media_asset,
             prepare_media_asset_relink,
             prepare_reserved_media_asset_relink,
             finalize_prepared_media_asset_relink,
-            commit_prepared_media_asset_relink,
             finalize_prepared_media_assets,
             commit_prepared_media_assets,
             commit_prepared_media_assets_authoritative,
@@ -137681,15 +135468,8 @@ fn main() {
             launch_video_layer_transition_bus_authoritative,
             release_video_layer_transition_bus_authoritative,
             get_video_layer_transition_runtime,
-            commit_prepared_video_file_layer,
-            commit_prepared_still_image_layer,
-            commit_prepared_local_media_layers,
             commit_prepared_bootstrap_vj_show,
-            add_video_file_layer,
-            add_still_image_layer,
-            add_local_media_layers,
             bootstrap_vj_show,
-            refresh_video_layer_metadata,
             add_video_input_layer,
             add_video_generator_layer,
             set_video_layer_generator,
@@ -137708,7 +135488,6 @@ fn main() {
             reset_video_layer_isf_effect,
             set_video_layer_isf_control,
             pulse_video_layer_isf_event,
-            fade_video_layer_opacity,
             launch_video_clip,
             take_video_clip,
             set_auto_lighting_config,
@@ -137735,9 +135514,7 @@ fn main() {
             video_audio_monitor_status,
             add_video_cue_point,
             remove_video_cue_point,
-            set_video_cue_point,
             jump_video_cue_point,
-            jump_video_cue_point_relative,
             set_video_layer_blend_mode,
             set_video_master_opacity,
             set_video_blackout,
@@ -137780,8 +135557,6 @@ fn main() {
             save_node_graph,
             set_node_graph_enabled,
             remove_node_graph,
-            save_node_graph_preset_file,
-            load_node_graph_preset_file,
             set_effect_enabled,
             query_timeline_transport_authority_v1,
             set_timeline_transport_playing_runtime_v1,
@@ -137825,11 +135600,6 @@ fn main() {
             move_effect,
             duplicate_effect,
             remove_effect,
-            save_effect_preset,
-            load_effect_preset,
-            load_effect_preset_for_target,
-            load_sample_effect_preset,
-            load_sample_effect_bundle,
             save_fixture_preset,
             load_fixture_preset,
             load_fixture_preset_for_group,
@@ -137926,8 +135696,6 @@ fn main() {
             get_visualizer_render_payload,
             get_visualizer_external_model_assets,
             get_visualizer_resolved_render_payload,
-            get_visualizer_model_asset_cache_summary,
-            get_video_composition_plans,
             get_video_output_render_plans,
             get_external_video_io_plans,
             get_external_video_transport_status,

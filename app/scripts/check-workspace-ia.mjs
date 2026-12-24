@@ -93,25 +93,29 @@ class Cdp {
 }
 
 // Exercise the canonical modules, including one-time migration and stable IDs.
-async function moduleFromSource(path) {
-  const source = await readFile(new URL(path, import.meta.url), "utf8");
+let uiModesUrl;
+const moduleFromSource = async (path) => import(await moduleUrl(path));
+async function moduleUrl(path) {
+  let source = await readFile(new URL(path, import.meta.url), "utf8");
+  // A module that uses the shared mode table loads the same one this check reads.
+  if (path !== "../src/uiModes.ts") source = source.replaceAll('"./uiModes"', JSON.stringify(uiModesUrl ??= await moduleUrl("../src/uiModes.ts")));
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-  return import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+  return `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
 }
 const modes = await moduleFromSource("../src/uiModes.ts");
 const storage = await moduleFromSource("../src/workspaceLayoutStorage.ts");
 assert.deepEqual(modes.editDomainModes.map(x => x.id), ["edit", "mixer", "live"]);
-// Control keeps at most four tabs. Timeline playback is the fourth and reuses the stable "live" mode id.
-assert.deepEqual(modes.controlDomainModes.map(x => [x.id, x.mode]), [["lighting", "edit"], ["video", "perform"], ["both", "both"], ["timeline", "live"]]);
-assert.ok(modes.controlDomainModes.length <= 4, "Control has at most four tabs");
-assert.deepEqual(modes.controlModes.map(x => x.id), ["edit", "live", "mixer", "both", "perform"], "persisted ControlMode ids are unchanged");
+// Timeline playback reuses the stable "live" mode id. Auto comes last, so Alt+1 to Alt+4 keep their meaning.
+assert.deepEqual(modes.controlDomainModes.map(x => [x.id, x.mode]), [["lighting", "edit"], ["video", "perform"], ["both", "both"], ["timeline", "live"], ["auto", "auto"]]);
+assert.equal(modes.workspaceModeForTabShortcut("touch", "Digit5"), "auto", "Alt+5 selects Control > Auto");
+assert.deepEqual(modes.controlModes.map(x => x.id), ["edit", "live", "mixer", "both", "perform", "auto"], "persisted ControlMode ids are unchanged");
 assert.equal(modes.controlModeForDomain("timeline"), "live");
 assert.equal(modes.controlDomainForMode("live"), "timeline");
 assert.equal(modes.isTimelinePlaybackWorkspace("touch", "live"), true);
 assert.equal(modes.isTimelinePlaybackWorkspace("control", "live"), false, "Edit > Timeline is authoring");
 assert.equal(modes.workspaceModeForTabShortcut("touch", "Digit4"), "live", "Alt+4 selects Control > Timeline");
 assert.equal(modes.workspaceModeForTabShortcut("control", "Digit4"), null, "Edit has only three tabs");
-for (const [mode, domain] of [["perform", "video"], ["both", "both"]]) {
+for (const [mode, domain] of [["perform", "video"], ["both", "both"], ["auto", "auto"]]) {
   const old = { workspace_tab: "control", control_mode: mode, perform_top_split_ratio: .66, perform_lower_split_ratio: .6 };
   const migrated = storage.workspaceLayoutFromUnknown(old);
   assert.equal(migrated.workspace_tab, "touch");
@@ -123,7 +127,7 @@ for (const [mode, domain] of [["perform", "video"], ["both", "both"]]) {
 }
 // Before Task 15 the Control domain was ephemeral and always booted Lighting.
 // A dormant mode saved from Edit must not silently select a new live domain.
-for (const mode of ["edit", "mixer", "live", "perform", "both"]) {
+for (const mode of ["edit", "mixer", "live", "perform", "both", "auto"]) {
   for (const domain of [undefined, "invalid", null]) {
     const legacy = storage.workspaceLayoutFromUnknown({workspace_tab:"touch",control_mode:mode,touch_control_domain:domain});
     assert.equal(legacy.workspace_tab,"touch");
@@ -132,14 +136,14 @@ for (const mode of ["edit", "mixer", "live", "perform", "both"]) {
   }
 }
 // Setup with a dormant Perform/Both Edit mode never reopens a removed Edit desk.
-for (const [mode,domain] of [["perform","video"],["both","both"]]) {
+for (const [mode,domain] of [["perform","video"],["both","both"],["auto","auto"]]) {
   const dormant = storage.workspaceLayoutFromUnknown({workspace_tab:"setup",control_mode:mode});
   assert.equal(dormant.workspace_tab,"setup");
   assert.equal(dormant.control_mode,"edit","Edit never restores Perform/Both");
   assert.equal(dormant.touch_control_domain,domain,"dormant live desk is remembered as the equivalent Control domain");
   assert.deepEqual(storage.workspaceLayoutFromUnknown(dormant),dormant,"dormant migration is idempotent");
 }
-for (const [mode,domain] of [["perform","video"],["both","both"]]) {
+for (const [mode,domain] of [["perform","video"],["both","both"],["auto","auto"]]) {
   const current = storage.workspaceLayoutFromUnknown({workspace_tab:"touch",control_mode:mode,touch_control_domain:domain});
   assert.equal(current.workspace_tab,"touch");
   assert.equal(current.control_mode,mode);
@@ -209,8 +213,8 @@ try {
   };
   for (const {locale,width,height} of [{locale:"ja",width:1366,height:768},{locale:"en",width:1920,height:1080}]) {
     for (const workspace of ["control", "touch"]) {
-      const tabs = workspace === "control" ? ["edit", "mixer", "live"] : ["lighting", "video", "both", "timeline"];
-      const labels = locale === "ja" ? (workspace === "control" ? ["\u7167\u660e", "\u6620\u50cf", "\u30bf\u30a4\u30e0\u30e9\u30a4\u30f3"] : ["\u7167\u660e", "\u6620\u50cf", "\u4e21\u65b9", "\u30bf\u30a4\u30e0\u30e9\u30a4\u30f3"]) : (workspace === "control" ? ["Lighting", "Video", "Timeline"] : ["Lighting", "Video", "Both", "Timeline"]);
+      const tabs = workspace === "control" ? ["edit", "mixer", "live"] : ["lighting", "video", "both", "timeline", "auto"];
+      const labels = locale === "ja" ? (workspace === "control" ? ["\u7167\u660e", "\u6620\u50cf", "\u30bf\u30a4\u30e0\u30e9\u30a4\u30f3"] : ["\u7167\u660e", "\u6620\u50cf", "\u4e21\u65b9", "\u30bf\u30a4\u30e0\u30e9\u30a4\u30f3", "\u81ea\u52d5"]) : (workspace === "control" ? ["Lighting", "Video", "Timeline"] : ["Lighting", "Video", "Both", "Timeline", "Auto"]);
       for (const tab of tabs) {
         currentStep = `${workspace}/${tab}/${locale}:start`; console.log(currentStep);
         if (workspace === "control" && tab === "edit") {
@@ -269,11 +273,11 @@ try {
           // Same transport/cue contract as the top bar: GO and Back live in both and are enabled together.
           assert.equal(await cdp.evaluate("document.querySelector('[data-playback-action=go]').disabled === document.querySelector('[data-global-operator-action=go]').disabled && document.querySelector('[data-playback-action=back]').disabled === document.querySelector('[data-global-operator-action=back]').disabled"),true,"playback GO/Back enabled state matches the top-bar GO/Back");
           assert.equal(await cdp.evaluate("document.querySelectorAll('[data-playback-action=go]').length"),1);
-          assert.equal(await cdp.evaluate("[...document.querySelectorAll('[data-control-domain-navigation] [role=tab]')].length"),4,"Control keeps at most four tabs");
+          assert.equal(await cdp.evaluate("[...document.querySelectorAll('[data-control-domain-navigation] [role=tab]')].length"),5,"Control shows its five tabs");
         } else if (tab === "video") {
           assert.equal(await cdp.evaluate("document.querySelectorAll('[data-video-perform-layout]').length"),1,"Control Video owns the single Perform desk");
           await cdp.evaluate("document.querySelector('[data-control-domain=video]').focus()");
-          for (const [key, domain] of [["ArrowRight","both"],["ArrowLeft","video"],["Home","lighting"],["End","timeline"],["ArrowRight","lighting"],["ArrowLeft","timeline"],["ArrowLeft","both"],["ArrowLeft","video"]]) {
+          for (const [key, domain] of [["ArrowRight","both"],["ArrowLeft","video"],["Home","lighting"],["End","auto"],["ArrowRight","lighting"],["ArrowLeft","auto"],["ArrowLeft","timeline"],["ArrowLeft","both"],["ArrowLeft","video"]]) {
             await cdp.key(key);
             await waitFor(()=>cdp.evaluate(`document.activeElement?.getAttribute('data-control-domain') === '${domain}' && document.activeElement?.getAttribute('aria-selected') === 'true'`), `Control tab ${key} selects and focuses ${domain} while Perform is mounted`);
           }
@@ -294,6 +298,8 @@ try {
           await cdp.evaluate("document.querySelector('[data-control-domain=video]').focus()");
           await cdp.key("3","Digit3",51);
           assert.equal(await cdp.evaluate("document.activeElement?.getAttribute('data-video-perform-cell-index')"),"2","closing nested live tools restores row-key launch");
+        } else if (tab === "auto") {
+          assert.equal(await cdp.evaluate("document.querySelectorAll('.autoPanel').length"),1,"Control Auto owns the sound-driven lights and video");
         } else if (tab === "both") {
           assert.equal(await cdp.evaluate("document.querySelectorAll('.controlBothPanel').length"),1,"Control Both owns exactly one combined overview");
           assert.equal(await cdp.evaluate("document.querySelectorAll('.touchBothLivePanel').length"),0,"retired duplicate Both surface is unmounted");

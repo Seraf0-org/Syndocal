@@ -1258,23 +1258,28 @@ mod tests {
     fn desk_operations_are_admitted_only_by_their_own_exact_grant() {
         const REQUEST: &str = "c042c186-92ea-4b39-9115-05042bc65785";
         let service = service();
-        let challenge = service.begin_pairing("desk").unwrap();
-        let incarnation = service
-            .approve_pairing(&challenge.challenge_id, &challenge.challenge)
-            .unwrap()
-            .principal_incarnation;
-        let admit = |operation: &str| {
+        let pair = |client: &str| {
+            let challenge = service.begin_pairing(client).unwrap();
+            service
+                .approve_pairing(&challenge.challenge_id, &challenge.challenge)
+                .unwrap()
+                .principal_incarnation
+        };
+        let incarnation = pair("desk");
+        let reader_incarnation = pair("reader");
+        let admit_as = |client: &str, incarnation, operation: &str| {
             service.authorize_bridge_request(
-                "desk",
+                client,
                 incarnation,
                 "operator.execute",
                 &serde_json::json!({"operation": operation, "args": {}}),
                 REQUEST,
             )
         };
-        let grant = |operation: &str, capability| {
+        let admit = |operation: &str| admit_as("desk", incarnation, operation);
+        let grant_to = |client: &str, incarnation, operation: &str, capability| {
             service.grant(
-                "desk",
+                client,
                 incarnation,
                 AgentGrant::new(
                     AdapterKind::ExternalMcp,
@@ -1285,20 +1290,29 @@ mod tests {
                 .unwrap(),
             )
         };
+        let grant =
+            |operation: &str, capability| grant_to("desk", incarnation, operation, capability);
         // A client that was never promoted cannot run one, granted or not.
         assert!(admit("cue.trigger").is_err());
         let _ = grant("cue.trigger", AgentCapability::Live);
         assert!(admit("cue.trigger").is_err());
         service.promote("desk", incarnation).unwrap();
+        service.promote("reader", reader_incarnation).unwrap();
         for (operation, risk) in crate::agent_operator_operations::OPERATIONS {
             if *operation != "cue.trigger" {
                 assert_eq!(admit(operation).unwrap_err(), "agent_missing_grant");
             }
             // A read grant under the same name is not enough either.
-            let _ = grant(operation, AgentCapability::Read);
-            if *operation != "cue.trigger" {
-                assert!(admit(operation).is_err(), "{operation} ran on a read grant");
-            }
+            let _ = grant_to(
+                "reader",
+                reader_incarnation,
+                operation,
+                AgentCapability::Read,
+            );
+            assert!(
+                admit_as("reader", reader_incarnation, operation).is_err(),
+                "{operation} ran on a read grant"
+            );
             let capability = match risk {
                 OperationRisk::R0 => AgentCapability::Read,
                 OperationRisk::R1 => AgentCapability::Runtime,

@@ -310,6 +310,7 @@ fn import_bytes(bytes: &[u8], path_label: &str) -> Result<DvcImportOutcome, Stri
 
     let mut snapshot = EngineSnapshot {
         group_colors: BTreeMap::new(),
+        auto_lighting: Default::default(),
         ..EngineSnapshot::default()
     };
     snapshot.fixtures = fixtures;

@@ -475,9 +475,6 @@
 }
 
 @container (max-width: 680px) {
-  .timelineCueAudioEditorBody {
-    grid-template-columns: 1fr;
-  }
 
   .timelinePerformanceEditor .timelinePhaseRow {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -635,8 +632,7 @@
   white-space: nowrap;
 }
 
-.ioConnectionState i,
-.ioStatusDot {
+.ioConnectionState i {
   display: inline-block;
   flex: 0 0 auto;
   width: 8px;
@@ -646,27 +642,19 @@
   background: var(--theme-key-hover);
 }
 
-.ioConnectionState.ok i,
-.ioStatusDot.ok {
+.ioConnectionState.ok i {
   border-color: #5ba877;
   background: #4c966d;
 }
 
-.ioConnectionState.ready i,
-.ioStatusDot.ready {
+.ioConnectionState.ready i {
   border-color: #b89643;
   background: #8a7337;
 }
 
-.ioConnectionState.warn i,
-.ioStatusDot.warn {
+.ioConnectionState.warn i {
   border-color: #d1a64b;
   background: #a57824;
-}
-
-.ioStatusDot.bad {
-  border-color: #c66359;
-  background: #a54840;
 }
 
 .ioConnectionControls {
@@ -880,14 +868,6 @@ input,
 select,
 textarea {
   font: inherit;
-}
-
-.buttonLink {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 10px;
-  text-decoration: none;
 }
 
 input,
@@ -1996,40 +1976,15 @@ h3 {
   line-height: 1;
 }
 
-@media (max-width: 1520px) {
-  .jitterMetric,
-  .bytesMetric {
-    display: none;
-  }
-}
-
 @media (max-width: 1180px) {
   .topbar {
     grid-template-columns: minmax(230px, 0.8fr) minmax(120px, 0.42fr) minmax(260px, 1fr);
-  }
-
-  .tickMetric,
-  .outputMetric {
-    display: none;
   }
 
   .workspaceTabs button {
     min-width: 62px;
     padding: 0 6px;
   }
-}
-
-.projectFile {
-  max-width: min(240px, 34vw);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.projectFile.dirty {
-  border: 1px solid #6c5d2e;
-  background: var(--theme-raised);
-  color: #f2c14e;
 }
 
 .healthBadge {
@@ -2167,7 +2122,6 @@ h3 {
 }
 
 .beatClockPill b,
-.inlineBeatMeter,
 .beatMeterTrack {
   position: relative;
   display: block;
@@ -2182,7 +2136,6 @@ h3 {
 }
 
 .beatClockPill i,
-.inlineBeatMeter b,
 .beatMeterTrack i {
   display: block;
   height: 100%;
@@ -2505,13 +2458,6 @@ h3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.controlBothOutputTruth {
-  align-self: center;
-  margin-left: auto;
-  color: var(--muted, var(--theme-dim));
-  font-size: var(--fs-text);
-}
-
 .controlBothOutputs {
   display: flex;
   flex-wrap: wrap;
@@ -2531,6 +2477,165 @@ h3 {
   }
 }
 
+.layoutControl.controlModeAuto {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.layoutControl.controlModeAuto .autoPanel {
+  grid-column: 1 / -1;
+  order: 0;
+}
+
+.autoPanel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Two columns read top to bottom: what is heard, what the lights do with it. */
+.autoPanelBody {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-areas: "sound sound" "lighting links" "lighting video";
+  grid-template-rows: auto auto 1fr;
+  gap: 10px;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+}
+.autoPanelSound { grid-area: sound; }
+.autoPanelLighting { grid-area: lighting; }
+.autoPanelLinks { grid-area: links; }
+.autoPanelVideo { grid-area: video; }
+
+.autoPanelCard {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--theme-line-strong);
+  border-radius: 8px;
+  background: var(--theme-panel);
+}
+.autoPanelCard > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.autoPanelCard h3,
+.autoPanelCard h4 { margin: 0; font-size: var(--fs-text); }
+
+.autoPanel button,
+.autoPanel select,
+.autoPanel input[type="range"] { min-height: 44px; }
+
+.autoPanelState {
+  padding: 4px 12px;
+  border: 1px solid var(--theme-line-strong);
+  border-radius: 999px;
+  color: var(--theme-dim);
+  font-size: var(--fs-text);
+  font-weight: 700;
+}
+.autoPanelState.active { border-color: var(--theme-ok); color: var(--theme-ok); }
+.autoPanelState.waiting { border-color: var(--theme-warn); color: var(--theme-warn); }
+
+.autoPanelActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.autoPanelActions > button { min-width: 88px; }
+.autoPanelLevels { display: flex; }
+.autoPanelLevels > button { border-radius: 0; margin-left: -1px; }
+.autoPanelNow { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 4px 24px; margin: 0; }
+.autoPanelNow > div { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.autoPanelNow dt { color: var(--theme-dim); font-size: var(--fs-text); }
+.autoPanelNow dd { margin: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+
+.autoPanelPools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.autoPanelPool {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--theme-line);
+  border-radius: 6px;
+}
+.autoPanelPool.heard { border-color: var(--theme-ok); box-shadow: inset 0 3px 0 var(--theme-ok); }
+.autoPanelPool > ul,
+.autoPanelLinkList { display: grid; align-content: start; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.autoPanelPool > ul { max-height: 260px; overflow-y: auto; }
+.autoPanelPool li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  padding-left: 8px;
+  border-radius: 4px;
+  background: var(--ui-surface-control);
+}
+.autoPanelPool li.current { box-shadow: inset 3px 0 0 var(--theme-ok); }
+.autoPanelPool li.unusable { box-shadow: inset 3px 0 0 var(--theme-warn); }
+.autoPanelPool li > span { display: grid; min-width: 0; }
+.autoPanelPool li > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.autoPanelPool li small { color: var(--theme-warn); font-size: var(--fs-control); }
+.autoPanel li.autoPanelEmpty { display: block; padding: 6px 0; background: none; color: var(--theme-dim); font-size: var(--fs-text); }
+.autoPanelRemove { width: 44px; padding: 0; border: 0; background: none; font-size: 18px; }
+
+.autoPanelSettings,
+.autoPanelLinkForm { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; gap: 8px; }
+.autoPanelSettings > label,
+.autoPanelLinkForm > label { display: grid; gap: 4px; min-width: 0; font-size: var(--fs-text); }
+.autoPanel label.autoPanelCheck { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: var(--fs-text); }
+.autoPanelGroups { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; padding: 0 8px; border: 1px solid var(--theme-line); border-radius: 6px; }
+.autoPanelGroups > legend { padding: 0 6px; color: var(--theme-dim); font-size: var(--fs-text); }
+
+.autoPanelLinkList { max-height: 220px; overflow-y: auto; }
+.autoPanelLinkList li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 56px 44px;
+  align-items: center;
+  gap: 6px;
+  padding-left: 8px;
+  border-radius: 4px;
+  background: var(--ui-surface-control);
+}
+.autoPanelLinkList li.off .autoPanelLinkName { color: var(--theme-dim); }
+.autoPanelLinkList meter { width: 100%; }
+.autoPanelLinkName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.autoPanelLinkName small { display: block; color: var(--theme-dim); font-size: var(--fs-control); }
+.autoPanelNoSound { color: var(--theme-warn); }
+
+.autoPanelTempo { font-size: var(--fs-text); }
+.autoPanelTempo small { margin-left: 16px; color: var(--theme-dim); font-size: var(--fs-control); }
+.autoPanel .autoPanelCheck input { flex: none; width: 18px; min-height: 0; height: 18px; }
+.autoPanelLevels > button { padding: 0 14px; }
+
+/* The strips are packed for the Video pane; here the same controls have room. */
+.autoPanel .liveAudioInputBar { border: 0; background: none; padding: 0; }
+.autoPanel .liveAudioInputBar > .liveAudioConfigControls,
+.autoPanel .liveAudioInputBar > .liveAudioTelemetry:not(.liveAudioSafetyMessage),
+.autoPanel .liveAudioMeters > span,
+.autoPanel .autoVjIdentity > small,
+.autoPanel .autoVjStrip > label.autoVjSeed:not(.autoVjAvoidRepeat) { display: none; }
+.autoPanel .liveAudioInputControls { grid-template-columns: minmax(0, 1fr) 44px 72px; align-items: end; }
+.autoPanel .liveAudioInputControls button { width: 100%; min-width: 0; min-height: 44px; height: 44px; font-size: var(--fs-text); }
+.autoPanel .autoVjStrip { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; height: auto; max-height: none; padding: 8px; overflow: visible; }
+.autoPanel .autoVjIdentity { border: 0; min-width: 72px; min-height: 44px; }
+.autoPanel .autoVjStrip > button { width: 88px; }
+.autoPanel .autoVjStrip > label:not(.autoVjAvoidRepeat) { display: grid; flex: 1 1 110px; gap: 4px; }
+.autoPanel .autoVjStrip > label:not(.autoVjAvoidRepeat) > span { position: static; width: auto; height: auto; clip-path: none; font-size: var(--fs-text); }
+.autoPanel .autoVjEligiblePicker { flex: 1 1 130px; }
+.autoPanel .autoVjAvoidRepeat { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.autoPanel .autoVjAvoidRepeat input { width: 18px; min-height: 0; height: 18px; }
+.autoPanel .autoVjReadout { flex: 1 1 100%; min-height: 32px; }
+.autoPanel .autoVjEligiblePicker > div { top: 48px; }
+.autoPanel :is(.autoVjStrip > button, .autoVjStrip > label select, .autoVjEligiblePicker > summary, .autoVjEligiblePicker > div > button) {
+  min-height: 44px;
+  height: 44px;
+  padding: 0 10px;
+  font-size: var(--fs-text);
+}
+
+@media (max-width: 1100px) {
+  .autoPanelBody { grid-template-columns: minmax(0, 1fr); grid-template-areas: "sound" "lighting" "links" "video"; grid-template-rows: none; }
+}
+
 .layoutControl.controlModeLive {
   grid-template-columns: minmax(760px, 1fr);
 }
@@ -2538,7 +2643,6 @@ h3 {
 .layoutControl.controlModeLive .videoControlPanel,
 .layoutControl.controlModeLive .output,
 .layoutControl.controlModeLive .fixtureEditSurface,
-.layoutControl.controlModeLive .effectEditor,
 .layoutControl.controlModeLive .rawMonitor {
   display: none;
 }
@@ -2946,11 +3050,6 @@ h3 {
 
 .touchSceneButton.next {
   border-color: #5f9ddc;
-}
-
-.touchSceneButton.firstMatch {
-  border-color: #5dd64c;
-  box-shadow: inset 0 0 0 1px rgba(93, 214, 76, 0.42);
 }
 
 .touchSceneButton em {
@@ -3595,8 +3694,7 @@ h3 {
 
   button,
   input,
-  select,
-  .buttonLink {
+  select {
     min-height: 30px;
   }
 
@@ -3620,7 +3718,6 @@ h3 {
 }
 
 .app .layoutTouch > .touchSurfacePanel button,
-.app .layoutTouch > .touchSurfacePanel .buttonLink,
 .app .layoutTouch > .touchSurfacePanel input:not([type="checkbox"]),
 .app .layoutTouch > .touchSurfacePanel select {
   min-width: 48px;
@@ -4364,34 +4461,6 @@ h3 {
   font-size: var(--fs-control);
 }
 
-.timelineCueAudioEditorBody {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  border-top: 1px solid var(--theme-line);
-  padding: 8px;
-}
-
-.timelineCueAudioEditorBody > label {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-}
-
-.timelineCueAudioEditorBody > button {
-  min-height: 44px;
-}
-
-.timelineCueAudioEditorBody > output,
-.timelineCueAudioEditorBody > p {
-  grid-column: 1 / -1;
-  margin: 0;
-}
-
-.timelineCueAudioAuthority {
-  color: var(--theme-muted);
-}
-
 .timelinePhaseEditor {
   min-width: 0;
   border: 1px solid var(--theme-line);
@@ -4612,7 +4681,6 @@ h3 {
 }
 
 .timelineOverviewLayered .timelineLayerSectionHeader strong,
-.timelineOverviewLayered .timelineLayerSectionHeader .timelineLayerSectionCount,
 .timelineOverviewLayered .timelineLayerSectionHeader .timelineAudioClipAdd {
   display: none;
 }
@@ -4649,7 +4717,6 @@ h3 {
   background: var(--theme-key);
 }
 
-.timelineOverviewLayered .timelineUserLaneGutter .timelineLaneGutterNumber,
 .timelineOverviewLayered .timelineUserLaneGutter [data-timeline-layer-number] {
   color: var(--theme-text);
   font-size: var(--fs-text);
@@ -4657,13 +4724,8 @@ h3 {
   font-weight: 400;
 }
 
-.timelineOverviewLayered .timelineUserLaneGutter .timelineLaneGutterActions {
-  display: contents;
-}
-
 .timelineOverviewLayered .timelineUserLaneGutter .timelineLaneGutterName,
-.timelineOverviewLayered .timelineUserLaneGutter .timelineLaneGutterCount,
-.timelineOverviewLayered .timelineUserLaneGutter .timelineLaneSolo {
+.timelineOverviewLayered .timelineUserLaneGutter .timelineLaneGutterCount {
   display: none;
 }
 
@@ -4724,11 +4786,8 @@ h3 {
 }
 
 .timelineSceneBlockBody,
-.timelineMarker.sceneBlock.hasBands .timelineSceneBlockBody,
 .timelineMarker.sceneBlock.lighting .timelineSceneBlockBody,
-.timelineMarker.sceneBlock.lighting.hasBands .timelineSceneBlockBody,
-.timelineMarker.sceneBlock.video .timelineSceneBlockBody,
-.timelineMarker.sceneBlock.video.hasBands .timelineSceneBlockBody {
+.timelineMarker.sceneBlock.video .timelineSceneBlockBody {
   fill: var(--identity, #4d91cd);
   fill-opacity: 0.98;
   stroke: #050505;
@@ -5597,9 +5656,6 @@ progress {
 }
 
 /* T16: full-width FX family chooser and authored-value previews. */
-.layoutControl.controlModeEdit .faders.editDesk-effects > .effectEditor {
-  grid-template-rows: 39px 54px minmax(0, 1fr);
-}
 
 .effectFamilyChooser {
   display: grid;
@@ -5667,7 +5723,6 @@ progress {
   overflow-wrap: anywhere;
 }
 
-.effectActualWavePreview,
 .effectGraphicalPreview {
   display: grid;
   grid-template-columns: minmax(72px, 1fr) auto;
@@ -5681,12 +5736,6 @@ progress {
   overflow: hidden;
 }
 
-.effectActualWavePreview {
-  grid-template-columns: minmax(110px, 1fr) auto;
-  min-height: 48px;
-}
-
-.effectActualWavePreview svg,
 .effectGraphicalCurve {
   display: block;
   width: 100%;
@@ -5695,14 +5744,12 @@ progress {
   overflow: hidden;
 }
 
-.effectActualWavePreview svg line,
 .effectGraphicalCurve line {
   stroke: #30373c;
   stroke-width: 0.7;
   vector-effect: non-scaling-stroke;
 }
 
-.effectActualWavePreview svg path,
 .effectGraphicalCurve path {
   fill: none;
   stroke: #e59a5d;
@@ -5778,7 +5825,6 @@ progress {
   white-space: normal;
 }
 
-.effectActualWavePreview > span,
 .effectGraphicalReadout {
   display: grid;
   align-content: center;
@@ -5791,7 +5837,6 @@ progress {
   white-space: nowrap;
 }
 
-.effectActualWavePreview > span b,
 .effectGraphicalReadout b {
   color: var(--theme-text);
   font-size: var(--fs-text);
@@ -5876,25 +5921,6 @@ progress {
 .effectGraphicalChaser i.active {
   border-color: #af7540;
   background: #e59a5d;
-}
-
-.effectMetaChip.value {
-  border-color: #4b7040;
-  color: #bce5af;
-}
-
-.effectMetaChip.curve {
-  border-color: #745d35;
-  color: #f0cb83;
-}
-
-.effectMetaChip.mapping {
-  border-color: #4f8b78;
-  color: #9ee1ca;
-}
-
-.effectListRows .effectGraphicalPreview {
-  width: 100%;
 }
 
 .moveEffectPointGhost circle {
@@ -6144,10 +6170,6 @@ progress {
   color: var(--theme-text);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.inlineBeatMeter {
-  height: 5px;
 }
 
 .liveTransportGrid {
@@ -6446,57 +6468,6 @@ progress {
   line-height: 1.15;
   overflow-wrap: anywhere;
   white-space: normal;
-}
-
-.patchActionRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-}
-
-.patchFreeSummary {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 3px 8px;
-  min-height: 46px;
-  border: 1px solid var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-bg);
-  padding: 7px 8px;
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
-.patchFreeSummary strong {
-  color: var(--theme-text);
-  text-align: right;
-}
-
-.patchFreeSummary small {
-  grid-column: 1 / -1;
-  color: var(--theme-dim);
-}
-
-.inlineToggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  margin: 0;
-  border: 1px solid var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-panel);
-  padding: 0 9px;
-  color: var(--theme-muted);
-  font-size: var(--fs-control);
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-.inlineToggle input {
-  width: 16px;
-  min-height: 16px;
 }
 
 .presetRow {
@@ -7186,8 +7157,7 @@ progress {
 
 .profileFunctionRow strong,
 .profileFunctionRow span,
-.profileFunctionRow small,
-.profileFunctionMore {
+.profileFunctionRow small {
   min-width: 0;
   color: var(--theme-dim);
   overflow: hidden;
@@ -7317,44 +7287,6 @@ progress {
   gap: 5px;
 }
 
-.presetSnapshotRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 8px;
-  min-width: 0;
-  border: 1px solid var(--theme-line);
-  border-radius: 4px;
-  background: var(--theme-bg);
-  padding: 5px 6px;
-}
-
-.presetSnapshotRow strong,
-.presetSnapshotRow span,
-.presetSnapshotRow small,
-.presetSnapshotMore {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.presetSnapshotRow strong {
-  color: var(--theme-text);
-}
-
-.presetSnapshotRow span {
-  color: var(--theme-dim);
-}
-
-.presetSnapshotRow small {
-  grid-column: 1 / -1;
-  color: #5dd64c;
-}
-
-.presetSnapshotMore {
-  color: var(--theme-dim);
-}
-
 .profile span,
 .fixture span,
 .fixture small,
@@ -7431,42 +7363,6 @@ progress {
   color: var(--theme-dim);
   font-size: var(--fs-text);
   font-weight: 400;
-}
-
-.groupBulkAssign {
-  display: grid;
-  grid-template-columns: 92px minmax(130px, 1fr) auto auto;
-  align-items: end;
-  gap: 8px;
-  border: 1px solid var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-bg);
-  padding: 8px;
-}
-
-.groupBulkAssign label {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
-.groupBulkAssign select,
-.groupBulkAssign input {
-  width: 100%;
-}
-
-.groupBulkAssign button {
-  min-height: 31px;
-  padding-inline: 9px;
-  white-space: nowrap;
-}
-
-@media (max-width: 980px) {
-  .groupBulkAssign {
-    grid-template-columns: 1fr;
-  }
 }
 
 .groupChip {
@@ -7965,10 +7861,6 @@ progress {
   gap: 8px;
   background: var(--theme-panel);
   border-color: var(--theme-line);
-}
-
-.deferred3d {
-  display: none;
 }
 
 .mappingGroupStrip {
@@ -9961,14 +9853,6 @@ progress {
   cursor: grabbing;
 }
 
-.heightStage {
-  cursor: ns-resize;
-}
-
-.heightStage.dragging {
-  cursor: grabbing;
-}
-
 .stageFloor {
   fill: var(--theme-bg);
 }
@@ -11324,38 +11208,6 @@ progress {
   grid-template-rows: minmax(0, 1fr);
 }
 
-.positionToolTabs {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  min-width: 0;
-  border-bottom: 1px solid var(--theme-line);
-  background: var(--theme-bg);
-}
-
-.positionToolTabs button {
-  min-width: 0;
-  min-height: 28px;
-  border: 0;
-  border-radius: 0;
-  background: var(--theme-panel);
-  color: var(--theme-dim);
-  padding: 0 8px;
-  font-size: var(--fs-control);
-}
-
-.positionToolTabs button.active {
-  background: var(--theme-key);
-  color: var(--theme-text);
-  box-shadow: inset 0 -2px 0 var(--ray-accent);
-}
-
-.positionToolTabs button:disabled {
-  background: var(--theme-panel);
-  color: var(--theme-dim);
-  opacity: 1;
-}
-
 .positionToolPane {
   display: grid;
   align-content: start;
@@ -11604,8 +11456,7 @@ progress {
   align-items: end;
 }
 
-.controlLimitRow label,
-.controlMovementLimitFields label {
+.controlLimitRow label {
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -11613,36 +11464,9 @@ progress {
   font-size: var(--fs-text);
 }
 
-.controlMovementLimitFields label,
-.controlLimitToggleRow label {
-  white-space: nowrap;
-}
-
-.controlLimitRow input,
-.controlMovementLimitFields input {
+.controlLimitRow input {
   min-width: 0;
   height: 28px;
-}
-
-.controlMovementLimitEditor {
-  display: grid;
-  grid-template-columns: minmax(118px, 0.75fr) minmax(0, 1.25fr);
-  gap: 8px;
-}
-
-.controlMovementLimitMap {
-  width: min(100%, 220px);
-}
-
-.controlMovementLimitFields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.controlLimitToggleRow label {
-  min-height: 28px;
-  font-size: var(--fs-text);
 }
 
 @container (max-width: 480px) {
@@ -11653,15 +11477,6 @@ progress {
   .positionToolPane .positionDirectGrid label:last-child {
     grid-column: 1 / -1;
   }
-
-  .controlMovementLimitEditor {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.controlLimitActions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(110px, 1fr));
 }
 
 .positionFavoritePanel {
@@ -12633,46 +12448,6 @@ progress {
   padding: 0;
 }
 
-.groupControlCoverage {
-  display: grid;
-  gap: 2px;
-  min-width: 180px;
-  max-width: 100%;
-  border: 1px solid rgba(157, 205, 247, 0.28);
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.18);
-  padding: 5px 7px;
-}
-
-.groupControlCoverage strong,
-.groupControlCoverage span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.groupControlCoverage strong {
-  color: var(--theme-text);
-  font-size: var(--fs-text);
-}
-
-.groupControlCoverage span {
-  color: #9dcdf7;
-  font-size: var(--fs-text);
-}
-
-.groupControlCoverage.ok {
-  border-color: rgba(93, 214, 76, 0.42);
-}
-
-.groupControlCoverage.warn {
-  border-color: rgba(242, 193, 78, 0.58);
-}
-
-.groupControlCoverage.warn span {
-  color: #f2c14e;
-}
-
 .groupSubmasterControl span {
   text-align: right;
 }
@@ -12703,53 +12478,8 @@ input[type="color"] {
   padding: 0;
 }
 
-.faderFunctionBands {
-  position: relative;
-  width: 100%;
-  height: 12px;
-  overflow: hidden;
-  border: 1px solid var(--theme-line);
-  border-radius: 999px;
-  background: var(--theme-bg);
-}
-
-.faderFunctionBands button {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  min-width: 2px;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-  opacity: 0.82;
-}
-
-.faderFunctionBands button:hover {
-  opacity: 1;
-  box-shadow: 0 0 0 1px #d6dfeb inset;
-}
-
-.faderFunctionBands button.active {
-  opacity: 1;
-  box-shadow:
-    0 0 0 1px #ffffff inset,
-    0 0 8px rgba(93, 214, 76, 0.78);
-}
-
 .fader strong {
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.faderFunctionName {
-  max-width: 100%;
-  border: 1px solid rgba(93, 214, 76, 0.55);
-  border-radius: 999px;
-  background: rgba(93, 214, 76, 0.12);
-  padding: 2px 7px;
-  color: var(--theme-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -13086,31 +12816,6 @@ input[type="color"] {
   color: var(--theme-dim);
 }
 
-.cueSearchRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  gap: 8px;
-  align-items: end;
-}
-
-.cueSearchRow label {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
-.cueSearchRow input {
-  min-width: 0;
-}
-
-.cueSearchRow span {
-  align-self: center;
-  color: var(--theme-dim);
-  white-space: nowrap;
-}
-
 .cueForm {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 84px 100px minmax(126px, 0.45fr) minmax(116px, auto);
@@ -13243,10 +12948,6 @@ input[type="color"] {
 .cuePreviewFixture:focus circle {
   stroke: #5f9ddc;
   stroke-width: 1.2;
-}
-
-.cuePreviewBeam {
-  pointer-events: none;
 }
 
 .cuePreviewLists {
@@ -13409,11 +13110,6 @@ input[type="color"] {
   background: var(--theme-panel);
 }
 
-.cueItem.firstMatch {
-  border-color: #5dd64c;
-  box-shadow: inset 0 0 0 1px rgba(93, 214, 76, 0.42);
-}
-
 .cueMetaLine {
   display: grid;
   gap: 2px;
@@ -13429,201 +13125,6 @@ input[type="color"] {
 
 .cueTitleRow strong {
   min-width: 0;
-}
-
-.cueFirstMatchBadge {
-  flex: 0 0 auto;
-  border: 1px solid rgba(93, 214, 76, 0.58);
-  border-radius: 999px;
-  background: rgba(93, 214, 76, 0.13);
-  padding: 1px 7px;
-  color: #a8ff99;
-  font-size: var(--fs-chrome);
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
-.cueDeltaBadge {
-  display: inline-grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  width: fit-content;
-  min-height: 22px;
-  border: 1px solid var(--theme-line);
-  border-radius: 4px;
-  background: var(--theme-bg);
-  padding: 2px 7px;
-}
-
-.cueDeltaBadge b {
-  color: var(--theme-text);
-  font-size: var(--fs-chrome);
-}
-
-.cueDeltaBadge small {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--theme-dim);
-  font-size: var(--fs-chrome);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cueDeltaBadge.clean {
-  border-color: #2d6f45;
-}
-
-.cueDeltaBadge.clean b {
-  color: #7ff0a5;
-}
-
-.cueDeltaBadge.dirty {
-  border-color: #78622a;
-  background: color-mix(in srgb, var(--theme-warn) 16%, var(--theme-panel));
-}
-
-.cueDeltaBadge.dirty b {
-  color: #ffd27d;
-}
-
-.cueTargetSummary {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
-.cueTargetSwatches {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.cueTargetSwatches button {
-  position: relative;
-  width: 22px;
-  height: 22px;
-  min-width: 22px;
-  min-height: 22px;
-  overflow: hidden;
-  border: 1px solid var(--theme-line);
-  border-radius: 4px;
-  background: var(--theme-inset);
-  padding: 0;
-}
-
-.cueTargetSwatches button::before {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-  left: 2px;
-  height: var(--cue-target-level);
-  max-height: 16px;
-  border-radius: 2px;
-  background: var(--cue-target-color);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--cue-target-color) 55%, transparent);
-  content: "";
-}
-
-.cueTargetSwatches button.selected {
-  border-color: #ffd27d;
-}
-
-.cueTargetSwatches button.changed {
-  border-color: #f2c14e;
-  box-shadow: 0 0 0 1px rgba(242, 193, 78, 0.35);
-}
-
-.cueTargetSwatches button.matched {
-  border-color: #2d6f45;
-}
-
-.cueTargetSwatches i {
-  position: absolute;
-  top: 3px;
-  left: 50%;
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--cue-target-color);
-  transform: translateX(-50%);
-}
-
-.cueTargetSwatches button b {
-  position: absolute;
-  right: -1px;
-  top: -1px;
-  min-width: 11px;
-  height: 11px;
-  border-radius: 999px;
-  background: #f2c14e;
-  color: #111820;
-  font-size: var(--fs-text);
-  line-height: 11px;
-  text-align: center;
-}
-
-.cueTargetSwatches small {
-  color: var(--theme-dim);
-}
-
-.cueTargetRows {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
-}
-
-.cueTargetChip {
-  display: inline-grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  min-height: 22px;
-  border: 1px solid var(--theme-line);
-  border-radius: 4px;
-  background: var(--theme-bg);
-  padding: 2px 6px;
-}
-
-.cueTargetChip b {
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
-.cueTargetChip small {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--theme-muted);
-  font-size: var(--fs-text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cueTargetChip.on {
-  border-color: #2d6f45;
-}
-
-.cueTargetChip.off {
-  border-color: var(--theme-line-strong);
-  opacity: 0.74;
-}
-
-.cueTargetChip.changed {
-  border-color: #78622a;
-  background: color-mix(in srgb, var(--theme-warn) 16%, var(--theme-panel));
-}
-
-.cueTargetChip.changed b {
-  color: #ffd27d;
-}
-
-.cueTargetChip.matched b {
-  color: #7ff0a5;
 }
 
 .cueTimelinePlacements {
@@ -14778,8 +14279,7 @@ input[type="color"] {
 }
 
 .timelineLayerSectionCollapse,
-.timelineLaneLock,
-.timelineLaneSolo {
+.timelineLaneLock {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -14797,16 +14297,10 @@ input[type="color"] {
 }
 
 .timelineLayerSectionCollapse:hover,
-.timelineLaneLock:hover,
-.timelineLaneSolo:hover {
+.timelineLaneLock:hover {
   border-color: var(--theme-line-strong);
   background: var(--theme-raised);
   color: var(--theme-text);
-}
-
-.timelineLayerSectionCount {
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
 }
 
 .timelineOverviewLayered .timelineUserLaneGutter {
@@ -14878,27 +14372,12 @@ input[type="color"] {
   font-size: var(--fs-text);
 }
 
-.timelineLaneGutterActions {
-  display: flex;
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-items: center;
-  gap: 0;
-}
-
-.timelineOverviewLayered .timelineLaneGutterActions .timelineLaneEye,
-.timelineOverviewLayered .timelineLaneLock,
-.timelineOverviewLayered .timelineLaneSolo {
+.timelineOverviewLayered .timelineLaneLock {
   width: 20px;
   height: 20px;
 }
 
-.timelineOverviewLayered .timelineLaneGutterActions .timelineLaneEye {
-  flex: 0 0 20px;
-}
-
-.timelineOverviewLayered .timelineLaneLock[aria-pressed="true"],
-.timelineOverviewLayered .timelineLaneSolo[aria-pressed="true"] {
+.timelineOverviewLayered .timelineLaneLock[aria-pressed="true"] {
   border-color: #77643f;
   background: var(--theme-key);
   color: #e4ca76;
@@ -15289,49 +14768,6 @@ input[type="color"] {
   box-shadow: inset 2px 0 0 #ffd27d;
 }
 
-.timecodeSyncRow {
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) auto minmax(120px, 1fr) auto minmax(120px, auto);
-  align-items: end;
-  gap: 8px;
-}
-
-.timecodeSyncRow label,
-.externalClockRow label {
-  display: grid;
-  gap: 4px;
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
-.timecodeSyncRow span,
-.externalClockRow span {
-  align-self: center;
-  color: var(--theme-muted);
-  font-size: var(--fs-text);
-}
-
-@media (max-width: 820px) {
-  .timecodeSyncRow {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .timecodeSyncRow span {
-    grid-column: 1 / -1;
-  }
-}
-
-.timelineLaneView {
-  position: relative;
-  display: grid;
-  gap: 6px;
-  border: 1px solid var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-bg);
-  padding: 8px;
-  overflow: hidden;
-}
-
 .timelinePlayhead {
   position: absolute;
   top: 8px;
@@ -15342,195 +14778,6 @@ input[type="color"] {
   transform: translateX(-1px);
   pointer-events: none;
   z-index: 2;
-}
-
-.timelineLane {
-  display: grid;
-  grid-template-columns: 62px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-}
-
-.timelineLane > span {
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-  font-weight: 400;
-}
-
-.timelineLane > div {
-  position: relative;
-  height: 28px;
-  overflow: hidden;
-  border: 1px solid var(--theme-line);
-  border-radius: 4px;
-  background:
-    repeating-linear-gradient(to right, transparent 0, transparent 9.5%, rgba(255, 255, 255, 0.045) 10%),
-    var(--theme-panel);
-  cursor: crosshair;
-}
-
-.timelineLane button {
-  position: absolute;
-  top: 4px;
-  z-index: 1;
-  max-width: 108px;
-  height: 20px;
-  overflow: hidden;
-  border-radius: 4px;
-  padding: 0 7px;
-  font-size: var(--fs-control);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transform: translateX(-2px);
-  cursor: pointer;
-  touch-action: none;
-  user-select: none;
-}
-
-.timelineBeatGridLine {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: rgba(255, 255, 255, 0.08);
-  transform: translateX(-0.5px);
-  pointer-events: none;
-}
-
-.timelineBeatGridLine.downbeat {
-  background: rgba(255, 210, 125, 0.24);
-}
-
-.timelineLane button.lighting {
-  border-color: #3c8351;
-  color: #d8ffd8;
-}
-
-.timelineLane button.video {
-  border-color: #3c6f95;
-  color: #cde8ff;
-}
-
-.timelineLane button.dragging {
-  border-color: #ffd27d;
-  box-shadow: 0 0 0 1px rgba(255, 210, 125, 0.7), 0 0 10px rgba(255, 210, 125, 0.35);
-}
-
-.timelineAutomationLaneView {
-  display: grid;
-  gap: 6px;
-  border: 1px solid var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-panel);
-  padding: 8px;
-}
-
-.timelineAutomationHeader,
-.timelineAutomationLane {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-}
-
-.timelineAutomationHeader strong {
-  color: var(--theme-text);
-  font-size: var(--fs-text);
-}
-
-.timelineAutomationHeader span,
-.timelineAutomationLane > span {
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-  font-weight: 400;
-}
-
-.timelineAutomationLane > div {
-  position: relative;
-  height: 30px;
-  overflow: hidden;
-  border: 1px solid var(--theme-line);
-  border-radius: 4px;
-  background:
-    repeating-linear-gradient(to right, transparent 0, transparent 9.5%, rgba(255, 255, 255, 0.04) 10%),
-    var(--theme-bg);
-}
-
-.timelineAutomationLane button {
-  position: absolute;
-  top: 4px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
-  min-width: 34px;
-  max-width: calc(100% - 4px);
-  height: 22px;
-  overflow: hidden;
-  border-radius: 4px;
-  padding: 0 14px;
-  text-align: left;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-
-.timelineAutomationLane button strong,
-.timelineAutomationLane button small {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.timelineAutomationLane button small {
-  color: var(--theme-dim);
-}
-
-.timelineAutomationLane.lighting button {
-  border-color: #3c8351;
-  color: #d8ffd8;
-}
-
-.timelineAutomationLane.video button {
-  border-color: #3c6f95;
-  color: #cde8ff;
-}
-
-.timelineAutomationLane button.dragging {
-  border-color: #ffd27d;
-  cursor: grabbing;
-  box-shadow: 0 0 0 1px rgba(255, 210, 125, 0.7), 0 0 10px rgba(255, 210, 125, 0.35);
-}
-
-.timelineAutomationResizeHandle {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 10px;
-  cursor: ew-resize;
-  z-index: 2;
-}
-
-.timelineAutomationResizeHandle.start {
-  left: 0;
-}
-
-.timelineAutomationResizeHandle.end {
-  right: 0;
-}
-
-.timelineAutomationKeyDot {
-  position: absolute;
-  bottom: 2px;
-  width: 5px;
-  height: 5px;
-  border-radius: 999px;
-  background: #ffd27d;
-  box-shadow: 0 0 4px rgba(255, 210, 125, 0.75);
-  transform: translateX(-50%);
-  pointer-events: none;
 }
 
 .audioAnalysisPanel {
@@ -15628,13 +14875,6 @@ input[type="color"] {
   fill: #7e8d9c;
   font-size: var(--fs-text);
   font-weight: 400;
-}
-
-.timelineForm {
-  display: grid;
-  grid-template-columns: minmax(96px, 1fr) 86px 92px 92px 104px;
-  align-items: end;
-  gap: 8px;
 }
 
 .videoLayerList {
@@ -16863,45 +16103,6 @@ input[type="color"] {
 
 .compositionHeader span {
   color: var(--theme-dim);
-}
-
-.compositionRouteSummary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  min-width: 0;
-}
-
-.compositionRouteSummary > small {
-  color: #718093;
-}
-
-.compositionRouteChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  min-height: 22px;
-  border: 1px solid var(--theme-line);
-  border-radius: 999px;
-  background: var(--theme-bg);
-  padding: 2px 7px;
-  color: var(--theme-text);
-  font-size: var(--fs-control);
-  font-weight: 400;
-}
-
-.compositionRouteChip.main {
-  border-color: #2d6f45;
-  color: #8af2a8;
-}
-
-.compositionRouteChip small {
-  overflow: hidden;
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .compositionLayerPicker {
@@ -18147,20 +17348,6 @@ input[type="color"] {
   color: var(--theme-muted);
 }
 
-.outputOpacityMeter {
-  height: 6px;
-  margin-top: 6px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--theme-key);
-}
-
-.outputOpacityMeter span {
-  display: block;
-  height: 100%;
-  background: #4aa8ff;
-}
-
 .videoControlPanelMixer .videoMixerOutputDeck {
   display: grid;
   gap: 4px;
@@ -18244,7 +17431,6 @@ input[type="color"] {
 }
 
 .videoControlPanelMixer .videoOutputControlList.compact .videoOutputControlItem small,
-.videoControlPanelMixer .videoOutputControlList.compact .outputOpacityMeter,
 .videoControlPanelMixer .videoOutputControlList.compact .mixerSecondary {
   display: none;
 }
@@ -18281,48 +17467,9 @@ input[type="color"] {
   display: none;
 }
 
-.outputOpacityControl {
-  display: grid;
-  grid-template-columns: auto minmax(120px, 1fr) 44px;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  color: var(--theme-muted);
-  font-size: var(--fs-text);
-}
-
-.outputOpacityControl input {
-  width: 100%;
-}
-
-.outputOpacityControl strong {
-  color: var(--theme-text);
-  text-align: right;
-}
-
-.outputMappingMini {
-  display: grid;
-  grid-template-columns: minmax(110px, 0.42fr) minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-  margin-top: 8px;
-  border: 1px solid var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-inset);
-  padding: 6px;
-}
-
 .outputMappingMiniSurface {
   min-height: 72px;
   aspect-ratio: 16 / 10;
-}
-
-.outputMappingMini > span {
-  min-width: 0;
-  color: var(--theme-muted);
-  font-size: var(--fs-text);
-  line-height: 1.35;
-  overflow-wrap: anywhere;
 }
 
 .outputMappingQuickGrid {
@@ -18817,19 +17964,6 @@ input[type="color"] {
   color: var(--theme-dim);
 }
 
-.timelineEventItem {
-  grid-template-columns: minmax(90px, 1fr);
-  align-items: stretch;
-}
-
-.timelineEventItem label {
-  min-width: 0;
-}
-
-.timelineEventItem .buttonRow {
-  display: flex;
-}
-
 .timelineAutomationItem {
   grid-template-columns: minmax(90px, 1fr);
   align-items: stretch;
@@ -18992,20 +18126,6 @@ input[type="color"] {
   flex: 1 1 58px;
 }
 
-.effectEditor {
-  display: grid;
-  gap: 10px;
-  border-top: 1px solid var(--theme-line);
-  padding-top: 10px;
-}
-
-.effectForm {
-  display: grid;
-  gap: 8px;
-  container-name: effect-form;
-  container-type: inline-size;
-}
-
 .effectShapePresetPanel {
   display: grid;
   gap: 7px;
@@ -19036,20 +18156,6 @@ input[type="color"] {
 .effectShapePresetGrid button.active {
   border-color: #74d99f;
   background: color-mix(in srgb, var(--theme-ok) 16%, var(--theme-raised));
-}
-
-.effectShapeMini {
-  grid-row: 1 / span 2;
-  width: 36px;
-  height: 18px;
-}
-
-.effectShapeMini path {
-  fill: none;
-  stroke: #74d99f;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 2;
 }
 
 .effectShapePresetGrid strong,
@@ -19146,10 +18252,6 @@ input[type="color"] {
 
 .nodeGraphPanel .panelHeader h3 {
   text-wrap: balance;
-}
-
-.tabularReadout {
-  font-variant-numeric: tabular-nums;
 }
 
 .audioReactiveRack {
@@ -19411,26 +18513,6 @@ input[type="color"] {
   font-size: var(--fs-text);
 }
 
-.effectBpmPeriodHeader {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
-.effectBpmPeriodHeader strong,
-.effectBpmPeriodHeader span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.effectBpmPeriodHeader strong {
-  color: var(--theme-text);
-}
-
 .effectBpmPeriodGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
@@ -19462,241 +18544,6 @@ input[type="color"] {
   font-size: var(--fs-text);
 }
 
-.waveControls {
-  display: grid;
-  gap: 8px;
-}
-
-.waveStagePicker {
-  display: grid;
-  gap: 7px;
-  border: 1px solid var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-bg);
-  padding: 8px;
-}
-
-.waveStageHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.waveStageHeader > div:first-child {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.waveStageHeader strong {
-  color: var(--theme-text);
-  font-size: var(--fs-text);
-}
-
-.waveStageHeader span,
-.waveStageReadout {
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
-.waveStageMap {
-  display: block;
-  width: 100%;
-  aspect-ratio: 1;
-  min-height: 120px;
-  border: 1px solid var(--theme-line);
-  border-radius: 5px;
-  background: var(--theme-bg);
-  cursor: crosshair;
-}
-
-.waveStageMap .stageGrid {
-  fill: url("#wave-stage-grid");
-}
-
-.waveStageMap pattern path {
-  fill: none;
-  stroke: var(--theme-line);
-  stroke-width: 0.45;
-}
-
-.waveGuideLine {
-  stroke: rgba(88, 167, 246, 0.32);
-  stroke-width: 0.8;
-  stroke-dasharray: 2 2;
-  pointer-events: none;
-}
-
-.waveGuideRing {
-  fill: none;
-  stroke: rgba(88, 167, 246, 0.32);
-  stroke-width: 0.75;
-  stroke-dasharray: 2 2;
-  pointer-events: none;
-}
-
-.waveDirectionLine {
-  stroke: #5dd64c;
-  stroke-width: 1.2;
-  stroke-linecap: round;
-  pointer-events: none;
-}
-
-.waveVideoTargetLine {
-  stroke: #22d3ee;
-  stroke-width: 0.9;
-  stroke-dasharray: 2 1.6;
-  pointer-events: none;
-}
-
-.waveStageObject {
-  pointer-events: none;
-  color: var(--theme-dim);
-}
-
-.waveStageObject rect {
-  fill-opacity: 0.16;
-  stroke: currentColor;
-  stroke-width: 0.55;
-  stroke-dasharray: 1.8 1.2;
-}
-
-.waveStageObject line {
-  stroke: currentColor;
-  stroke-width: 0.34;
-  opacity: 0.58;
-}
-
-.waveStageObject text {
-  fill: var(--theme-muted);
-  font-size: var(--fs-text);
-  paint-order: stroke;
-  stroke: var(--theme-bg);
-  stroke-width: 0.85px;
-}
-
-.waveStageObject.kind-stage {
-  color: #5dd64c;
-}
-
-.waveStageObject.kind-truss {
-  color: #f2c14e;
-}
-
-.waveStageObject.kind-screen {
-  color: #4cb7ff;
-}
-
-.waveStageObject.kind-riser {
-  color: #9b8cff;
-}
-
-.waveStageObject.kind-mask {
-  color: var(--theme-dim);
-}
-
-.waveVideoSurface {
-  cursor: copy;
-  pointer-events: auto;
-}
-
-.waveVideoSurface.inert {
-  pointer-events: none;
-}
-
-.waveVideoSurface rect {
-  fill: rgba(34, 211, 238, 0.18);
-  stroke: #22d3ee;
-  stroke-width: 0.65;
-  stroke-dasharray: 1.6 1.1;
-}
-
-.waveVideoSurface line {
-  stroke: rgba(206, 249, 255, 0.62);
-  stroke-width: 0.45;
-  pointer-events: none;
-}
-
-.waveVideoSurface.selected rect {
-  fill: rgba(34, 211, 238, 0.28);
-  stroke: #ffffff;
-  stroke-width: 0.95;
-  filter: drop-shadow(0 0 3px rgba(34, 211, 238, 0.48));
-}
-
-.waveVideoSurface.inactive rect {
-  fill: rgba(120, 130, 145, 0.13);
-  stroke: #768393;
-}
-
-.waveStageFixture {
-  stroke: var(--theme-text);
-  stroke-width: 0.6;
-  pointer-events: none;
-}
-
-.waveStageFixture.target {
-  stroke: #5dd64c;
-  stroke-width: 1;
-}
-
-.waveStageFixture.muted {
-  opacity: 0.25;
-  filter: grayscale(1);
-}
-
-.waveStageFixture.selected {
-  stroke: #ffdd74;
-  stroke-width: 1.2;
-}
-
-.waveOriginHandle {
-  fill: #ffdd74;
-  stroke: var(--theme-bg);
-  stroke-width: 1;
-  cursor: grab;
-  touch-action: none;
-}
-
-.waveDirectionHandle {
-  fill: #5dd64c;
-  stroke: #07120a;
-  stroke-width: 1;
-  cursor: grab;
-  touch-action: none;
-}
-
-.waveVideoTargetHandle {
-  fill: #22d3ee;
-  stroke: #071015;
-  stroke-width: 1;
-  cursor: grab;
-  touch-action: none;
-}
-
-.waveOriginHandle.dragging,
-.waveDirectionHandle.dragging,
-.waveVideoTargetHandle.dragging {
-  cursor: grabbing;
-  filter: drop-shadow(0 0 4px rgba(93, 214, 76, 0.55));
-}
-
-.waveStageReadout {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.waveStageReadout span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .videoEffectTarget {
   display: grid;
   gap: 8px;
@@ -19709,75 +18556,6 @@ input[type="color"] {
   border: 1px solid var(--theme-line);
   border-radius: 5px;
   background: rgba(13, 19, 26, 0.52);
-}
-
-.effectGroupPicker {
-  display: grid;
-  gap: 8px;
-}
-
-.effectTargetHint {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  border: 1px solid var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-panel);
-  padding: 7px 9px;
-  color: var(--theme-dim);
-}
-
-.effectTargetHint strong {
-  color: var(--theme-text);
-}
-
-.effectTargetHint span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.effectList {
-  display: grid;
-  gap: 6px;
-}
-
-.effectListEmpty {
-  border: 1px dashed var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-bg);
-  color: var(--theme-dim);
-  padding: 10px;
-  font-size: var(--fs-text);
-}
-
-.effectItem {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, max-content);
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  border: 1px solid var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-panel);
-  padding: 6px 8px;
-}
-
-.effectItem.disabled {
-  border-color: var(--theme-line);
-  background: var(--theme-bg);
-  opacity: 0.78;
-}
-
-.nodeGraphList .effectItem {
-  grid-template-columns: minmax(0, 1fr) 58px 58px 72px 72px;
-}
-
-.nodeGraphList .effectItem.editing {
-  border-color: #74d99f;
-  background: color-mix(in srgb, var(--theme-ok) 16%, var(--theme-panel));
 }
 
 .nodeGraphMetaRow {
@@ -19848,145 +18626,12 @@ input[type="color"] {
   max-width: 44%;
 }
 
-.effectItemSummary {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-
-.effectItemTitleRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.effectItemTitleRow > strong {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .effectMetaGrid {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   min-width: 0;
   overflow: hidden;
-}
-
-.effectMetaChip {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  max-width: 34%;
-  min-height: 19px;
-  border: 1px solid var(--theme-line);
-  border-radius: 4px;
-  background: var(--theme-bg);
-  color: var(--theme-dim);
-  padding: 2px 6px;
-  overflow: hidden;
-  font-size: var(--fs-control);
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.effectMetaChip.lfo {
-  border-color: #2b6d44;
-  color: #9fe8b9;
-}
-
-.effectMetaChip.wave {
-  border-color: #2b6174;
-  color: #a6e6ff;
-}
-
-.effectMetaChip.sync {
-  border-color: #70622d;
-  color: #ffd27d;
-}
-
-.effectMetaChip.range,
-.effectMetaChip.blend,
-.effectMetaChip.state-on,
-.effectMetaChip.state-off {
-  max-width: 76px;
-}
-
-.effectMetaChip.state-on {
-  border-color: #2b6d44;
-  color: #9fe8b9;
-}
-
-.effectMetaChip.state-off {
-  border-color: #6b3030;
-  color: #ffaaa0;
-}
-
-.effectMetaChip.target {
-  max-width: 52%;
-}
-
-.effectItemActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 5px;
-  min-width: 0;
-  max-width: 360px;
-}
-
-.effectItemActions button {
-  min-height: 24px;
-  padding: 3px 7px;
-  font-size: var(--fs-control);
-}
-
-.effectLinkedVideoToggle {
-  justify-content: flex-start;
-  min-height: 28px;
-  padding: 4px 7px;
-}
-
-.effectVideoTargetSyncRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
-}
-
-.effectVideoTargetSyncChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  min-height: 24px;
-  border: 1px solid var(--theme-line);
-  border-radius: 4px;
-  background: var(--theme-bg);
-  color: var(--theme-muted);
-  padding: 2px 4px 2px 7px;
-}
-
-.effectVideoTargetSyncChip.inactive {
-  border-color: var(--theme-line);
-  color: var(--theme-dim);
-}
-
-.effectVideoTargetSyncChip > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.effectVideoTargetSyncChip button {
-  padding: 3px 7px;
-  min-height: 22px;
-  white-space: nowrap;
 }
 
 .rawGrid {
@@ -20040,15 +18685,6 @@ input[type="color"] {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
-}
-
-.dmxOutputDiagnostics {
-  display: grid;
-  gap: 8px;
-  border: 1px solid var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-panel);
-  padding: 8px;
 }
 
 .dmxTestFramePanel {
@@ -20175,91 +18811,14 @@ input[type="color"] {
   color: var(--theme-text);
 }
 
-.clockSyncHealth {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  border: 1px solid var(--theme-line);
-  border-radius: 5px;
-  background: var(--theme-panel);
-  padding: 6px 8px;
-}
-
-.clockSyncHealth span {
-  color: var(--theme-muted);
-  font-weight: 400;
-}
-
-.clockSyncHealth small {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--theme-dim);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.clockSyncHealth.locked {
-  border-color: color-mix(in srgb, var(--theme-ok) 55%, var(--theme-line));
-  background: color-mix(in srgb, var(--theme-ok) 16%, var(--theme-raised));
-}
-
-.clockSyncHealth.locked span,
 .clockSyncLabel.locked {
   color: #9ef08d;
-}
-
-.clockSyncHealth.stale {
-  border-color: #715f39;
-  background: color-mix(in srgb, var(--theme-warn) 16%, var(--theme-raised));
-}
-
-.clockSyncHealth.stale span {
-  color: #ffd98a;
 }
 
 .inputStatusGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 6px;
-}
-
-.connectionBadge {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-  border: 1px solid var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-panel);
-  padding: 6px 8px;
-}
-
-.connectionBadge.active {
-  border-color: #2d6f45;
-  background: color-mix(in srgb, var(--theme-ok) 16%, var(--theme-panel));
-}
-
-.connectionBadge b,
-.connectionBadge small {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.connectionBadge b {
-  color: var(--theme-text);
-  font-size: var(--fs-chrome);
-}
-
-.connectionBadge small {
-  color: #7e8da1;
-  font-size: var(--fs-chrome);
-}
-
-.connectionBadge.active small {
-  color: #8af2a8;
 }
 
 .beatMeterPanel {
@@ -20290,17 +18849,6 @@ input[type="color"] {
 
 .beatMeterTrack {
   height: 10px;
-}
-
-.externalClockRow {
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) auto;
-  align-items: end;
-  gap: 8px;
-}
-
-.externalClockRow span {
-  grid-column: 1 / -1;
 }
 
 .midiClock,
@@ -20513,7 +19061,6 @@ input[type="color"] {
 .appStatusLine.error .appStatusText { color: #ffc0c0; }
 
 .app .layoutTouch > .touchSurfacePanel button,
-.app .layoutTouch > .touchSurfacePanel .buttonLink,
 .app .layoutTouch > .touchSurfacePanel input:not([type="checkbox"]),
 .app .layoutTouch > .touchSurfacePanel select {
   min-width: 40px;
@@ -20541,7 +19088,7 @@ html, body { background: var(--theme-bg); color: var(--theme-text); }
    Only selected, latched, primary, danger and focused controls draw a
    coloured edge, so the eye lands on state instead of on every box. The
    border keeps its 1px width (transparent) so no layout or hit area moves. */
-button, .buttonLink {
+button {
   min-height: 30px;
   border: 1px solid transparent;
   border-radius: var(--ui-radius-control);
@@ -20552,7 +19099,7 @@ button, .buttonLink {
   box-shadow: none;
   cursor: pointer;
 }
-button:hover, .buttonLink:hover {
+button:hover {
   border-color: transparent;
   background: var(--theme-key-hover);
   color: var(--theme-text);
@@ -20746,20 +19293,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   border-color: #703e3a;
   background: color-mix(in srgb, var(--theme-error) 16%, var(--theme-panel));
   color: #ffaaa4;
-}
-
-.outputMetric {
-  gap: 5px;
-}
-
-.outputMetric small {
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
-.outputMetric strong {
-  color: var(--theme-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .setupModeTabs,
@@ -22565,7 +21098,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 .presetSnapshotPanel,
 .dmxPatchMap,
 .fixtureGroupAssign,
-.groupBulkAssign,
 .transformEditor,
 .liveStagePanel,
 .serialOutput,
@@ -22612,17 +21144,14 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 .customProfileAttributeRow,
 .customProfileChannel,
 .profileGeometryRow,
-.presetSnapshotRow,
 .liveStatusItem,
 .liveStageSelectionItem,
-.connectionBadge,
 .telemetryGrid span {
   border-color: var(--theme-line);
   border-radius: 2px;
   background: var(--theme-raised);
 }
 
-.patchFreeSummary,
 .footprint {
   border-color: var(--theme-line);
   border-radius: 2px;
@@ -22644,20 +21173,8 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   color: var(--theme-dim);
 }
 
-.effectEditor,
-.effectForm {
-  gap: 6px;
-}
-
-.effectEditor {
-  border-top-color: var(--theme-line);
-  padding-top: 7px;
-}
-
 .effectShapePresetPanel,
 .effectBpmPeriodPanel,
-.effectTargetHint,
-.effectItem,
 .nodeGraphItem {
   border-color: var(--theme-line);
   border-radius: 2px;
@@ -22727,10 +21244,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
 .dmxTestFramePanel,
 .phase1SmokePanel,
-.dmxOutputDiagnostics,
-.serialOutput,
-.outputRouteList,
-.outputRouteItem {
+.serialOutput {
   border-color: var(--theme-line);
   border-radius: 1px;
   background: var(--theme-panel);
@@ -22762,9 +21276,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
 .sourceRuntimeBadge,
 .videoSyncBadge,
-.healthBadge,
-.connectionBadge,
-.effectMetaChip {
+.healthBadge {
   border-radius: 2px;
 }
 
@@ -22989,7 +21501,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
 .layoutControl.controlModeEdit .faders > .cuePanel,
 .layoutControl.controlModeEdit .faders > .timelinePanel,
-.layoutControl.controlModeLive .faders > .effectEditor,
 .layoutControl.controlModeLive .faders > .rawMonitor {
   display: none;
 }
@@ -23085,29 +21596,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   gap: 1px;
   width: fit-content;
   min-width: 0;
-}
-
-.editDeskTabs {
-  display: flex;
-  gap: 1px;
-  width: fit-content;
-  min-width: 0;
-}
-
-.editDeskTabs button {
-  flex: 0 0 auto;
-  min-width: fit-content;
-  min-height: 24px;
-  border-radius: 1px;
-  padding: 0 7px;
-  font-size: var(--fs-control);
-}
-
-.editDeskTabs button.active {
-  border-color: var(--theme-line-strong);
-  background: var(--theme-key);
-  color: var(--theme-text);
-  box-shadow: inset 0 -2px 0 var(--ray-accent);
 }
 
 .layoutControl.controlModeEdit .faders > .fixtureEditSurface {
@@ -23325,7 +21813,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
 .timelineShowSurface > .audioAnalysisPanel,
 .timelineShowSurface > .timelineSnapControls,
-.timelineShowSurface > .timelineForm,
 .timelineShowSurface > .timelineList {
   display: none;
 }
@@ -23417,117 +21904,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   white-space: nowrap;
 }
 
-.controlStageGroups {
-  display: flex;
-  gap: 2px;
-  min-width: 0;
-  overflow: hidden auto;
-  scrollbar-width: thin;
-}
-
-.controlStageGroups button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: max-content;
-  min-height: 25px;
-  border-radius: 1px;
-  padding: 0 7px;
-}
-
-.controlStageGroups button span {
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
-.controlStage {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  border: 1px solid var(--theme-line);
-  border-radius: 0;
-  background: var(--theme-bg);
-}
-
-.controlStage .stageFloor {
-  fill: var(--theme-bg);
-}
-
-.controlStage pattern path {
-  fill: none;
-}
-
-.controlStage pattern .stageGridMinor {
-  stroke: var(--theme-line);
-  stroke-width: 0.24;
-}
-
-.controlStage pattern .stageGridMajor {
-  stroke: var(--theme-line-strong);
-  stroke-width: 0.34;
-}
-
-.controlStage .stageAxis2d {
-  stroke: var(--theme-line-strong);
-  stroke-width: 0.8;
-  opacity: 0.48;
-}
-
-.controlStage .controlStageObject {
-  opacity: 0.3;
-}
-
-.controlStage .controlStageObject rect {
-  fill-opacity: 0.04;
-  stroke-width: 0.4;
-}
-
-.controlStage .controlStageObject line {
-  opacity: 0.28;
-}
-
-.controlStage .stageVideoSurface2d {
-  opacity: 0.2 !important;
-}
-
-.controlStage .stageVideoSurface2d.selected {
-  opacity: 0.34 !important;
-}
-
-.controlStage .stageVideoSurface2d.reference line {
-  opacity: 1;
-}
-
-.controlStage .stageBeam {
-  opacity: 0.045 !important;
-}
-
-.controlStage .stageFixture {
-  stroke: var(--theme-text);
-  stroke-width: 0.78;
-  filter: none;
-}
-
-.controlStage .stageFixtureShape {
-  fill-opacity: 0.95;
-}
-
-.controlStage .stageFixtureCenterLine {
-  stroke: var(--theme-muted);
-  stroke-width: 0.58;
-}
-
-.controlStage .stageFixtureLaserMark {
-  fill: #ffb23f;
-  stroke: var(--theme-bg);
-  stroke-width: 0.5;
-}
-
-.controlStage .stageFixture.picked {
-  stroke: #ffffff;
-  stroke-width: 1.25;
-}
-
 /* Cell pick on the EDIT stage (Daslight): cells take clicks, and only the
    picked cells of a multi-cell fixture carry the pick outline; its other
    cells keep the plain outline. */
@@ -23544,59 +21920,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 .controlStageViewport .editableStage .stageFixture.cellPicked .cellPick {
   stroke: #ffdd74;
   stroke-width: 1.4;
-}
-
-.controlStage .stageFixture.groupMatch,
-.controlStage .stageFixture.typeMatch,
-.controlStage .stageFixture.picked,
-.controlStage .stageFixture.highlighted,
-.controlStage .stageFixture.soloed {
-  filter: none;
-}
-
-.controlStage .stageGrid {
-  fill: url("#control-stage-grid");
-}
-
-.controlStage .controlStageObject {
-  cursor: default;
-  pointer-events: none;
-}
-
-.controlStage .controlStageObject rect {
-  fill-opacity: 0.15;
-}
-
-.controlStageSelection {
-  display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
-  min-height: 27px;
-  border-top: 1px solid var(--theme-line);
-  padding-top: 4px;
-}
-
-.controlStageSelection strong,
-.controlStageSelection span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.controlStageSelection strong {
-  color: var(--theme-text);
-  font-size: var(--fs-text);
-}
-
-.controlStageSelection span {
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
-.controlStageSelection button {
-  min-height: 24px;
-  padding: 0 8px;
 }
 
 @media (max-width: 1050px) {
@@ -23651,8 +21974,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
   button,
   input,
-  select,
-  .buttonLink {
+  select {
     min-height: 28px;
   }
 }
@@ -23964,19 +22286,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   color: #ed8585;
 }
 
-.colorEffectClockHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.colorEffectClockHeader > span {
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
 .colorEffectModeGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -23985,57 +22294,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 
 .colorEffectModeGrid label {
   min-width: 0;
-}
-
-.colorEffectClockHeader {
-  border-top: 1px solid var(--theme-line);
-  padding-top: 6px;
-}
-
-.colorEffectClockHeader strong {
-  color: var(--theme-text);
-  font-size: var(--fs-text);
-}
-
-.colorEffectClockPresets {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 3px;
-}
-
-.colorEffectClockPresets button {
-  display: grid;
-  align-content: center;
-  gap: 1px;
-  min-width: 0;
-  min-height: 38px;
-  border-radius: 1px;
-  padding: 3px 2px;
-}
-
-.colorEffectClockPresets button strong,
-.colorEffectClockPresets button span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.colorEffectClockPresets button strong {
-  font-size: var(--fs-text);
-}
-
-.colorEffectClockPresets button span {
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
-
-.colorEffectClockPresets button.active,
-.app .colorEffectClockPresets button[aria-pressed="true"] {
-  border-color: #806039;
-  background: var(--theme-raised);
-  color: var(--theme-text);
-  box-shadow: inset 0 -2px 0 var(--ray-accent);
 }
 
 .colorEffectSpreadControl {
@@ -24065,43 +22323,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   font-size: var(--fs-text);
 }
 
-.effectMetaChip.color {
-  border-color: #806039;
-  color: #ffd395;
-}
-
-.effectColorSwatches {
-  display: inline-flex;
-  width: 48px;
-  height: 18px;
-  flex: 0 0 48px;
-  border: 1px solid var(--theme-line-strong);
-  overflow: hidden;
-}
-
-.effectColorSwatches > i {
-  min-width: 2px;
-  flex: 1 1 0;
-}
-
-.effectMetaChip.chaser {
-  border-color: #74552f;
-  color: #ffc477;
-}
-
-.effectMetaChip.move {
-  border-color: #6b4e73;
-  color: #e4b8ef;
-}
-
-.effectListRows {
-  display: grid;
-  align-content: start;
-  gap: 1px;
-  min-width: 0;
-}
-
-.effectListPager,
 .chaserStepPager {
   display: grid;
   grid-template-columns: minmax(70px, 1fr) minmax(90px, auto) minmax(70px, 1fr);
@@ -24113,14 +22334,12 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   padding: 4px;
 }
 
-.effectListPager button,
 .chaserStepPager button {
   min-height: 29px;
   border-radius: 1px;
   font-size: var(--fs-control);
 }
 
-.effectListPager span,
 .chaserStepPager span {
   color: var(--theme-dim);
   font-size: var(--fs-text);
@@ -24157,10 +22376,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   font-weight: 400;
 }
 
-.chaserPreviewHeader,
-.chaserClockHeader,
-.chaserFeatureFooter,
-.chaserStepFooter {
+.chaserFeatureFooter {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -24168,23 +22384,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   min-width: 0;
 }
 
-.chaserPreviewHeader > div {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-}
-
-.chaserPreviewHeader strong,
-.chaserClockHeader strong {
-  color: var(--theme-text);
-  font-size: var(--fs-text);
-}
-
-.chaserPreviewHeader span,
-.chaserClockHeader span,
-.chaserFeatureFooter span,
-.chaserStepFooter span,
-.chaserPreviewWindow {
+.chaserFeatureFooter span {
   min-width: 0;
   overflow: hidden;
   color: var(--theme-dim);
@@ -24254,14 +22454,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   gap: 3px;
 }
 
-.chaserClockPresets {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px;
-}
-
-.chaserDirectionGrid button,
-.chaserClockPresets button {
+.chaserDirectionGrid button {
   display: grid;
   align-content: center;
   gap: 1px;
@@ -24272,30 +22465,24 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 }
 
 .chaserDirectionGrid button strong,
-.chaserDirectionGrid button span,
-.chaserClockPresets button strong,
-.chaserClockPresets button span {
+.chaserDirectionGrid button span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.chaserDirectionGrid button strong,
-.chaserClockPresets button strong {
+.chaserDirectionGrid button strong {
   font-size: var(--fs-text);
 }
 
-.chaserDirectionGrid button span,
-.chaserClockPresets button span {
+.chaserDirectionGrid button span {
   color: var(--theme-dim);
   font-size: var(--fs-text);
 }
 
 .chaserDirectionGrid button.active,
-.app .chaserDirectionGrid button[aria-pressed="true"],
-.chaserClockPresets button.active,
-.app .chaserClockPresets button[aria-pressed="true"] {
+.app .chaserDirectionGrid button[aria-pressed="true"] {
   border-color: #806039;
   background: var(--theme-raised);
   color: var(--theme-text);
@@ -24343,15 +22530,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 .chaserOverlapControl {
   border-top: 1px solid var(--theme-line);
   padding-top: 5px;
-}
-
-.chaserClockHeader {
-  border-top: 1px solid var(--theme-line);
-  padding-top: 6px;
-}
-
-.chaserClockPresets {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
 .chaserFeatureList,
@@ -24503,14 +22681,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   padding: 3px;
 }
 
-.chaserStepFooter {
-  align-items: baseline;
-}
-
-.chaserStepFooter span:last-child {
-  text-align: right;
-}
-
 @media (max-height: 760px) {
   .effectActionDock {
     padding: 5px;
@@ -24526,10 +22696,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
     padding: 5px;
   }
 
-  .colorEffectClockPresets button {
-    min-height: 34px;
-  }
-
   .chaserPreviewPanel,
   .chaserFlowPanel,
   .chaserFeaturesPanel,
@@ -24542,8 +22708,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
     height: 48px;
   }
 
-  .chaserDirectionGrid button,
-  .chaserClockPresets button {
+  .chaserDirectionGrid button {
     min-height: 34px;
   }
 }
@@ -25831,7 +23996,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 /* Final touch-size guard: late desktop tokens must not shrink the authored
    Touch surface. The persistent Mapping/Faders band keeps desktop geometry. */
 .app .layoutTouch > .touchSurfacePanel button,
-.app .layoutTouch > .touchSurfacePanel .buttonLink,
 .app .layoutTouch > .touchSurfacePanel input:not([type="checkbox"]),
 .app .layoutTouch > .touchSurfacePanel select {
   min-width: 48px;
@@ -25880,25 +24044,12 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   stroke-width: 1;
 }
 
-.timelineMarker.sceneBlock.hasBands .timelineSceneBlockBody {
-  fill: var(--identity-band, #22303c);
-  fill-opacity: 0.94;
-}
-
 .timelineMarker.sceneBlock.lighting .timelineSceneBlockBody {
   fill: var(--identity, #4d91cd);
 }
 
-.timelineMarker.sceneBlock.lighting.hasBands .timelineSceneBlockBody {
-  fill: var(--identity-band, #22303c);
-}
-
 .timelineMarker.sceneBlock.video .timelineSceneBlockBody {
   fill: var(--identity, #4f9f70);
-}
-
-.timelineMarker.sceneBlock.video.hasBands .timelineSceneBlockBody {
-  fill: var(--identity-band, #22303c);
 }
 
 .timelineSceneBlockIdentityBand {
@@ -27150,34 +25301,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 }
 
 /* T10: Setup and Control share one fixed lower workspace composition. */
-.controlWorkspaceHeader {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: 33px;
-  overflow: hidden;
-  border: 1px solid var(--ray-border);
-  background: var(--theme-raised);
-  padding: 0 10px;
-  color: var(--theme-text);
-}
-
-.controlWorkspaceHeader strong,
-.controlWorkspaceHeader span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.controlWorkspaceHeader strong {
-  font-size: var(--fs-text);
-}
-
-.controlWorkspaceHeader span {
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-}
 
 .layoutSharedWorkspace {
   grid-template-rows:
@@ -28075,7 +26198,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   min-height: 0;
 }
 
-.layoutSharedWorkspace.layoutControl.controlModeEdit .controlContextPane .effectEditor,
 .layoutSharedWorkspace.layoutControl.controlModeEdit .controlContextPane .fixtureEditSurface,
 .layoutSharedWorkspace.layoutControl.controlModeLive .controlContextPane .timelinePanel {
   overflow: auto;
@@ -28099,13 +26221,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   align-items: center;
   gap: 4px;
   min-width: 0;
-}
-
-.timelineDirectToolbarLabel {
-  flex: 0 1 auto;
-  color: var(--theme-dim);
-  font-size: var(--fs-text);
-  font-weight: 400;
 }
 
 .timelineStretchModeToggle {
@@ -28293,10 +26408,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 .timelineLayerRemoveDialog .buttonRow {
   justify-content: flex-end;
   flex-wrap: wrap;
-}
-
-.timelineItemRemoveDialog button {
-  min-height: 44px;
 }
 
 /* The overview frame hosts a ResizeObserver-driven pixel-space SVG (T2). Inside
@@ -29570,15 +27681,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   gap: 4px;
 }
 
-.controlContextPane .positionToolPane .controlMovementLimitEditor {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-}
-
-.controlContextPane .positionToolPane .controlLimitActions {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .controlContextPane .colorEffectStopRow {
   grid-template-columns: 16px 22px minmax(42px, 1fr) 40px repeat(3, 22px);
   gap: 2px;
@@ -29589,11 +27691,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   min-width: 22px;
   height: 28px;
   min-height: 28px;
-}
-
-.controlContextPane .colorEffectClockPresets,
-.controlContextPane .chaserClockPresets {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .controlContextPane .colorEffectSpreadControl {
@@ -30348,35 +28445,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
    identity chips, and the two fade-progress styles unify to one neutral
    square style. Touch keeps equivalent safety state on its blackout tiles. */
 
-.killButton {
-  border: 1px solid #6b2424;
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--theme-panel),
-    var(--theme-panel) 6px,
-    var(--theme-panel) 6px,
-    var(--theme-panel) 12px
-  );
-  color: color-mix(in srgb, var(--theme-error) 35%, var(--theme-text));
-}
-
-.killButton:hover:not(:disabled) {
-  border-color: #8c3030;
-  color: color-mix(in srgb, var(--theme-error) 35%, var(--theme-text));
-}
-
-.killButton.engaged {
-  border-color: #a83a3a;
-  background: #6e2222;
-  color: color-mix(in srgb, var(--theme-error) 35%, var(--theme-text));
-  font-weight: 800;
-}
-
-.killClear {
-  border: 1px solid var(--theme-line);
-  color: var(--theme-muted);
-}
-
 .liveCueStatusCell strong {
   display: flex;
   align-items: center;
@@ -30605,15 +28673,13 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
    the cue edit row and Scene Matrix column headers; persisted colors win
    over the hash palette while keeping the role lightness clamps. */
 
-.cueColorControls,
-.groupColorControls {
+.cueColorControls {
   display: inline-flex;
   align-items: center;
   gap: 3px;
 }
 
-.cueColorControls input[type="color"],
-.groupColorControls input[type="color"] {
+.cueColorControls input[type="color"] {
   width: 28px;
   min-width: 28px;
   height: 22px;
@@ -30623,26 +28689,11 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   padding: 1px;
 }
 
-.cueColorControls button,
-.groupColorControls button {
+.cueColorControls button {
   min-width: 20px;
   min-height: 22px;
   padding: 0 4px;
   font-size: var(--fs-control);
-}
-
-.groupColorControls {
-  margin-left: auto;
-}
-
-.groupColorControls input[type="color"] {
-  width: 22px;
-  min-width: 22px;
-  height: 18px;
-}
-
-.groupColorControls button {
-  min-height: 18px;
 }
 
 /* The composed Touch surface occupies the shared upper pane. Mapping and
@@ -31863,10 +29914,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   white-space: nowrap;
 }
 
-.layoutControl.controlModeEdit .controlContextHeader .editDeskTabs button {
-  padding-inline: 5px;
-}
-
 @media (max-width: 1500px) {
   .controlFaderCompactReadout {
     display: none;
@@ -32602,10 +30649,6 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-control);
-}
-
-.layoutControl .liveControlPanel .liveTransportGrid .killButton {
-  border-left-width: 2px;
 }
 
 .layoutControl .liveControlPanel > .liveStatusGrid {
@@ -33663,8 +31706,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
   padding: 0;
 }
 
-.timelineOverviewLayered .timelineLayerSectionHeader strong,
-.timelineOverviewLayered .timelineLayerSectionHeader .timelineLayerSectionCount {
+.timelineOverviewLayered .timelineLayerSectionHeader strong {
   display: none;
 }
 
@@ -33828,9 +31870,7 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 }
 
 .timelineOverviewLayered .timelineUserLaneGutter .timelineLaneGutterName,
-.timelineOverviewLayered .timelineUserLaneGutter .timelineLaneGutterCount,
-.timelineOverviewLayered .timelineUserLaneGutter .timelineLaneSolo,
-.timelineOverviewLayered .timelineUserLaneGutter .timelineLaneGutterActions {
+.timelineOverviewLayered .timelineUserLaneGutter .timelineLaneGutterCount {
   display: none;
 }
 
@@ -33860,11 +31900,8 @@ h3 { font-size: var(--fs-control); font-weight: var(--fw-strong); color: var(--t
 }
 
 .timelineSceneBlockBody,
-.timelineMarker.sceneBlock.hasBands .timelineSceneBlockBody,
 .timelineMarker.sceneBlock.lighting .timelineSceneBlockBody,
-.timelineMarker.sceneBlock.lighting.hasBands .timelineSceneBlockBody,
-.timelineMarker.sceneBlock.video .timelineSceneBlockBody,
-.timelineMarker.sceneBlock.video.hasBands .timelineSceneBlockBody {
+.timelineMarker.sceneBlock.video .timelineSceneBlockBody {
   fill: var(--identity, #4d91cd);
   fill-opacity: 0.98;
   stroke: #0a1117;
@@ -34627,9 +32664,6 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
 }
 
 @media (max-width: 1500px) {
-  .topbar .tickMetric {
-    display: none;
-  }
 
   .topbarMasterCluster {
     flex-basis: 210px;
@@ -34860,7 +32894,6 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
 }
 
 .layoutSharedWorkspace.layoutControl.controlModeEdit .controlContextPane > .faders > .fixtureEditSurface,
-.layoutSharedWorkspace.layoutControl.controlModeEdit .controlContextPane > .faders > .effectEditor,
 .layoutSharedWorkspace.layoutControl.controlModeEdit .controlContextPane > .faders > .rawMonitor {
   grid-row: 1;
 }
@@ -36020,8 +34053,6 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
   color: var(--theme-dim);
 }
 
-.fxColorPalettePickerRow,
-.fxColorPalettePickerRow > label,
 .fxColorPaletteEditor,
 .fxColorPaletteLabel {
   display: grid;
@@ -36029,7 +34060,6 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
   min-width: 0;
 }
 
-.fxColorPalettePickerRow select,
 .fxColorPaletteLabel input {
   width: 100%;
   min-width: 0;
@@ -36169,8 +34199,6 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
   min-width: 32px;
 }
 
-.sceneFxEditor .colorEffectClockPresets,
-.sceneFxEditor .chaserClockPresets,
 .sceneFxEditor .moveEffectClockPresets {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -36330,9 +34358,6 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
 .setupAudioInputHeader strong,
 .sceneMatrixHeader .eyebrow,
 .sceneSettingsSection > header > strong,
-.colorEffectClockHeader strong,
-.chaserPreviewHeader strong,
-.chaserClockHeader strong,
 .moveEffectSectionHeader strong,
 .valueEffectSectionHeader strong,
 .fixtureCatalogSection > header strong {
@@ -36388,7 +34413,6 @@ html[data-window-mode="fullscreen"] .desktopResizeZones {
 }
 
 .attributeTargetSummary > span,
-.attributeTargetSummary.controlFaderWriteSummary,
 .controlFaderWriteHeader,
 .controlFaderWriteMode,
 .liveDeskViewToggle,
@@ -36443,8 +34467,6 @@ input[type="checkbox"] {
 .app .controlModeTabs button.active,
 .app .controlModeTabs button[aria-pressed="true"],
 .viewToggle button.active,
-.editDeskTabs button.active,
-.positionToolTabs button.active,
 .timelineDeskTabs button.active,
 .liveDeskViewToggle button.active,
 .controlContextHeader > .contextModeTabs > button.active,
@@ -36551,11 +34573,6 @@ a[href]:focus-visible,
   width: var(--ui-icon-button-width);
   min-width: var(--ui-icon-button-width);
   padding: 0;
-}
-
-.layout.layoutSharedWorkspace.layoutControl .liveControlPanel > .liveTransportGrid > .killButton,
-.layout.layoutSharedWorkspace.layoutControl .liveControlPanel > .liveTransportGrid > .killClear {
-  min-width: 54px;
 }
 
 .liveDeskToolbarActions {
@@ -38908,7 +36925,6 @@ html .app .layoutSharedWorkspace.layoutControl.controlModeMixer
   font-size: var(--fs-text);
 }
 
-.timelineExternalSourceShelfTabs,
 .timelineExternalSourceShelfModes,
 .timelineExternalSourceShelfFilters,
 .timelineExternalSourceCardActions {
@@ -38928,14 +36944,12 @@ html .app .layoutSharedWorkspace.layoutControl.controlModeMixer
   background: rgba(42, 131, 164, 0.35);
 }
 
-.timelineExternalSourceShelfTabs button,
 .timelineExternalSourceShelfFilters button,
 .timelineExternalSourceCardActions button,
 .timelineExternalSourceCard {
   min-height: 2.25rem;
 }
 
-.timelineExternalSourceShelfTabs button.active,
 .timelineExternalSourceShelfFilters button.active {
   border-color: #7dd3fc;
   color: var(--theme-text);
@@ -39033,8 +37047,7 @@ button.timelineExternalSourceCard {
 }
 
 button.timelineExternalSourceCard:active,
-.timelineExternalSourceCard [draggable="true"]:active,
-.timelineExternalDragSource:active {
+.timelineExternalSourceCard [draggable="true"]:active {
   cursor: grabbing;
 }
 
@@ -39071,8 +37084,7 @@ button.timelineExternalSourceCard:active,
   justify-content: flex-end;
 }
 
-.timelineExternalSourceCardActions button,
-.timelineExternalDragSource {
+.timelineExternalSourceCardActions button {
   min-width: 4rem;
   min-height: 2.25rem;
   padding: 0.35rem 0.65rem;
@@ -39089,10 +37101,6 @@ button.timelineExternalSourceCard:active,
   gap: 0.45rem;
   flex-wrap: wrap;
   padding: 0.4rem 0;
-}
-
-.videoMediaLibraryTimelineSources .timelineExternalDragSource {
-  min-height: 2.25rem;
 }
 
 @media (max-width: 720px) {
@@ -41033,7 +39041,7 @@ body.outputBody, body.outputBody #root { background: #000; color: #fff; }
 :root { --pane-header-h: 32px; --pane-bar-idle: color-mix(in srgb, var(--theme-accent) 38%, var(--theme-line-strong)); --type-role: ui; }
 body, .app { font-size: var(--fs-control); font-variant-numeric: tabular-nums; }
 small { font-size: var(--fs-text); }
-button, .buttonLink, input, select, textarea { font-family: var(--theme-font-ui); font-size: var(--fs-control); }
+button, input, select, textarea { font-family: var(--theme-font-ui); font-size: var(--fs-control); }
 /* Numerals are tabular figures of the UI face; the mono face is for BPM and timecode readouts only. */
 .app input[type="number"] { font-family: var(--theme-font-ui); font-variant-numeric: tabular-nums; }
 .app :is(.topbarBpmInput, .topbarBpmValue, .bpmReadout, time) { font-family: var(--theme-font-number); }

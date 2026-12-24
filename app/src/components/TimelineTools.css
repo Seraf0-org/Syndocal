@@ -40,7 +40,6 @@
 
 .timelineOperatorBar .timelineToolsDisclosurePanel .timelineBankBody,
 .timelineOperatorBar .timelineToolsDisclosurePanel .timelinePhaseEditorBody,
-.timelineOperatorBar .timelineToolsDisclosurePanel .timelineCueAudioEditorBody,
 .timelineOperatorBar .timelineToolsDisclosurePanel .timelineCueAudioStatusSummary {
   max-height: none;
   min-width: 0;

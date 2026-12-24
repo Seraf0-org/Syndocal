@@ -183,7 +183,7 @@ assert.match(sceneSettingsSource, /data-scene-settings-effect-editor=\{props\.ed
 const tauriSource = await readFile(new URL("../src-tauri/src/main.rs", import.meta.url), "utf8");
 assert.match(
   tauriSource,
-  /sample_effect_requires_target[\s\S]*?"chase"/,
+  /validate_chaser_effect_target_override\(target_override\)\?;/,
   "the removed global sample library must not remove backend Chase target validation",
 );
 

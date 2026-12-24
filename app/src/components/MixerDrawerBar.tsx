@@ -1,4 +1,4 @@
-export type MixerDrawerId = "audio-in" | "auto-vj" | "reactive";
+export type MixerDrawerId = "audio-in" | "auto-vj";
 
 const storageKey = (id: MixerDrawerId) => `syndocal.mixerDrawer.${id}.v1`;
 

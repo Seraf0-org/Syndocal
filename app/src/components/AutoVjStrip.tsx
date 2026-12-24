@@ -131,7 +131,7 @@ export function AutoVjStrip(props: AutoVjStripProps) {
           <For each={changeBeatOptions}>
             {(beats) => (
               <option value={beats}>
-                {beats} {config().rhythm_source === "LiveAudio" ? `pulse${beats === 1 ? "" : "s"}` : `beat${beats === 1 ? "" : "s"}`}
+                {config().rhythm_source === "LiveAudio" ? `${beats} pulse${beats === 1 ? "" : "s"}` : `${beats} beat${beats === 1 ? "" : "s"}`}
               </option>
             )}
           </For>

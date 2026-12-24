@@ -372,7 +372,6 @@ mod tests {
         validate_vj_preview_layer(&layer).unwrap();
         assert_eq!(video_input_backend(&layer.source.kind), None);
         assert!(video_source_file_dialog_filter(&layer.source.kind).is_err());
-        assert!(legacy_media_asset_refresh_message(&layer.source).is_err());
         let now = Instant::now();
         let mut transport = VjPreviewTransportRuntime::default();
         transport.stage_at(&layer, now, 0).unwrap();

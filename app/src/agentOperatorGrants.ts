@@ -2,17 +2,45 @@ type OperatorCapability = "runtime" | "live" | "authored" | "output" | "file";
 
 /** Desk operations and the capability each exact grant names. Mirrors `agent_operator_operations.rs`. */
 export const AGENT_OPERATOR_CAPABILITIES: Readonly<Record<string, OperatorCapability>> = {
+  "audio_input.refresh": "runtime",
+  "audio_input.start": "live",
+  "audio_input.stop": "live",
+  "auto_lighting.configure": "authored",
+  "auto_lighting.control": "live",
+  "auto_lighting.fix_level": "live",
+  "auto_vj.configure": "authored",
+  "auto_vj.control": "live",
+  "clock.set_bpm": "live",
+  "clock.tap": "live",
+  "cue.create": "authored",
+  "cue.overwrite": "authored",
   "cue.release": "live",
+  "cue.set_details": "authored",
+  "cue.step": "live",
   "cue.trigger": "live",
   "dmx.apply_universes": "output",
   "dmx.refresh": "runtime",
+  "fixture.clear_flags": "live",
+  "fixture.set": "live",
+  "fixture.set_flag": "live",
+  "ltc.start": "live",
+  "ltc.stop": "live",
   "midi.control.connect": "live",
   "midi.control.disconnect": "live",
   "midi.feedback.connect": "live",
   "midi.feedback.disconnect": "live",
+  "midi.mapping.add": "authored",
+  "midi.mapping.remove": "authored",
   "midi.refresh": "runtime",
+  "mtc.start": "live",
+  "mtc.stop": "live",
+  "osc.mapping.add": "authored",
+  "osc.mapping.remove": "authored",
   "osc.start": "live",
   "osc.stop": "live",
+  "sound_link.add": "authored",
+  "sound_link.enable": "live",
+  "sound_link.remove": "authored",
   "timeline.seek": "live",
   "timeline.select": "live",
   "video.clip.stop": "live",
@@ -59,6 +87,6 @@ export type AgentDeskPreset = "lighting" | "video";
 export const agentDeskPresetGrants = (preset: AgentDeskPreset) => [
   ...DESK_READS.map((operation_id) => ({ operation_id, capability: "read" as const })),
   ...Object.entries(AGENT_OPERATOR_CAPABILITIES)
-    .filter(([operation]) => operation.startsWith("video.") === (preset === "video"))
+    .filter(([operation]) => /^(?:video|auto_vj)\./.test(operation) === (preset === "video"))
     .map(([operation, capability]) => ({ operation_id: `syndocal.operator.${operation}.v1`, capability })),
 ];

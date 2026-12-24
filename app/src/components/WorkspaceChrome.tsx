@@ -224,7 +224,7 @@ export function WorkspaceChrome(props: WorkspaceChromeProps) {
   };
 
   const focusControlDomain = (current: ControlDomain, direction: -1 | 1 | "first" | "last") => {
-    const enabled = controlDomainModes.filter((domain) => !(props.operatorLockMode === "Partial" && domain.id === "lighting"));
+    const enabled = controlDomainModes.filter((domain) => !(props.operatorLockMode === "Partial" && (domain.id === "lighting" || domain.id === "auto")));
     const index = enabled.findIndex((domain) => domain.id === current);
     const target = direction === "first" ? enabled[0] : direction === "last" ? enabled.at(-1)
       : enabled[(index + direction + enabled.length) % enabled.length];
@@ -981,7 +981,7 @@ export function WorkspaceChrome(props: WorkspaceChromeProps) {
                 aria-selected={props.touchControlDomain === domain.id} aria-pressed={props.touchControlDomain === domain.id}
                 aria-controls={`control-domain-panel-${domain.id}`} aria-keyshortcuts={`Alt+${index() + 1}`}
                 tabindex={props.touchControlDomain === domain.id ? 0 : -1}
-                disabled={props.operatorLockMode === "Partial" && domain.id === "lighting"}
+                disabled={props.operatorLockMode === "Partial" && (domain.id === "lighting" || domain.id === "auto")}
                 class={props.touchControlDomain === domain.id ? "active" : ""}
                 onClick={() => props.onControlDomain(domain.id)}
                 onKeyDown={(event) => {

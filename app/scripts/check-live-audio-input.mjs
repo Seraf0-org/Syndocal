@@ -1249,8 +1249,8 @@ assert.ok(
 assert.ok(app.includes("stale: false"), "the frontend status default must be healthy/stopped");
 assert.ok(app.includes("safety_clear_pending: false"));
 assert.ok(
-  appWorkspaceView.includes("get graphs() { return snapshot().node_graphs; }"),
-  "the compact Audio Reactive status strip must keep reading backend Node Graph state",
+  appWorkspaceView.includes("graphs={snapshot().node_graphs}"),
+  "the Auto tab must keep reading backend Node Graph state",
 );
 assert.ok(app.includes("const requestEpoch = liveAudioStatusRequests.beginPoll()"));
 assert.ok(app.includes("void refreshLiveAudioInputStatus();"), "status discovery must not depend on the stale frontend default");

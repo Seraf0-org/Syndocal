@@ -43,6 +43,7 @@ mod snapshot_read;
 mod telemetry_percentiles;
 mod timeline_audio_live_fence;
 mod audio_control;
+mod auto_lighting;
 mod audio_control_snapshot;
 mod timeline_follow_ack;
 mod timeline_follow_hold;
@@ -5165,6 +5166,16 @@ define_engine_command! {
         position_ms: u64,
         source: ClockSource,
     },
+    SetAutoLightingConfigPublished {
+        config: protocol::auto_lighting::AutoLightingConfig,
+        expires_at: Instant,
+        ack: mpsc::SyncSender<Result<(), String>>,
+    },
+    ControlAutoLightingPublished {
+        action: protocol::auto_lighting::AutoLightingAction,
+        expires_at: Instant,
+        ack: mpsc::SyncSender<Result<(), String>>,
+    },
     SetAutoVjConfig(AutoVjConfig),
     SetAutoVjArmed(bool),
     SetAutoVjHold(bool),
@@ -5854,6 +5865,9 @@ macro_rules! engine_command_video_presentation_relevance {
             | EngineCommand::SetEffectEnabledPublished { .. }
             | EngineCommand::MoveEffect { .. }
             | EngineCommand::RemoveEffect(_) => false,
+            // Lighting scenes only.
+            EngineCommand::SetAutoLightingConfigPublished { .. }
+            | EngineCommand::ControlAutoLightingPublished { .. } => false,
             // Node graphs drive lighting attributes from audio analysis.
             EngineCommand::UpsertNodeGraph(_)
             | EngineCommand::UpsertNodeGraphPublished { .. }
@@ -5996,6 +6010,7 @@ impl EngineCommand {
                 | EngineCommand::MidiClockPulse
                 | EngineCommand::MidiSongPositionPointer(_)
                 | EngineCommand::ResetTelemetry
+                | EngineCommand::ControlAutoLightingPublished { .. }
                 | EngineCommand::ToggleCue(_)
                 | EngineCommand::TriggerCue(_)
                 | EngineCommand::TriggerCueWithDirection { .. }
@@ -12345,6 +12360,8 @@ impl EngineHandle {
             | EngineCommand::SetAutoVjConfigPublished { .. }
             | EngineCommand::SetAutoVjArmedPublished { .. }
             | EngineCommand::SetAutoVjHoldPublished { .. }
+            | EngineCommand::SetAutoLightingConfigPublished { .. }
+            | EngineCommand::ControlAutoLightingPublished { .. }
             | EngineCommand::LaunchVideoLayerTransitionBusPublished { .. }
             | EngineCommand::ReleaseVideoLayerTransitionBusPublished { .. }
             | EngineCommand::RemoveVideoLayer(_)
@@ -20315,6 +20332,10 @@ enum PendingCommandRollback {
         auto_vj: RuntimeAutoVj,
         last_error: Option<String>,
     },
+    RestoreAutoLighting {
+        auto_lighting: Box<auto_lighting::RuntimeAutoLighting>,
+        last_error: Option<String>,
+    },
     RestoreGroupColors {
         group_colors: BTreeMap<String, String>,
         last_error: Option<String>,
@@ -20573,6 +20594,7 @@ impl PendingCommandRollback {
                 | Self::RestoreVideoClipSlots { .. }
                 | Self::RestoreVideoEffectCatalog { .. }
                 | Self::RestoreAutoVj { .. }
+                | Self::RestoreAutoLighting { .. }
                 | Self::RestoreFixturePatchBatch { .. }
                 | Self::RestoreStageMapPresets { .. }
                 | Self::RestoreStageProject { .. }
@@ -20945,6 +20967,7 @@ struct EngineRuntime {
     video_master_opacity: f32,
     video_blackout: bool,
     auto_vj: RuntimeAutoVj,
+    auto_lighting: auto_lighting::RuntimeAutoLighting,
     lighting_master: f32,
     group_submaster_levels: HashMap<String, f32>,
     group_strobe_rates: HashMap<String, f32>,
@@ -21405,6 +21428,7 @@ impl EngineRuntime {
             video_master_opacity: 1.0,
             video_blackout: false,
             auto_vj: RuntimeAutoVj::default(),
+            auto_lighting: auto_lighting::RuntimeAutoLighting::default(),
             lighting_master: 1.0,
             group_submaster_levels: HashMap::new(),
             group_strobe_rates: HashMap::new(),
@@ -22454,6 +22478,9 @@ impl EngineRuntime {
             1.0
         };
         self.video_blackout = snapshot.video.blackout;
+        self.auto_lighting = auto_lighting::RuntimeAutoLighting::from_project(
+            snapshot.auto_lighting.config.clone(),
+        );
         let auto_vj_config = snapshot.video.auto_vj.config.clone();
         let auto_vj_show_revision =
             auto_vj_show_revision(&auto_vj_config, self.video_layers.as_slice());
@@ -23295,6 +23322,8 @@ impl EngineRuntime {
                     | EngineCommand::SetAutoVjConfigPublished { .. }
                     | EngineCommand::SetAutoVjArmedPublished { .. }
                     | EngineCommand::SetAutoVjHoldPublished { .. }
+                    | EngineCommand::SetAutoLightingConfigPublished { .. }
+                    | EngineCommand::ControlAutoLightingPublished { .. }
                     | EngineCommand::SetAudioControlRuntime { .. }
                     | EngineCommand::PulseVideoLayerIsfEvent { .. }
                     | EngineCommand::AddColorEffect { .. }
@@ -23428,6 +23457,7 @@ impl EngineRuntime {
     }
 
     fn apply_command_inner(&mut self, command: EngineCommand) {
+        self.auto_lighting.note_command(&command);
         if auto_vj_manual_override_command(&command) {
             self.auto_vj.manual_override_this_tick = true;
             if self.auto_vj.status.armed {
@@ -29468,6 +29498,52 @@ impl EngineRuntime {
                     self.mark_video_presentation_config_dirty();
                 }
             }
+            EngineCommand::SetAutoLightingConfigPublished {
+                config,
+                expires_at,
+                ack,
+            } => {
+                let rollback = PendingCommandRollback::RestoreAutoLighting {
+                    auto_lighting: Box::new(self.auto_lighting.clone()),
+                    last_error: self.last_error.clone(),
+                };
+                let result = if Instant::now() > expires_at {
+                    Err("Auto Lighting setting expired before engine execution".to_string())
+                } else {
+                    self.set_auto_lighting_config(config)
+                };
+                self.last_error = result.as_ref().err().cloned();
+                self.pending_command_acks.push(PendingCommandAck {
+                    ack: PendingCommandAckSender::Plain(ack),
+                    result,
+                    rollback,
+                    publication_error:
+                        "Engine snapshot was busy; Auto Lighting setting was rolled back",
+                });
+            }
+            EngineCommand::ControlAutoLightingPublished {
+                action,
+                expires_at,
+                ack,
+            } => {
+                let rollback = PendingCommandRollback::RestoreAutoLighting {
+                    auto_lighting: Box::new(self.auto_lighting.clone()),
+                    last_error: self.last_error.clone(),
+                };
+                let result = if Instant::now() > expires_at {
+                    Err("Auto Lighting change expired before engine execution".to_string())
+                } else {
+                    self.control_auto_lighting(action, Instant::now())
+                };
+                self.last_error = result.as_ref().err().cloned();
+                self.pending_command_acks.push(PendingCommandAck {
+                    ack: PendingCommandAckSender::Plain(ack),
+                    result,
+                    rollback,
+                    publication_error:
+                        "Engine snapshot was busy; Auto Lighting change was rolled back",
+                });
+            }
             EngineCommand::SetAutoVjConfig(config) => {
                 let _ = self.set_auto_vj_config(config);
             }
@@ -31759,6 +31835,13 @@ impl EngineRuntime {
                 self.auto_vj = auto_vj;
                 self.last_error = last_error;
             }
+            PendingCommandRollback::RestoreAutoLighting {
+                auto_lighting,
+                last_error,
+            } => {
+                self.auto_lighting = *auto_lighting;
+                self.last_error = last_error;
+            }
             PendingCommandRollback::RestoreGroupColors {
                 group_colors,
                 last_error,
@@ -33368,6 +33451,7 @@ impl EngineRuntime {
         self.apply_timeline_automations();
         self.apply_timeline_video_automations();
         self.apply_child_timeline_automations();
+        self.advance_auto_lighting(now);
         self.advance_auto_vj(now);
         self.apply_active_fade(now);
         self.update_audio_reactive_nodes(now);
@@ -40704,6 +40788,9 @@ impl EngineRuntime {
             self.apply_active_fade(now);
         }
         let cue_id = cue.id;
+        // Whoever starts a scene owns it. Auto Lighting must not switch it off
+        // later; it claims the ones it starts itself after this returns.
+        self.auto_lighting.note_scene_start(cue_id);
         let launch_direction = if source == PendingCueTriggerSource::Manual
             && self
                 .pending_manual_cue_direction
@@ -51679,6 +51766,7 @@ impl EngineRuntime {
                 .collect(),
             cue_live_modifiers: self.cue_live_modifier_states(),
             group_colors: self.group_colors.clone(),
+            auto_lighting: self.auto_lighting.snapshot(),
             active_fade: self.active_fade_summary(self.last_tick),
             programmer: self.programmer_snapshot(),
             timeline: self.timeline_snapshot(),
@@ -51842,6 +51930,7 @@ impl EngineRuntime {
         snapshot.direct_child_timeline_transports.clear();
         // T17: latched live overrides are runtime-only and never reach `.sdc`.
         snapshot.cue_live_modifiers.clear();
+        snapshot.auto_lighting.status = Default::default();
         // T20: Live Mixer strobe is runtime-only. Keep the additive protocol
         // fields at their omitted defaults in every persistence snapshot.
         for submaster in &mut snapshot.submasters {
@@ -67187,6 +67276,7 @@ impl BpmClock {
             | ClockSource::Ltc
             | ClockSource::AbletonLink
             | ClockSource::DjLink => 1_000,
+            ClockSource::LiveAudio => 2_000,
             ClockSource::Manual | ClockSource::Tap => 0,
         };
         let external_sync_locked = external_sync_timeout_ms > 0
@@ -69578,6 +69668,8 @@ mod tests {
     #[path = "../snapshot_read_tests.rs"]
     mod snapshot_read_tests;
 
+    #[path = "../auto_lighting_tests.rs"]
+    mod auto_lighting_tests;
     #[path = "../audio_control_tests.rs"]
     mod audio_control_tests;
 

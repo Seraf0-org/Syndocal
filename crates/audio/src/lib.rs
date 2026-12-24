@@ -1,3 +1,4 @@
+pub mod beat_tracker;
 pub mod live_features;
 pub mod ltc;
 

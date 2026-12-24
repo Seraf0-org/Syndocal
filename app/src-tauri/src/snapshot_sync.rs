@@ -98,6 +98,8 @@ pub(crate) struct EngineSnapshotDelta {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) group_colors: Option<BTreeMap<String, String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) auto_lighting: Option<protocol::auto_lighting::AutoLightingSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) active_fade: Option<Option<protocol::ActiveFadeSummary>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) programmer: Option<protocol::ProgrammerSnapshot>,
@@ -372,6 +374,7 @@ pub(crate) fn engine_snapshot_delta(
         active_group_cue_ids: changed!(active_group_cue_ids),
         cue_live_modifiers: changed!(cue_live_modifiers),
         group_colors: changed!(group_colors),
+        auto_lighting: changed!(auto_lighting),
         active_fade: (before.active_fade != after.active_fade).then(|| after.active_fade.clone()),
         programmer: changed!(programmer),
         timeline,

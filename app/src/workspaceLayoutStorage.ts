@@ -1,12 +1,15 @@
-import type {
-  ControlCategory,
-  ControlMode,
-  ControlDomain,
-  EditDeskSurface,
-  SetupSubTab,
-  TimelineContextDrawer,
-  TimelineDeskSurface,
-  WorkspaceTab,
+import {
+  controlDomainForMode,
+  controlModeForDomain,
+  isControlOnlyMode,
+  type ControlCategory,
+  type ControlMode,
+  type ControlDomain,
+  type EditDeskSurface,
+  type SetupSubTab,
+  type TimelineContextDrawer,
+  type TimelineDeskSurface,
+  type WorkspaceTab,
 } from "./uiModes";
 
 export type WorkspaceLayout = {
@@ -58,10 +61,10 @@ const allowedSetupSubTabs: SetupSubTab[] = [
   "video",
   "io",
 ];
-const allowedControlModes: ControlMode[] = ["edit", "live", "mixer", "both", "perform"];
+const allowedControlModes: ControlMode[] = ["edit", "live", "mixer", "both", "perform", "auto"];
 // "timeline" is the additive Control playback domain (Task 21). Older layouts
 // never contain it, and an unknown value still normalizes to Lighting.
-const allowedControlDomains: ControlDomain[] = ["lighting", "video", "both", "timeline"];
+const allowedControlDomains: ControlDomain[] = ["lighting", "video", "both", "timeline", "auto"];
 const allowedTimelineDeskSurfaces: TimelineDeskSurface[] = ["show", "automation", "playback"];
 // Block properties are tied to the current selection, so reopening that drawer
 // from a previous process would restore stale editing context. Only stable
@@ -106,15 +109,15 @@ export const workspaceLayoutFromUnknown = (candidate: unknown): WorkspaceLayout 
   const mode = enumValue(value.control_mode, allowedControlModes, defaultWorkspaceLayout.control_mode);
   // Idempotent one-way migration: the former Edit live desks now belong to
   // Control, while their stable mode IDs and Perform split ratios are retained.
-  const liveDeskMode = mode === "perform" || mode === "both";
+  const liveDeskMode = isControlOnlyMode(mode);
   const migratedLiveDesk = workspace === "control" && liveDeskMode;
   // Setup with a dormant Perform/Both mode would have reopened that Edit desk
   // from F2; it now remembers the equivalent Control domain instead. A Control
   // layout without the field keeps its historical default (Lighting).
   const dormantLiveDesk = workspace === "setup" && liveDeskMode;
-  const domain = migratedLiveDesk ? mode === "perform" ? "video" : "both"
+  const domain = migratedLiveDesk ? controlDomainForMode(mode)
     : enumValue(value.touch_control_domain, allowedControlDomains,
-      dormantLiveDesk ? mode === "perform" ? "video" : "both" : "lighting");
+      dormantLiveDesk ? controlDomainForMode(mode) : "lighting");
   return {
     workspace_tab: migratedLiveDesk ? "touch" : workspace,
     setup_sub_tab: enumValue(
@@ -123,7 +126,7 @@ export const workspaceLayoutFromUnknown = (candidate: unknown): WorkspaceLayout 
       defaultWorkspaceLayout.setup_sub_tab,
     ),
     control_mode: migratedLiveDesk ? mode : workspace === "touch"
-      ? domain === "video" ? "perform" : domain === "both" ? "both" : domain === "timeline" ? "live" : "edit"
+      ? controlModeForDomain(domain)
       : liveDeskMode ? "edit" : mode,
     touch_control_domain: domain,
     timeline_desk_surface: enumValue(

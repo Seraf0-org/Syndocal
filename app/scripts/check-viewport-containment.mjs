@@ -91,7 +91,6 @@ const operatorVjOnlyMode = process.argv.includes("--operator-vj-only");
 const vjBankOnlyMode = process.argv.includes("--vj-bank-only");
 const paneMixerOnlyMode = process.argv.includes("--pane-mixer-only");
 const autoVjOnlyMode = process.argv.includes("--auto-vj-only");
-const audioReactiveOnlyMode = process.argv.includes("--audio-reactive-only");
 const sceneBlockOnlyMode = process.argv.includes("--scene-block-only");
 const sceneBlockHourOnlyMode = process.argv.includes("--scene-block-hour-only");
 const sceneBlockOverlapOnlyMode = process.argv.includes("--scene-block-overlap-only");
@@ -196,9 +195,7 @@ const viewportFixture = process.env.SYNDOCAL_VIEWPORT_FIXTURE ?? (
           ? "vj-bank"
         : autoVjOnlyMode
           ? "auto-vj"
-          : audioReactiveOnlyMode
-            ? "audio-reactive"
-            : vjEmptyMode || liveAudioOnlyMode || liveAudioRestoreOnlyMode || fullscreenVjOnlyMode
+          : vjEmptyMode || liveAudioOnlyMode || liveAudioRestoreOnlyMode || fullscreenVjOnlyMode
               ? "vj-empty"
               : timelineLayeredOnlyMode
                 ? "timeline-layered"
@@ -275,8 +272,6 @@ const viewports = paneMixerOnlyMode
       ? [primaryOperationalViewport]
     : liveAudioRestoreOnlyMode
       ? [primaryOperationalViewport]
-      : audioReactiveOnlyMode
-      ? [primaryOperationalViewport, compactFallbackViewports[0]]
       : fullscreenVjOnlyMode || operatorVjOnlyMode
         ? [primaryOperationalViewport, ...compactFallbackViewports]
         : process.env.SYNDOCAL_VIEWPORT_SINGLE === "1"
@@ -11960,10 +11955,6 @@ async function measure(client, label) {
         .filter((option) => (option.textContent || '').trim().toLowerCase() === 'audio reactive').length,
       nodeGraphLiveAudioOptionCount: [...document.querySelectorAll('.nodeGraphPanel option')]
         .filter((option) => (option.textContent || '').trim().toLowerCase() === 'live input').length,
-      visibleAudioReactiveRackCount: visibleCount('.audioReactiveRack'),
-      visibleAudioReactiveRackMeterCount: visibleCount('.audioReactiveRack meter'),
-      visibleAudioReactiveCanvasCount: visibleCount('.audioReactiveMode .nodeGraphCanvas'),
-      visibleAudioReactiveVjStripCount: visibleCount('.audioReactiveVjStrip'),
       visiblePanTiltPadCount: visibleCount('.panTiltPad'),
       visibleColorPlaneCount: visibleCount('.colorPlane'),
       visiblePositionReadoutCount: visibleCount('.positionReadoutStrip'),
@@ -17007,7 +16998,7 @@ async function runLiveAudioRestoreAcceptanceViewport(client, viewport) {
   };
 }
 
-// T6: open one of the mixer drawers (audio-in / auto-vj / reactive) and wait
+// T6: open one of the mixer drawers (audio-in / auto-vj) and wait
 // until the strip that follows its bar is actually visible.
 async function openMixerDrawer(client, drawerId, stripSelector) {
   await client.evaluate(
@@ -17509,80 +17500,6 @@ async function runFullscreenVjAcceptanceViewport(client, viewport) {
     monitorRatio: Number(monitorRatio.toFixed(3)),
     acceptance,
   };
-}
-
-async function runAudioReactiveAcceptanceViewport(client, viewport) {
-  await client.send("Emulation.setDeviceMetricsOverride", {
-    width: viewport.width,
-    height: viewport.height,
-    deviceScaleFactor: 1,
-    mobile: false,
-  });
-  const url = fixtureUrl("audio-reactive");
-  await client.send("Page.navigate", { url });
-  await waitForApp(client);
-  await client.evaluate("window.localStorage.setItem('syndocal.uiLocale.v1','en')");
-  await client.send("Page.navigate", { url });
-  await waitForApp(client);
-  await waitForClientCondition(
-    client,
-    "Boolean(document.querySelector('.videoMixerClipPane > .audioReactiveVjStrip'))",
-    "Audio Reactive VJ strip",
-  );
-  await openMixerDrawer(client, "reactive", ".videoMixerClipPane > .audioReactiveVjStrip");
-  const mixer = await measure(client, `audio-reactive-mixer-${viewport.width}x${viewport.height}`);
-  const mixerContract = await client.evaluate(`(() => {
-    const strip = document.querySelector('.audioReactiveVjStrip');
-    const clipPane = document.querySelector('.videoMixerClipPane');
-    const programPane = document.querySelector('.videoMixerProgramPane');
-    const clipGrid = document.querySelector('.videoClipGridPanel');
-    if (!strip || !clipPane || !programPane || !clipGrid) return null;
-    const stripRect = strip.getBoundingClientRect();
-    const paneRect = clipPane.getBoundingClientRect();
-    const gridRect = clipGrid.getBoundingClientRect();
-    return {
-      stripCount: document.querySelectorAll('.audioReactiveVjStrip').length,
-      rowCount: document.querySelectorAll('.audioReactiveVjRow').length,
-      meterCount: document.querySelectorAll('.audioReactiveVjRow meter').length,
-      toggleCount: document.querySelectorAll('.audioReactiveVjRow button[aria-pressed]').length,
-      identityText: (document.querySelector('.audioReactiveVjIdentity strong')?.textContent || '').trim(),
-      rowState: document.querySelector('.audioReactiveVjRow')?.getAttribute('data-runtime-state') || '',
-      rowStatusText: (document.querySelector('.audioReactiveVjRow b')?.textContent || '').trim(),
-      outputValue: Number(document.querySelector('.audioReactiveVjRow meter')?.value ?? -1),
-      legacyRackActionCount: document.querySelectorAll('.audioReactiveVjActions button').length,
-      globalFxWorkspaceCount: document.querySelectorAll('.effectWorkspace, .effectWorkbench, .effectRack').length,
-      stripInsideClipPane: stripRect.left >= paneRect.left - 1 && stripRect.right <= paneRect.right + 1,
-      stripAboveClipGrid: stripRect.bottom <= gridRect.top + 1,
-      stripHeight: Math.round(stripRect.height),
-      programWidth: Math.round(programPane.getBoundingClientRect().width),
-      clipGridHeight: Math.round(gridRect.height),
-      overflowX: Math.max(0, strip.scrollWidth - strip.clientWidth),
-      overflowY: Math.max(0, strip.scrollHeight - strip.clientHeight),
-    };
-  })()`);
-
-  const passed = Boolean(
-    isContained(mixer) &&
-    mixerContract &&
-    mixerContract.stripCount === 1 &&
-    mixerContract.rowCount === 1 &&
-    mixerContract.meterCount === 1 &&
-    mixerContract.toggleCount === 1 &&
-    mixerContract.identityText === "SAFE ZERO" &&
-    mixerContract.rowState === "safe" &&
-    mixerContract.rowStatusText === "SAFE ZERO" &&
-    mixerContract.outputValue === 0 &&
-    mixerContract.legacyRackActionCount === 0 &&
-    mixerContract.globalFxWorkspaceCount === 0 &&
-    mixerContract.stripInsideClipPane &&
-    mixerContract.stripAboveClipGrid &&
-    mixerContract.stripHeight <= 56 &&
-    mixerContract.programWidth >= 360 &&
-    mixerContract.clipGridHeight >= 90 &&
-    mixerContract.overflowX <= 1 &&
-    mixerContract.overflowY <= 1
-  );
-  return { viewport, passed, mixer, mixerContract };
 }
 
 async function prepareOperatorVjAcceptanceViewport(client, viewport, locale) {
@@ -24560,7 +24477,7 @@ async function runVjBankViewport(client, viewport) {
         restored: disclosure?.open === initiallyOpen});
     }
     for (const [id, panelSelector] of [
-      ['audio-in', '.liveAudioInputBar'], ['auto-vj', '.autoVjStrip'], ['reactive', '.audioReactiveVjStrip'],
+      ['audio-in', '.liveAudioInputBar'], ['auto-vj', '.autoVjStrip'],
     ]) {
       const toggle = upper.querySelector('[data-mixer-drawer-toggle="' + id + '"]');
       const initiallyExpanded = toggle?.getAttribute('aria-expanded');
@@ -24571,14 +24488,10 @@ async function runVjBankViewport(client, viewport) {
       const controls = [...(panel?.querySelectorAll('button, input, select') ?? [])].filter(visible);
       const opened = toggle?.getAttribute('aria-expanded') === 'true' && visible(panel);
       const lastControlReachable = controls.length > 0 && reachable(controls.at(-1));
-      const empty = panel?.querySelector('.audioReactiveVjEmpty');
-      const emptyGuidanceReachable = id === 'reactive' && controls.length === 0 &&
-        panel?.querySelectorAll('.audioReactiveVjRow').length === 0 &&
-        empty?.textContent?.includes('No audio mappings') === true && reachable(empty);
       toggle?.click();
       await nextFrame();
       disclosures.push({selector: id, toggleReachable, opened, lastControlReachable,
-        controlCount: controls.length, emptyGuidanceReachable,
+        controlCount: controls.length,
         restored: toggle?.getAttribute('aria-expanded') === initiallyExpanded});
     }
     return {
@@ -24616,7 +24529,7 @@ async function runVjBankViewport(client, viewport) {
       currentSurface.lowerLeftPreview && currentSurface.lowerRightInspector],
     ["vjBankMixerDisclosuresRemainReachable", () => currentSurface.disclosures?.length === 5 &&
       currentSurface.disclosures.every((entry) =>
-        entry.toggleReachable && entry.opened && (entry.lastControlReachable || entry.emptyGuidanceReachable) && entry.restored)],
+        entry.toggleReachable && entry.opened && entry.lastControlReachable && entry.restored)],
     ["vjBankContained", () => isContained(containment)],
   ];
   const failedChecks = conditions.filter(([, check]) => !check()).map(([name]) => name);
@@ -24652,7 +24565,7 @@ async function runPaneMixerViewport(client, viewport, scenario = { id: "closed",
   if (scenario.activeOperation) paneUrl.searchParams.set("syndocalViewportMediaOperation", "1");
   const drawerStorageScript = await client.send("Page.addScriptToEvaluateOnNewDocument", {
     source: `(() => {
-      for (const drawer of ["audio-in", "auto-vj", "reactive"]) {
+      for (const drawer of ["audio-in", "auto-vj"]) {
         window.localStorage.setItem("syndocal.mixerDrawer." + drawer + ".v1", drawer === ${JSON.stringify(scenario.openedDrawer)} ? "1" : "0");
       }
     })();`,
@@ -24680,7 +24593,7 @@ async function runPaneMixerViewport(client, viewport, scenario = { id: "closed",
   // b81c3dd1 uses a vertical stack with pane-local scrolling at short heights.
   // Preserve title/status containment and hit targets for every drawer.
   const drawerReachability = [];
-  for (const id of ['audio-in','auto-vj','reactive']) {
+  for (const id of ['audio-in','auto-vj']) {
     drawerReachability.push(await probeVideoPaneControl(client, `[data-mixer-drawer-toggle="${id}"]`));
   }
   const contextTabs = await exerciseVideoContextTabs(client);
@@ -24738,12 +24651,12 @@ async function runPaneMixerViewport(client, viewport, scenario = { id: "closed",
       terminalClipPad.count === 32 && terminalClipPad.reachable],
     ["paneMixerDrawerState", () =>
       scenario.openedDrawer === null
-        ? containment.mixerDrawerBarCount === 3 && containment.mixerDrawerOpenCount === 0
-        : containment.mixerDrawerBarCount === 3 && containment.mixerDrawerOpenCount === 1 &&
+        ? containment.mixerDrawerBarCount === 2 && containment.mixerDrawerOpenCount === 0
+        : containment.mixerDrawerBarCount === 2 && containment.mixerDrawerOpenCount === 1 &&
           containment.mixerDrawerShortHeightLayout.drawers.some((drawer) =>
             drawer.id === scenario.openedDrawer && drawer.expanded)],
     ["paneMixerDrawerControlsRemainReachable", () => {
-      return drawerReachability.length === 3 &&
+      return drawerReachability.length === 2 &&
         drawerReachability.every(drawer => drawer.reachable && drawer.textUnclipped);
     }],
     ["paneMixerSharedTwoColumnGeometry", () =>
@@ -42580,22 +42493,6 @@ async function main() {
       const failures = vjBankResults.filter((result) => !result.passed);
       if (failures.length > 0) {
         throw new Error(`VJ bank viewport acceptance failed: ${JSON.stringify(failures)}`);
-      }
-      return;
-    }
-    if (audioReactiveOnlyMode) {
-      const audioReactiveResults = [];
-      for (const viewport of viewports) {
-        const result = await runAudioReactiveAcceptanceViewport(client, viewport);
-        audioReactiveResults.push(result);
-        console.log(
-          `${result.passed ? "pass" : "fail"} Audio Reactive Rack ${viewport.width}x${viewport.height} ` +
-            JSON.stringify({ mixer: result.mixerContract, editor: result.editorContract }),
-        );
-      }
-      const failures = audioReactiveResults.filter((result) => !result.passed);
-      if (failures.length > 0) {
-        throw new Error(`Audio Reactive viewport acceptance failed: ${JSON.stringify(failures)}`);
       }
       return;
     }

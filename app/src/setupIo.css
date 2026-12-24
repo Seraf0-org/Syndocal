@@ -169,7 +169,6 @@
 .layoutSetup .setupIoPanel[data-io-layout="operator"] .setupIoWorkbenchBody .remoteControl,
 .layoutSetup .setupIoPanel[data-io-layout="operator"] .setupIoWorkbenchBody .ioDisclosureStack,
 .layoutSetup .setupIoPanel[data-io-layout="operator"] .setupIoWorkbenchBody .dmxOutputConfigPanel,
-.layoutSetup .setupIoPanel[data-io-layout="operator"] .setupIoWorkbenchBody .dmxEndpointDesk,
 .layoutSetup .setupIoPanel[data-io-layout="operator"] .setupIoWorkbenchBody .dmxDiagnosticsDisclosure > .rawMonitor,
 .layoutSetup .setupIoPanel[data-io-layout="operator"] .setupIoWorkbenchBody .dmxDiagnosticsDisclosure > .outputDiagnosticsDesk,
 .layoutSetup .setupIoPanel[data-io-layout="operator"] .setupIoWorkbenchBody .dmxDiagnosticsDisclosure > .lightingRuntimeDesk,
@@ -220,8 +219,7 @@
 
 .layoutSetup .setupIoPanel[data-io-layout="operator"] .setupIoWorkbenchBody .dmxDiagnosticsDisclosure > .rawMonitor,
 .layoutSetup .setupIoPanel[data-io-layout="operator"] .setupIoWorkbenchBody .dmxDiagnosticsDisclosure > .outputDiagnosticsDesk,
-.layoutSetup .setupIoPanel[data-io-layout="operator"] .setupIoWorkbenchBody .lightingRuntimeDesk,
-.layoutSetup .setupIoPanel[data-io-layout="operator"] .setupIoWorkbenchBody .dmxEndpointDesk {
+.layoutSetup .setupIoPanel[data-io-layout="operator"] .setupIoWorkbenchBody .lightingRuntimeDesk {
   border-right: 1px solid var(--theme-line);
   padding-right: 6px;
 }

@@ -72,9 +72,9 @@ const KEYBOARD_SHORTCUT_SOURCE_MANIFEST: &str =
 const KEYBOARD_SHORTCUT_SOURCE_MANIFEST_SCHEMA_VERSION: u16 = 1;
 const KEYBOARD_APP_SHORTCUT_SOURCE_COUNT: usize = 30;
 const KEYBOARD_PROJECT_FILE_SHORTCUT_SOURCE_COUNT: usize = 3;
-const FROZEN_TAURI_ROUTE_ADMISSION_COUNT: usize = 598;
+const FROZEN_TAURI_ROUTE_ADMISSION_COUNT: usize = 570;
 const FROZEN_TAURI_ROUTE_ADMISSION_SHA256: &str =
-    "c2cc057d283008e96bcc3fcc197475ec684bc26f5a72b7315c4604e8fa1b635c";
+    "3996d46354b3f069272982af537856f25b87e36c6b9f0f380409980df92a00b0";
 /// The command source is parsed and validated exactly once.  Local discovery
 /// calls only clone this immutable, validated value; they never parse source
 /// text or make an external request on the invocation path.
@@ -164,11 +164,7 @@ fn classify_registered_tauri_route(command: &str) -> Option<TauriRouteAdmissionC
         Class::AgentTransportMaintenance
     } else if matches!(
         command,
-        "commit_prepared_media_asset_relink"
-            | "commit_prepared_media_assets"
-            | "commit_prepared_video_file_layer"
-            | "commit_prepared_still_image_layer"
-            | "commit_prepared_local_media_layers"
+        "commit_prepared_media_assets"
             | "commit_prepared_bootstrap_vj_show"
             | "load_phase1_sample_project"
             | "run_phase1_smoke"
@@ -177,17 +173,6 @@ fn classify_registered_tauri_route(command: &str) -> Option<TauriRouteAdmissionC
             | "set_video_blackout"
             | "set_video_output_blackout"
             | "take_over_standby"
-            | "load_effect_preset"
-            | "load_effect_preset_for_target"
-            | "load_sample_effect_preset"
-            | "load_sample_effect_bundle"
-            | "load_node_graph_preset_file"
-            | "save_node_graph"
-            | "remove_node_graph"
-            | "add_timeline_cue_event"
-            | "reconform_timeline_to_bpm"
-            | "set_group_fixture_limits"
-            | "set_video_cue_point"
             | "set_video_output_mapping_field"
             | "apply_builtin_video_isf_effect"
             | "apply_video_output_mapping_preset"
@@ -297,7 +282,6 @@ fn is_tauri_file_export_mutation(command: &str) -> bool {
             | "save_project_backup_v1"
             | "import_video_output_bitmap_mask"
             | "download_gdtf_from_url"
-            | "download_gdtf_from_share"
             | "cache_gdtf_from_share"
             | "save_custom_fixture_profile"
             | "delete_project_backup"
@@ -305,11 +289,9 @@ fn is_tauri_file_export_mutation(command: &str) -> bool {
             | "prepare_diagnostic_export_v1"
             | "finish_diagnostic_export_v1"
             | "save_engine_telemetry_report"
-            | "save_effect_preset"
             | "save_fixture_preset"
             | "save_midi_mappings"
             | "save_osc_mappings"
-            | "save_node_graph_preset_file"
             | "save_stage_map_preset_file"
             | "save_video_output_mapping_preset_file"
             // Writes a new derived clip beside its source; the project is
@@ -363,7 +345,6 @@ fn is_tauri_read_only_route(command: &str) -> bool {
             | "get_snapshot_delta"
             | "get_timeline_cue_audio_status"
             | "get_video_clip_slot_runtime"
-            | "get_video_composition_plans"
             | "get_video_layer_thumbnail"
             | "get_video_layer_transition_runtime"
             | "get_video_output_render_plans"
@@ -374,13 +355,11 @@ fn is_tauri_read_only_route(command: &str) -> bool {
             | "get_dj_link_machine_status"
             | "get_extensions_status"
             | "get_visualizer_external_model_assets"
-            | "get_visualizer_model_asset_cache_summary"
             | "get_visualizer_model_render_plans"
             | "get_visualizer_render_payload"
             | "get_visualizer_resolved_render_payload"
             | "get_visualizer_scene"
             | "get_vj_preview_transport"
-            | "inspect_media_asset_availability"
             | "inspect_reserved_media_asset_availability"
             | "list_audio_input_devices"
             | "list_audio_output_devices"
@@ -391,7 +370,6 @@ fn is_tauri_read_only_route(command: &str) -> bool {
             | "list_midi_outputs"
             | "list_project_backups"
             | "list_serial_ports"
-            | "list_verified_fixture_profiles"
             | "list_video_camera_profiles"
             | "list_ndi_sources_v1"
             | "discover_syphon_sources"
@@ -452,9 +430,6 @@ fn is_tauri_runtime_mutation(command: &str) -> bool {
             | "add_external_output_v2"
             | "configure_video_output_v2"
             | "remove_video_output_v2"
-            | "add_local_media_layers"
-            | "add_still_image_layer"
-            | "add_video_file_layer"
             | "analyze_timeline_audio_clip_path"
             | "arm_dj_link_machine"
             | "arm_output_control_v2"
@@ -489,14 +464,12 @@ fn is_tauri_runtime_mutation(command: &str) -> bool {
             | "enable_output_control_v2"
             | "end_media_asset_preview"
             | "engage_live_blackout_v1"
-            | "fade_video_layer_opacity"
             | "finalize_prepared_media_asset_relink"
             | "finalize_prepared_media_assets"
             | "force_transfer_output_lease_v2"
             | "hold_show_clock"
             | "import_gdtf"
             | "jump_video_cue_point"
-            | "jump_video_cue_point_relative"
             | "launch_video_clip_slot_authoritative"
             | "launch_video_layer_transition_bus_authoritative"
             | "learn_dmx_control"
@@ -504,7 +477,6 @@ fn is_tauri_runtime_mutation(command: &str) -> bool {
             | "learn_osc_control"
             | "list_asio_output_drivers"
             | "load_custom_fixture_profile"
-            | "load_gdtf_model_file"
             | "load_gdtf_wheel_media"
             | "load_midi_mappings"
             | "load_osc_mappings"
@@ -524,7 +496,6 @@ fn is_tauri_runtime_mutation(command: &str) -> bool {
             // Local authoring admission only. Discovery remains R5/Unavailable
             // until an external adapter and query schema are separately reviewed.
             | "replace_video_authoring_lease_v1"
-            | "refresh_video_layer_metadata"
             | "set_blackout_output_control_v2"
             | "set_live_output_level_v1"
             | "set_group_submaster_output_control_v2"
@@ -546,7 +517,6 @@ fn is_tauri_runtime_mutation(command: &str) -> bool {
             | "commit_timeline_loop_runtime_v1"
             | "seek_direct_child_timeline"
             | "seek_timeline"
-            | "seek_timeline_beat"
             | "seek_video_clip_slot_authoritative"
             | "seek_vj_preview"
             | "select_serial_dmx_machine_binding_v1"
@@ -563,6 +533,7 @@ fn is_tauri_runtime_mutation(command: &str) -> bool {
             | "set_asio_output_test"
             | "set_explicit_wdm_cue_test"
             | "set_audio_control_runtime"
+            | "control_auto_lighting"
             | "set_auto_vj_armed"
             | "set_auto_vj_hold"
             | "set_cue_fade_paused"
@@ -620,9 +591,7 @@ fn is_tauri_runtime_mutation(command: &str) -> bool {
             | "stop_standby_sync"
             | "stop_video_layer_audio_monitor"
             | "stop_video_output_recording"
-            | "sync_ableton_link_clock"
             | "sync_external_video_transports"
-            | "sync_ltc_timecode"
             | "sync_open_video_output_windows"
             | "sync_video_output_window"
             | "take_open_project_paths"
@@ -759,6 +728,7 @@ fn is_renderer_ticketed_project_mutation(command: &str) -> bool {
             | "set_video_layer_state"
             | "launch_video_clip"
             | "take_video_clip"
+            | "set_auto_lighting_config"
             | "set_auto_vj_config"
             | "set_video_ab_mix"
             | "stop_video_clip"
@@ -797,6 +767,8 @@ fn is_renderer_ticketed_project_mutation(command: &str) -> bool {
             | "update_curve_effect"
             | "update_mapping_effect"
             | "update_color_mapping_effect"
+            | "save_node_graph"
+            | "remove_node_graph"
             | "set_node_graph_enabled"
             | "set_effect_video_target_position"
             | "move_effect"
@@ -2616,13 +2588,13 @@ mod tests {
         assert_eq!(names.len(), FROZEN_TAURI_ROUTE_ADMISSION_COUNT);
         assert_eq!(
             counts[&TauriRouteAdmissionClass::RendererTicketedProjectMutation],
-            138
+            141
         );
         assert_eq!(
             counts[&TauriRouteAdmissionClass::BackendAuthoritativeProjectMutation],
             31
         );
-        assert_eq!(counts[&TauriRouteAdmissionClass::ReadOnly], 120);
+        assert_eq!(counts[&TauriRouteAdmissionClass::ReadOnly], 116);
         assert_eq!(
             tauri_route_admission_class("discover_syphon_sources"),
             Some(TauriRouteAdmissionClass::ReadOnly)
@@ -2630,11 +2602,11 @@ mod tests {
         assert_eq!(counts[&TauriRouteAdmissionClass::ProjectReplacement], 11);
         assert_eq!(counts[&TauriRouteAdmissionClass::ProjectHistory], 3);
         assert_eq!(counts[&TauriRouteAdmissionClass::LocalPhysicalMutation], 8);
-        assert_eq!(counts[&TauriRouteAdmissionClass::RuntimeMutation], 185);
-        assert_eq!(counts[&TauriRouteAdmissionClass::FileExportMutation], 30);
+        assert_eq!(counts[&TauriRouteAdmissionClass::RuntimeMutation], 176);
+        assert_eq!(counts[&TauriRouteAdmissionClass::FileExportMutation], 27);
         assert_eq!(counts[&TauriRouteAdmissionClass::SafetyMutation], 2);
         assert_eq!(counts[&TauriRouteAdmissionClass::RecoveryMaintenance], 28);
-        assert_eq!(counts[&TauriRouteAdmissionClass::Retired], 27);
+        assert_eq!(counts[&TauriRouteAdmissionClass::Retired], 12);
         // The machine-role selector's Standby (disarm) must stay reachable;
         // both handlers refuse any role but Standby before a transition.
         for command in ["set_output_ownership_role", "arm_output_ownership_role"] {
@@ -2700,7 +2672,7 @@ mod tests {
         // RequestPlaybackLayerSnapshot (DEC-PLAYBACK-LAYER-001) adds one
         // read-only Engine source. SelectTimeline adds one Engine source and
         // one OSC input source.
-        const ENGINE_COMMAND_COUNT: usize = 286;
+        const ENGINE_COMMAND_COUNT: usize = 288;
         const REMOTE_INPUT_EVENT_COUNT: usize = 51;
         const REMOTE_CLIENT_REQUEST_COUNT: usize = 7;
         const REMOTE_WIRE_OPERATION_COUNT: usize = 58;
@@ -2731,7 +2703,7 @@ mod tests {
         // Tauri source and one frontend invocation source; the read-only Media
         // Health folder listing (`select_media_relink_folder`) adds one more of each,
         // and so do the read-only scene FX preview sample and the local 3D viewer launch.
-        const FRONTEND_INVOKE_COUNT: usize = 518;
+        const FRONTEND_INVOKE_COUNT: usize = 522;
         assert_eq!(MIDI_OSC_DMX_OPERATION_COUNT, 241);
         assert_eq!(
             registry.operations.len(),
@@ -2741,7 +2713,7 @@ mod tests {
                 + MIDI_OSC_DMX_OPERATION_COUNT
                 + FRONTEND_INVOKE_COUNT
         );
-        assert_eq!(registry.operations.len(), 1759);
+        assert_eq!(registry.operations.len(), 1737);
         verify_registry_exact_set(&names, &registry).unwrap();
         let r0 = registry
             .operations
@@ -3136,18 +3108,18 @@ mod tests {
         // 277 prior engine sources plus the distinct atomic
         // `ResetShowSpoutOutputsExactPublished` source, less the two removed
         // safety blackout engage/release commands, plus `SelectTimeline`.
-        const ENGINE_COUNT: usize = 286;
+        const ENGINE_COUNT: usize = 288;
         const REMOTE_COUNT: usize = 116;
         const MIDI_OSC_DMX_COUNT: usize = 241;
-        const FRONTEND_COUNT: usize = 518;
+        const FRONTEND_COUNT: usize = 522;
         const LEGACY_SOURCE_TOTAL: usize =
             TAURI_COUNT + ENGINE_COUNT + REMOTE_COUNT + MIDI_OSC_DMX_COUNT + FRONTEND_COUNT;
         const KEYBOARD_APP_COUNT: usize = 30;
         const KEYBOARD_PROJECT_FILE_COUNT: usize = 3;
         const SOURCE_TOTAL: usize =
             LEGACY_SOURCE_TOTAL + KEYBOARD_APP_COUNT + KEYBOARD_PROJECT_FILE_COUNT;
-        assert_eq!(LEGACY_SOURCE_TOTAL, 1759);
-        assert_eq!(SOURCE_TOTAL, 1792);
+        assert_eq!(LEGACY_SOURCE_TOTAL, 1737);
+        assert_eq!(SOURCE_TOTAL, 1770);
         assert_eq!(canonical.source_inventory.len(), SOURCE_TOTAL);
         assert_eq!(canonical.canonical_operations.len(), 79);
 
@@ -3596,7 +3568,7 @@ mod tests {
         // The scene FX preview sample is one more local, read-only native route.
         // So is opening Syndocal 3D, a local launch without arguments, and
         // the two local live output level routes.
-        assert_eq!(unclassified.len(), 1191);
+        assert_eq!(unclassified.len(), 1165);
         assert_eq!(support_phases.len(), 0);
         assert_eq!(
             direct.len()
@@ -4314,11 +4286,11 @@ mod tests {
     fn legacy_v1_registry_json_and_count_remain_inventory_honest() {
         let legacy = registry().unwrap();
         // Includes both native and frontend sources for generator create/update.
-        assert_eq!(legacy.operations.len(), 1759);
+        assert_eq!(legacy.operations.len(), 1737);
         let encoded = serde_json::to_value(&legacy).unwrap();
         assert_eq!(encoded["schema"]["version"], CONTROL_PLANE_SCHEMA_VERSION);
         let operations = encoded["operations"].as_array().unwrap();
-        assert_eq!(operations.len(), 1759);
+        assert_eq!(operations.len(), 1737);
         assert!(operations.iter().all(|operation| {
             operation["source_family"] != "keyboard_app"
                 && operation["source_family"] != "keyboard_project_file"

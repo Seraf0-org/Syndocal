@@ -1,8 +1,8 @@
 export type WorkspaceTab = "setup" | "control" | "touch";
 export type SetupArea = "lighting" | "video" | "mapping" | "io" | "security";
 export type SetupSubTab = "patch" | "video" | "mapping" | "io" | "authority";
-export type ControlMode = "edit" | "live" | "mixer" | "both" | "perform";
-export type ControlDomain = "lighting" | "video" | "both" | "timeline";
+export type ControlMode = "edit" | "live" | "mixer" | "both" | "perform" | "auto";
+export type ControlDomain = "lighting" | "video" | "both" | "timeline" | "auto";
 export type ControlCategory = "dimmer" | "color" | "position" | "gobo" | "beam" | "focus" | "other" | "fader";
 export type TimelineDeskSurface = "show" | "automation" | "playback";
 export type TimelineContextDrawer = "none" | "cue" | "block";
@@ -41,6 +41,7 @@ export const controlModes: { id: ControlMode; label: string; description: string
   { id: "mixer", label: "Video", description: "Media Library preparation, verification, preview, and clip properties" },
   { id: "both", label: "Both", description: "Combined Lighting and Video live control overview" },
   { id: "perform", label: "Perform", description: "Clip launch, Preview / Program and layer mixing in one performance desk" },
+  { id: "auto", label: "Auto", description: "Lights and video that follow the sound" },
 ];
 
 export const controlModeLabel = (mode: ControlMode): string =>
@@ -64,13 +65,18 @@ export const controlDomainModes: { id: ControlDomain; mode: ControlMode; label: 
   // Playback surface for running the show. It reuses the stable "live" mode id
   // under the Control workspace; Edit > Timeline keeps authoring under "control".
   { id: "timeline", mode: "live", label: "Timeline" },
+  { id: "auto", mode: "auto", label: "Auto" },
 ];
 
 export const controlModeForDomain = (domain: ControlDomain): ControlMode =>
-  domain === "video" ? "perform" : domain === "both" ? "both" : domain === "timeline" ? "live" : "edit";
+  controlDomainModes.find((candidate) => candidate.id === domain)!.mode;
 
 export const controlDomainForMode = (mode: ControlMode): ControlDomain =>
-  mode === "perform" ? "video" : mode === "both" ? "both" : mode === "live" ? "timeline" : "lighting";
+  controlDomainModes.find((candidate) => candidate.mode === mode)?.id ?? "lighting";
+
+/** Modes that exist only under Control, never under Edit. */
+export const isControlOnlyMode = (mode: ControlMode): boolean =>
+  mode === "perform" || mode === "both" || mode === "auto";
 
 export const isPerformWorkspace = (workspace: WorkspaceTab, mode: ControlMode): boolean =>
   workspace === "touch" && mode === "perform";
@@ -83,7 +89,7 @@ export const isTimelinePlaybackWorkspace = (workspace: WorkspaceTab, mode: Contr
   workspace === "touch" && mode === "live";
 
 export const workspaceModeForTabShortcut = (workspace: WorkspaceTab, code: string): ControlMode | null => {
-  const match = code.match(/^(?:Digit|Numpad)([1-4])$/);
+  const match = code.match(/^(?:Digit|Numpad)([1-5])$/);
   if (!match) return null;
   const index = Number(match[1]) - 1;
   return workspace === "touch" ? controlDomainModes[index]?.mode ?? null

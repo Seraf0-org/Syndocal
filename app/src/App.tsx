@@ -11,6 +11,7 @@ import { installControlLearnCapture } from "./createControlLearnCapture";
 import { projectControlMappingsCasRecoveryIsRetryable } from "./projectControlMappingsCasRecovery";
 import { mergeProps as mergeThumbnailViewProps } from "solid-js";
 import { mountAgentBridge } from "./agentBridgeMount";
+import type { AgentSceneRequest } from "./agentBridgeOperations";
 import { createProjectTransactionRecoveryController } from "./createProjectTransactionRecoveryController";
 import { createMediaThumbnailController } from "./createMediaThumbnailController";
 import { createMediaAssetOperationController } from "./mediaAssetOperationController";
@@ -134,7 +135,7 @@ import { ControlBothPanel } from "./components/ControlBothPanel";
 import { ControlTimelinePlaybackPanel } from "./components/ControlTimelinePlaybackPanel";
 import { liveVideoMonitorStatusLabel } from "./components/LiveVideoMonitorPanel";
 import { VideoClipSlotInspectorPanel } from "./components/VideoClipSlotInspectorPanel";
-import { defaultAutoVjSnapshot } from "./components/AutoVjStrip";
+import { defaultAutoVjSnapshot, type AutoVjStrip } from "./components/AutoVjStrip";
 import { readVideoOutputTestPattern, readVideoOutputWindowId, VideoOutputWindow } from "./components/VideoOutputWindow";
 import {
   requestVideoOutputWindowObservationV1,
@@ -362,6 +363,8 @@ import type {
   ArtRdmRequest,
   ArtRdmResponse,
   AudioAnalysisSummary,
+  AutoLightingAction,
+  AutoLightingConfig,
   AutoVjConfig,
   AutomationKeyframeSummary,
   AutomationInterpolation,
@@ -442,7 +445,10 @@ import type {
   MidiControlMapping,
   MidiControlMessage,
   MidiInputSummary,
+  LtcInputDeviceSummary,
+  LtcInputStatus,
   MidiOutputSummary,
+  MtcOutputStatus,
   MoveCoordinateMode,
   MoveDirection,
   MoveEffectBeamTarget,
@@ -609,6 +615,7 @@ import {
   controlModeForShortcut,
   controlModeForDomain,
   controlDomainForMode,
+  isControlOnlyMode,
   type ControlDomain,
   setupSubTabForShortcut,
   workspaceTabForShortcut,
@@ -952,6 +959,8 @@ import {
   videoSourceKindLabel,
 } from "./videoHelpers";
 import { clockSourceLabel, clockSyncStatusLabel, formatShowTimecode } from "./clockDisplay";
+import { currentAutoLighting } from "./autoLighting";
+import { readSoundLink, soundLinkGraph, type SoundLink } from "./soundLinks";
 import { displayNumber } from "./numberDisplay";
 import {
   fixtureFlagClearKinds,
@@ -1314,6 +1323,7 @@ const projectMutationCommands = new Set([
   "set_video_layer_state",
   "launch_video_clip",
   "take_video_clip",
+  "set_auto_lighting_config",
   "set_auto_vj_config",
   "set_video_ab_mix",
   "stop_video_clip",
@@ -1352,6 +1362,8 @@ const projectMutationCommands = new Set([
   "update_curve_effect",
   "update_mapping_effect",
   "update_color_mapping_effect",
+  "remove_node_graph",
+  "save_node_graph",
   "set_node_graph_enabled",
   "set_effect_video_target_position",
   "move_effect",
@@ -5125,8 +5137,9 @@ function createAppView() {
       codec: "H264",
       metadata: { duration_ms: 4_000, width: 1_920, height: 1_080, frame_rate: 60, has_audio: true },
     };
-    setWorkspaceTab("control");
-    setControlMode("mixer");
+    setWorkspaceTab("touch");
+    setTouchControlDomain("auto");
+    setControlMode("auto");
     setLiveAudioInputStatus((current) => ({
       ...current,
       running: true,
@@ -5166,7 +5179,26 @@ function createAppView() {
         compositions: [{ ...viewportFixtureData.composition, layer_ids: [layer.id] }],
         outputs: [viewportFixtureData.videoOutput],
       },
-      node_graphs: [{
+      cue_lists: [{ id: 1, label: "Songs", active_cue_id: 2 }, { id: 2, label: "Peaks", active_cue_id: null }],
+      cues: ["Slow blue", "Verse", "Verse sweep", "Chorus", "Laser hit", "", "", "", "Old chorus"].flatMap((label, index) => label && index !== 8 ? [{
+        ...structuredClone(viewportFixtureData.cueRecallCue), id: index + 1, label, cue_list_id: index < 3 ? 1 : 2, follow_ms: null, child_timeline: null,
+      }] : []),
+      fixtures: [["wash", "Wash 1"], ["wash", "Wash 2"], ["laser", "Laser 1"]].map(([groupId, label], index) => ({
+        ...viewportPatchedFixture(index + 1, label, 1 + index * 16, index, 0), group_ids: [groupId],
+      })),
+      auto_lighting: {
+        config: {
+          calm_cue_ids: [1], normal_cue_ids: [2, 3], peak_cue_ids: [4, 5, 9], beats_per_change: 16, fade_ms: null,
+          sensitivity: 50, excluded_group_ids: ["laser"], follow_tempo: true,
+        },
+        status: {
+          mode: "Running", heard_level: "Normal", fixed_level: null, current_cue_id: 2, change_count: 3,
+          next_change_beat: current.clock.beat_counter + 7, following_tempo: true, unusable_cue_ids: [5, 9],
+        },
+      },
+      node_graphs: [soundLinkGraph({
+        source: "Low", groupId: "wash", fixtureId: null, attribute: "Dimmer", mode: "Flash", amount: 0.8,
+      }, 300), {
         id: 301,
         label: "Kick → Program Opacity",
         enabled: true,
@@ -10479,6 +10511,7 @@ function createAppView() {
   const faderDeskTitle = createMemo(() => {
     if (controlMode() === "edit") return editDeskSurface() === "faders" ? "Faders" : "Attributes";
     if (controlMode() === "both") return "Both";
+    if (controlMode() === "auto") return "Auto";
     if (controlMode() !== "live") return "Faders";
     switch (timelineDeskSurface()) {
       case "automation": return "Automation";
@@ -10555,7 +10588,7 @@ function createAppView() {
           ? "layoutSharedWorkspace layoutControl layoutTouch controlModeEdit editDesk-faders touchDomainLighting"
           : touchControlDomain() === "timeline"
             ? "layoutSharedWorkspace layoutControl controlModePlayback"
-            : `layoutSharedWorkspace layoutControl controlMode${touchControlDomain() === "video" ? "Perform" : "Both"}`
+            : `layoutSharedWorkspace layoutControl controlMode${touchControlDomain() === "video" ? "Perform" : touchControlDomain() === "auto" ? "Auto" : "Both"}`
         : `layoutSharedWorkspace layoutControl controlMode${controlMode()[0].toUpperCase()}${controlMode().slice(1)}${
             controlMode() === "edit" ? ` editDesk-${editDeskSurface()}` : ""
           }`,
@@ -10569,7 +10602,7 @@ function createAppView() {
   // they give the whole workspace height to their own surface.
   const persistentBandVisible = createMemo(
     () => sharedWorkspaceVisible()
-      && !(workspaceTab() === "touch" && controlMode() === "perform")
+      && !(workspaceTab() === "touch" && (controlMode() === "perform" || controlMode() === "auto"))
       && !(workspaceTab() === "setup" && (setupSubTab() === "io" || setupSubTab() === "authority")),
   );
   const liveMappingStageVisible = createMemo(
@@ -14215,19 +14248,22 @@ function createAppView() {
     });
   };
 
-  const setAttribute = (fixtureId: number, attribute: string, value: number) => sceneEditWriteBarrier.track(async () => {
+  const setAttribute = async (fixtureId: number, attribute: string, value: number): Promise<void> => {
+    await trySetAttribute(fixtureId, attribute, value);
+  };
+  const trySetAttribute = (fixtureId: number, attribute: string, value: number) => sceneEditWriteBarrier.track(async () => {
     setSceneFxStagePreview(null);
-    if (!allowControlFaderWrite()) return;
+    if (!allowControlFaderWrite()) return false;
     const editCueId = controlEditCueIdForWrite();
     setControlFaderOptimistic(`${fixtureId}:${attribute}`, value);
     if (viewportFixture === "blind") {
       applyViewportBlindAttributes([{ fixtureId, attribute, value }]);
       queueControlEditLookUpdate(editCueId, { kind: "selectedFixture", fixtureId });
-      return;
+      return true;
     }
     if (viewportFixture === "edit-live" || viewportFixture === "color-wheel") {
       queueControlEditLookUpdate(editCueId, { kind: "selectedFixture", fixtureId });
-      return;
+      return true;
     }
     const command = snapshot().programmer.enabled ? "set_programmer_attribute" : "set_attribute";
     try {
@@ -14240,10 +14276,12 @@ function createAppView() {
           () => invoke(command, { fixtureId, attribute, value }));
       }
       queueControlEditLookUpdate(editCueId, { kind: "selectedFixture", fixtureId });
+      return true;
     } catch (error) {
       faderValueController.clearOptimistic(`${fixtureId}:${attribute}`, value);
       rejectSceneEditValue(editCueId, `${fixtureId}:${attribute}`, value);
       setMessage(String(error));
+      return false;
     }
   });
 
@@ -14257,9 +14295,12 @@ function createAppView() {
     return expandCellAttribute(members[0], attribute, null).filter((candidate) =>
       candidate === attribute || members.every((fixture) => fixture.controls.some((control) => control.attribute === candidate)));
   };
-  const setGroupAttribute = (groupId: string, attribute: string, value: number, foldCells = false) => sceneEditWriteBarrier.track(async () => {
+  const setGroupAttribute = async (groupId: string, attribute: string, value: number, foldCells = false): Promise<void> => {
+    await trySetGroupAttribute(groupId, attribute, value, foldCells);
+  };
+  const trySetGroupAttribute = (groupId: string, attribute: string, value: number, foldCells = false) => sceneEditWriteBarrier.track(async () => {
     setSceneFxStagePreview(null);
-    if (!allowControlFaderWrite()) return;
+    if (!allowControlFaderWrite()) return false;
     const editCueId = controlEditCueIdForWrite();
     const fixtureIds = snapshot()
       .fixtures
@@ -14273,11 +14314,11 @@ function createAppView() {
     if (viewportFixture === "blind") {
       applyViewportBlindAttributes(targets.map((target) => ({ fixtureId: target.fixture_id, attribute: target.attribute, value })));
       queueControlEditLookUpdate(editCueId, { kind: "selectedGroup", groupId });
-      return;
+      return true;
     }
     if (viewportFixture === "edit-live" || viewportFixture === "color-wheel") {
       queueControlEditLookUpdate(editCueId, { kind: "selectedGroup", groupId });
-      return;
+      return true;
     }
     const command = snapshot().programmer.enabled ? "set_programmer_group_attribute" : "set_group_attribute";
     try {
@@ -14288,12 +14329,14 @@ function createAppView() {
           () => invoke(command, { groupId, attribute: target, value }))));
       }
       queueControlEditLookUpdate(editCueId, { kind: "selectedGroup", groupId });
+      return true;
     } catch (error) {
       for (const target of targets) {
         faderValueController.clearOptimistic(`${target.fixture_id}:${target.attribute}`, value);
         rejectSceneEditValue(editCueId, `${target.fixture_id}:${target.attribute}`, value);
       }
       setMessage(String(error));
+      return false;
     }
   });
   /** LIVE EDIT group write: category views fold cells, FADER stays exact. */
@@ -18550,6 +18593,33 @@ function createAppView() {
     inFlightAuthorityPoll: () => projectAuthorityPollInFlight,
     pollProjectAuthorityBundle,
   });
+  const agentCaptureScope = (scope: AgentSceneRequest["scope"]): CueCaptureScopeRequest =>
+    typeof scope === "object" ? { kind: "selectedGroup", groupId: scope.groupId }
+      : { kind: ({ all: "all", lighting: "lightingOnly", video: "videoOnly" } as const)[scope] };
+  /** Put mappings in place and store them with the project, or leave everything as it was. */
+  const changeControlMappings = async <T,>(read: () => T[], write: (next: T[]) => unknown, next: T[]) => {
+    const before = read();
+    write(next);
+    try {
+      await flushProjectControlMappingsBeforeMutation();
+      return true;
+    } catch (error) {
+      if (read() === next) write(before);
+      setMessage(String(error));
+      return false;
+    }
+  };
+  const agentTimecode = async <T,>(
+    command: "start_ltc_input_v1" | "stop_ltc_input_v1" | "start_mtc_output_v1" | "stop_mtc_output_v1",
+    args?: Record<string, unknown>,
+  ): Promise<T | null> => {
+    try {
+      return await invoke<T>(command, args);
+    } catch (error) {
+      setMessage(String(error));
+      return null;
+    }
+  };
   mountAgentBridge(isTauriRuntime() && !paneWindow, invoke, setMessage, () => ({
     project: projectMappingsAuthority,
     operatorLock: operatorLockMode,
@@ -18569,6 +18639,66 @@ function createAppView() {
       oscPort: oscPort(),
       oscMappingCount: oscMappings().length,
     }),
+    audioInput: () => ({
+      backend: selectedLiveAudioInputBackend(),
+      deviceId: selectedLiveAudioInputDevice(),
+      devices: liveAudioInputDevices(),
+      status: liveAudioInputStatusKnown() ? liveAudioInputStatus() : null,
+    }),
+    refreshAudioInputs: refreshLiveAudioInputOperatorState,
+    startAudioInput: startLiveAudioInputFrom,
+    stopAudioInput: stopLiveAudioInput,
+    autoLighting: autoLightingInUse,
+    configureAutoLighting: setAutoLightingConfig,
+    controlAutoLighting,
+    configureAutoVj: setAutoVjConfig,
+    armAutoVj: setAutoVjArmed,
+    holdAutoVj: setAutoVjHold,
+    soundLinks,
+    addSoundLink,
+    enableSoundLink: setNodeGraphEnabled,
+    removeSoundLink,
+    setBpm: (bpm) => setOperatorBpm(bpm).catch((error) => setMessage(String(error))),
+    tapBpm: tryTapBpm,
+    midiMappings,
+    oscMappings,
+    changeMidiMappings: (next) => changeControlMappings(midiMappings, setMidiMappings, next),
+    changeOscMappings: (next) => changeControlMappings(oscMappings, setOscMappings, next),
+    editingScene: () => controlEditCueIdForWrite() !== null,
+    setLight: (target, attribute, value) => "groupId" in target
+      ? trySetGroupAttribute(target.groupId, attribute, value) : trySetAttribute(target.fixtureId, attribute, value),
+    setFixtureFlag: (target, flag, enabled) => "groupId" in target
+      ? { highlight: setGroupHighlight, solo: setGroupSolo, park: setGroupPark }[flag](target.groupId, enabled)
+      : { highlight: setFixtureHighlight, solo: setFixtureSolo, park: setFixturePark }[flag](target.fixtureId, enabled),
+    clearFixtureFlags: () => clearFixtureFlags("all"),
+    createScene: ({ label, cueListId, fadeMs, scope }) => requireAuthoritativeCueList(cueListId)
+      ? storeCurrentAsScene({ label, fadeMs, authoredBeats: null, captureScope: agentCaptureScope(scope), cueListId, effectTargets: [] })
+      : Promise.resolve(null),
+    overwriteScene: async (cueId, scope) => {
+      const cue = requireAuthoritativeCue(cueId);
+      return cue ? overwriteSceneFromCurrent({
+        cueId, label: cue.label, fadeMs: cue.fade_ms, captureScope: agentCaptureScope(scope), effectTargets: cue.effect_targets ?? [],
+      }) : false;
+    },
+    setSceneDetails: async (cueId, details) => {
+      const cue = requireAuthoritativeCue(cueId);
+      return cue ? setCueMetadata(cue, details) : false;
+    },
+    stepScene: (direction, cueListId) => cueListId === null ? tryStepCue(direction) : tryStepCueList(cueListId, direction),
+    timecode: async () => {
+      const [ltc, ltcDevices, mtc] = await Promise.all([
+        invoke<LtcInputStatus>("ltc_input_status_v1"),
+        invoke<LtcInputDeviceSummary[]>("list_ltc_input_devices_v1"),
+        invoke<MtcOutputStatus>("mtc_output_status_v1"),
+      ]);
+      return { ltc, ltcDevices, mtc };
+    },
+    startLtc: (deviceName, channelIndex) => agentTimecode<LtcInputStatus>("start_ltc_input_v1", { deviceName, channelIndex }),
+    stopLtc: () => agentTimecode<LtcInputStatus>("stop_ltc_input_v1"),
+    startMtc: (output, frameRate) => agentTimecode<MtcOutputStatus>("start_mtc_output_v1", {
+      outputIndex: output.index, expectedOutputName: output.name, frameRate,
+    }),
+    stopMtc: () => agentTimecode<MtcOutputStatus>("stop_mtc_output_v1"),
     videoDesk: () => ({
       deckA: videoDeckALayerId(),
       deckB: videoDeckBLayerId(),
@@ -18775,7 +18905,9 @@ function createAppView() {
     }
   };
 
-  const tapBpm = async () => {
+  const tapBpm = async (): Promise<void> => { await tryTapBpm(); };
+  const tryTapBpm = async () => {
+    let applied = false;
     try {
       await tapTempo({
         projectEpoch: () => projectMappingsAuthority().project_epoch,
@@ -18784,12 +18916,14 @@ function createAppView() {
         refreshAuthority: pollProjectAuthorityBundle,
         refreshSnapshot,
         applied: (clock) => {
+          applied = true;
           setMessage(tapTempoMessage(clock));
         },
       });
     } catch (error) {
       setMessage(String(error));
     }
+    return applied;
   };
 
   if (import.meta.env.VITE_SYNDOCAL_NATIVE_TAP_QA === "1" && isTauriRuntime()) {
@@ -20090,7 +20224,7 @@ function createAppView() {
     clearDjLinkToken();
   });
 
-  const createCue = async () => {
+  const createCue = async (): Promise<void> => {
     if (!requireBankAuthority()) return;
     const cueList = selectedCueList();
     if (!cueList) {
@@ -20112,21 +20246,32 @@ function createAppView() {
       setMessage(authoredBeatsError);
       return;
     }
+    const cueId = await storeCurrentAsScene({
+      label: cueLabel(), fadeMs: cueFadeMs(), authoredBeats: cueAuthoredBeats(), captureScope,
+      cueListId: cueList.id, effectTargets: cueEffectCaptureTargets(),
+    });
+    if (cueId === null) return;
+    setCueLabel(`Cue ${snapshot().cues.length + 2}`);
+    setSelectedSceneCueId(cueId);
+    setSelectedSceneEffectId(null);
+    setSceneSettingsSurface("contents");
+  };
+
+  /** Store the current look as a new Scene; null, with the reason as the message, when it was not stored. */
+  const storeCurrentAsScene = async (scene: {
+    label: string; fadeMs: number; authoredBeats: number | null; captureScope: CueCaptureScopeRequest;
+    cueListId: number; effectTargets: CueEffectTarget[];
+  }): Promise<number | null> => {
     try {
       const flushedEpoch = await flushProjectControlMappingsBeforeMutation();
       const currentAuthority = projectMappingsAuthority();
       if (flushedEpoch !== currentAuthority.project_epoch) {
         setMessage("Project changed while creating the Scene; nothing was applied.");
-        return;
+        return null;
       }
       const result = await invoke<ProjectHistoryMutationResult & { cue_id: number }>("create_scene_authoritative_v1", {
         mode: "captureCurrent",
-        label: cueLabel(),
-        fadeMs: cueFadeMs(),
-        authoredBeats: cueAuthoredBeats(),
-        captureScope,
-        cueListId: cueList.id,
-        effectTargets: cueEffectCaptureTargets(),
+        ...scene,
         expectedEpoch: currentAuthority.project_epoch,
         expectedRevision: currentAuthority.project_revision,
         expectedCheckpointHash: currentAuthority.checkpoint_hash,
@@ -20134,25 +20279,23 @@ function createAppView() {
       });
       if (!authoritativeApplicationIsCurrent(result)) {
         setMessage("New Scene acknowledgement was stale; refresh before retrying.");
-        return;
+        return null;
       }
       const cueId = result.cue_id;
       if (!Number.isSafeInteger(cueId) || cueId <= 0) {
         setMessage("New Scene acknowledgement omitted its committed Scene ID; refresh before retrying.");
-        return;
+        return null;
       }
       await refreshSnapshot();
-      if (!snapshot().cues.some((cue) => cue.id === cueId && cue.cue_list_id === cueList.id)) {
+      if (!snapshot().cues.some((cue) => cue.id === cueId && cue.cue_list_id === scene.cueListId)) {
         setMessage("New Scene was acknowledged, but the refreshed project did not contain it.");
-        return;
+        return null;
       }
-      setCueLabel(`Cue ${snapshot().cues.length + 2}`);
-      setSelectedSceneCueId(cueId);
-      setSelectedSceneEffectId(null);
-      setSceneSettingsSurface("contents");
       setMessage(`Created Scene ${cueId}`);
+      return cueId;
     } catch (error) {
       setMessage(String(error));
+      return null;
     }
   };
 
@@ -20536,14 +20679,19 @@ function createAppView() {
     }
   };
 
-  const triggerCueList = async (cueListId: number, direction: "next" | "previous") => {
-    if (!requireAuthoritativeCueList(cueListId)) return;
+  const triggerCueList = async (cueListId: number, direction: "next" | "previous"): Promise<void> => {
+    await tryStepCueList(cueListId, direction);
+  };
+  const tryStepCueList = async (cueListId: number, direction: "next" | "previous") => {
+    if (!requireAuthoritativeCueList(cueListId)) return false;
     try {
       await invoke(direction === "next" ? "trigger_cue_list_next" : "trigger_cue_list_previous", { cueListId });
       setMessage(direction === "next" ? `GO List ${cueListId}` : `Back List ${cueListId}`);
       await refreshSnapshot();
+      return true;
     } catch (error) {
       setMessage(String(error));
+      return false;
     }
   };
 
@@ -20791,18 +20939,19 @@ function createAppView() {
       setMessage("Select a valid cue capture scope.");
       return;
     }
+    await overwriteSceneFromCurrent({ cueId, label, fadeMs: normalizedFadeMs, captureScope, effectTargets: cueEffectCaptureTargets() });
+  };
+  const overwriteSceneFromCurrent = async (scene: {
+    cueId: number; label: string; fadeMs: number; captureScope: CueCaptureScopeRequest; effectTargets: CueEffectTarget[];
+  }) => {
     try {
-      await invoke("update_cue_from_current", {
-        cueId,
-        label,
-        fadeMs: normalizedFadeMs,
-        captureScope,
-        effectTargets: cueEffectCaptureTargets(),
-      });
-      setMessage(`Updated scene ${sceneName(cueId)} look from the current Store Scope.`);
+      await invoke("update_cue_from_current", scene);
+      setMessage(`Updated scene ${sceneName(scene.cueId)} look from the current Store Scope.`);
       await refreshSnapshot();
+      return true;
     } catch (error) {
       setMessage(String(error));
+      return false;
     }
   };
 
@@ -20828,11 +20977,12 @@ function createAppView() {
     }
   };
 
-  const setCueMetadata = async (cue: CueSummary, renameLabel?: string): Promise<boolean> => {
+  /** `change` saves only those fields of the stored scene and leaves an open draft alone. */
+  const setCueMetadata = async (cue: CueSummary, change?: { label?: string; fade_ms?: number }): Promise<boolean> => {
     if (!requireAuthoritativeCue(cue.id)) return false;
-    const draft = renameLabel === undefined ? cueMetadataDraft(cue) : { ...cueMetadataDraftFromSummary(cue), label: renameLabel };
+    const draft = change === undefined ? cueMetadataDraft(cue) : { ...cueMetadataDraftFromSummary(cue), ...change };
     const renameIdentity = projectAuthoritySync.identityGeneration;
-    const renameAuthority = renameLabel === undefined ? null : captureProjectAuthorityIdentity();
+    const renameAuthority = change === undefined ? null : captureProjectAuthorityIdentity();
     const fadeMs = Math.max(0, Math.round(Number.isFinite(draft.fade_ms) ? draft.fade_ms : cue.fade_ms));
     const authoredBeats = draft.authored_beats === null || !Number.isFinite(draft.authored_beats)
       ? null
@@ -20895,7 +21045,7 @@ function createAppView() {
         || renameAuthority.project_epoch !== projectMappingsAuthority().project_epoch)) return false;
       setCueMetadataDrafts((current) => ({
         ...current,
-        [cue.id]: renameLabel !== undefined ? { ...(current[cue.id] ?? cueMetadataDraftFromSummary(cue)), label: renameLabel } : {
+        [cue.id]: change !== undefined ? { ...(current[cue.id] ?? cueMetadataDraftFromSummary(cue)), ...change } : {
           cue_number: draft.cue_number,
           label: draft.label,
           group_id: draft.group_id,
@@ -21113,27 +21263,20 @@ function createAppView() {
     }
   };
 
-  const triggerNextCue = async () => {
-    if (!requireBankAuthority()) return;
+  const tryStepCue = async (direction: "next" | "previous") => {
+    if (!requireBankAuthority()) return false;
     try {
-      await invoke("trigger_next_cue");
-      setMessage("GO");
+      await invoke(direction === "next" ? "trigger_next_cue" : "trigger_previous_cue");
+      setMessage(direction === "next" ? "GO" : "Back");
       await refreshSnapshot();
+      return true;
     } catch (error) {
       setMessage(String(error));
+      return false;
     }
   };
-
-  const triggerPreviousCue = async () => {
-    if (!requireBankAuthority()) return;
-    try {
-      await invoke("trigger_previous_cue");
-      setMessage("Back");
-      await refreshSnapshot();
-    } catch (error) {
-      setMessage(String(error));
-    }
-  };
+  const triggerNextCue = async (): Promise<void> => { await tryStepCue("next"); };
+  const triggerPreviousCue = async (): Promise<void> => { await tryStepCue("previous"); };
 
   const setCueFadePaused = async (paused: boolean) => {
     if (!requireBankAuthority()) return;
@@ -21203,7 +21346,7 @@ function createAppView() {
         setCueMetadataDrafts(current => ({ ...current, [cueId]: { ...(current[cueId] ?? cueMetadataDraftFromSummary(cue)), label } }));
         return true;
       }
-      return setCueMetadata(cue, label);
+      return setCueMetadata(cue, { label });
     },
   });
 
@@ -23233,6 +23376,31 @@ function createAppView() {
   };
   const setAutoVjHold = (hold: boolean) =>
     updateAutoVj("set_auto_vj_hold", { hold });
+  /** Runs one lighting automation command; the reason for a refusal becomes the message. */
+  const tryAutomation = async (action: () => Promise<unknown>) => {
+    if (viewportFixture) return true;
+    try {
+      await action();
+      await refreshSnapshot();
+      return true;
+    } catch (error) {
+      setMessage(String(error));
+      return false;
+    }
+  };
+  const setAutoLightingConfig = (config: AutoLightingConfig) =>
+    tryAutomation(() => invoke("set_auto_lighting_config", { config }));
+  const controlAutoLighting = (action: AutoLightingAction) =>
+    tryAutomation(() => invoke("control_auto_lighting", { action }));
+  const autoLightingInUse = () => currentAutoLighting(snapshot());
+  const soundLinks = () => snapshot().node_graphs.flatMap((graph) => {
+    const link = readSoundLink(graph);
+    return link ? [{ id: graph.id, enabled: graph.enabled, link }] : [];
+  });
+  const addSoundLink = (link: SoundLink) =>
+    tryAutomation(() => invoke("save_node_graph", { graph: soundLinkGraph(link) }));
+  const removeSoundLink = (graphId: number) =>
+    tryAutomation(() => invoke("remove_node_graph", { graphId }));
   let desiredProgramAudioHandoffConfig: {
     enabled: boolean;
     volume: number;
@@ -24248,6 +24416,17 @@ function createAppView() {
         setLiveAudioInputBusy(false);
       }
     }
+  };
+  /** Start the given input as if it had been picked in the list first. */
+  const startLiveAudioInputFrom = async (deviceId: string | null) => {
+    if (deviceId !== null && deviceId !== selectedLiveAudioInputDevice()) {
+      selectLiveAudioInputDevice(deviceId);
+      // The device answers with the formats it supports before it can start.
+      for (let waited = 0; waited < 5_000 && (liveAudioInputCapabilitiesBusy() || !liveAudioInputCapabilities()?.resolved_config); waited += 50) {
+        await new Promise((resolve) => window.setTimeout(resolve, 50));
+      }
+    }
+    await startLiveAudioInput();
   };
   const stopLiveAudioInput = async () => {
     setLiveAudioInputAsioRevalidationArm(null);
@@ -27245,8 +27424,8 @@ function createAppView() {
     setVideoClipSlotInspectorOpen(false);
     batch(() => {
       setControlMode(mode);
-      setWorkspaceTab(mode === "perform" || mode === "both" ? "touch" : "control");
-      if (mode === "perform" || mode === "both") setTouchControlDomain(controlDomainForMode(mode));
+      setWorkspaceTab(isControlOnlyMode(mode) ? "touch" : "control");
+      if (isControlOnlyMode(mode)) setTouchControlDomain(controlDomainForMode(mode));
     });
     if (mode === "edit") {
       setEditDeskSurface("attributes");
@@ -27263,13 +27442,13 @@ function createAppView() {
     }
     // Domain panels unmount while switching. Return focus to the persistent tab
     // after the new panel/Portal host has been published.
-    requestAnimationFrame(() => document.getElementById(mode === "perform" || mode === "both" ? `control-domain-${controlDomainForMode(mode)}` : `edit-domain-tab-${mode}`)?.focus());
+    requestAnimationFrame(() => document.getElementById(isControlOnlyMode(mode) ? `control-domain-${controlDomainForMode(mode)}` : `edit-domain-tab-${mode}`)?.focus());
     return true;
   };
 
   const selectControlDomain = (domain: ControlDomain) => {
     if (paneWindow && paneWindow !== "touch") return false;
-    if (operatorLockMode() === "Partial" && domain === "lighting") {
+    if (operatorLockMode() === "Partial" && (domain === "lighting" || domain === "auto")) {
       setMessage("Lighting editing is locked for this operator.");
       return false;
     }
@@ -27328,7 +27507,7 @@ function createAppView() {
   let lastEditMode: ControlMode = "edit";
   createEffect(() => {
     const mode = controlMode();
-    if (workspaceTab() === "control" && mode !== "perform" && mode !== "both") lastEditMode = mode;
+    if (workspaceTab() === "control" && !isControlOnlyMode(mode)) lastEditMode = mode;
   });
   const selectWorkspaceTab = (tab: WorkspaceTab): boolean => {
     if (operatorLockMode() !== null && tab === "setup") {
@@ -27342,7 +27521,7 @@ function createAppView() {
       if (tab === "touch") {
         setTouchControlDomain(targetDomain);
         setControlMode(controlModeForDomain(targetDomain));
-      } else if (tab === "control" && (workspaceTab() === "touch" || controlMode() === "perform" || controlMode() === "both")) {
+      } else if (tab === "control" && (workspaceTab() === "touch" || isControlOnlyMode(controlMode()))) {
         // Control reuses the mode signal for its own domains; return Edit to the
         // creation tab the operator last used instead of always Lighting.
         setControlMode(operatorLockMode() === "Partial" && lastEditMode === "edit" ? "live" : lastEditMode);
@@ -28409,6 +28588,14 @@ function createAppView() {
     window.removeEventListener("beforeunload", handleBeforeUnload);
   });
 
+  const autoVjProps: ComponentProps<typeof AutoVjStrip> = {
+    get snapshot() { return snapshot().video.auto_vj ?? emptyAutoVjSnapshot; },
+    get layers() { return snapshot().video.layers; },
+    get busy() { return autoVjBusy(); },
+    onSetConfig: setAutoVjConfig,
+    onSetArmed: setAutoVjArmed,
+    onSetHold: setAutoVjHold,
+  };
   const liveAudioInputRailProps: ComponentProps<typeof LiveAudioInputRail> = {
     get liveAudioInputBackends() { return liveAudioInputBackends(); },
     get selectedLiveAudioInputBackend() { return selectedLiveAudioInputBackend(); },
@@ -29987,11 +30174,13 @@ function createAppView() {
     loadMediaAssetPreviewFrame,
     endMediaAssetPreview,
     cancelMediaAssetOperation,
-    emptyAutoVjSnapshot,
-    autoVjBusy,
-    setAutoVjConfig,
-    setAutoVjArmed,
-    setAutoVjHold,
+    liveAudioInputRailProps,
+    autoVjProps,
+    autoLightingInUse,
+    setAutoLightingConfig,
+    controlAutoLighting,
+    addSoundLink,
+    removeSoundLink,
     setNodeGraphEnabled,
     videoLayerListProps,
     loadVideoGroupCanvasPreview,

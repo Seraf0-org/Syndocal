@@ -118,7 +118,7 @@
     "check:perform-first-show": "node scripts/check-perform-first-show-browser.mjs",
     "check:live-video-performance-budget": "node scripts/check-live-video-performance-budget.mjs",
     "check:auto-vj-viewport": "node scripts/check-viewport-containment.mjs --auto-vj-only",
-    "check:audio-reactive-viewport": "node scripts/check-viewport-containment.mjs --audio-reactive-only",
+    "check:auto-panel": "node scripts/check-auto-panel-browser.mjs",
     "check:live-audio": "node scripts/check-live-audio-input.mjs",
     "check:live-audio-ipc-v1": "node --no-warnings --experimental-strip-types scripts/check-live-audio-input-ipc-v1.mjs",
     "check:live-audio-restore": "node scripts/check-viewport-containment.mjs --live-audio-restore-only",

@@ -6,6 +6,8 @@ export const clockSourceLabel = (source: ClockSource) => {
     case "MidiTimecode": return "MTC";
     case "Ltc": return "LTC";
     case "AbletonLink": return "Ableton Link";
+    case "DjLink": return "DJ Link";
+    case "LiveAudio": return "Music";
     default: return source;
   }
 };

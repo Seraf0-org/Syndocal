@@ -2,7 +2,9 @@ import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import ts from "typescript";
 
-async function importTsModule(path) {
+const moduleUrl = (code) => `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+
+async function compileTsModule(path) {
   const source = await readFile(new URL(path, import.meta.url), "utf8");
   const transpiled = ts.transpileModule(source, {
     compilerOptions: {
@@ -12,13 +14,18 @@ async function importTsModule(path) {
     },
     fileName: path,
   });
-  return import(`data:text/javascript;base64,${Buffer.from(transpiled.outputText).toString("base64")}`);
+  return transpiled.outputText;
 }
+
+const importTsModule = async (path) => import(moduleUrl(await compileTsModule(path)));
 
 const recent = await importTsModule("../src/projectRecentStorage.ts");
 const recovery = await importTsModule("../src/projectRecoveryStorage.ts");
 const projectSnapshot = await importTsModule("../src/projectSnapshot.ts");
-const workspaceLayout = await importTsModule("../src/workspaceLayoutStorage.ts");
+const uiModesUrl = moduleUrl(await compileTsModule("../src/uiModes.ts"));
+const workspaceLayout = await import(moduleUrl(
+  (await compileTsModule("../src/workspaceLayoutStorage.ts")).replace('from "./uiModes"', `from "${uiModesUrl}"`),
+));
 
 assert.equal(recent.recentProjectFileName("C:\\shows\\main.sdc"), "main.sdc");
 assert.equal(recent.recentProjectFileName("/shows/main.sdc"), "main.sdc");
@@ -160,6 +167,36 @@ assert.deepEqual(
   projectSnapshot.normalizeProjectAutoVjForPersistence(persistedAutoVjSnapshot),
   persistedAutoVjSnapshot,
   "Auto VJ persistence normalization is idempotent",
+);
+
+const autoLightingProjectSnapshot = {
+  ...autoVjProjectSnapshot,
+  auto_lighting: {
+    config: {
+      calm_cue_ids: [1], normal_cue_ids: [2], peak_cue_ids: [3], beats_per_change: 8, fade_ms: null,
+      sensitivity: 50, excluded_group_ids: ["laser"], follow_tempo: true,
+    },
+    status: projectSnapshot.defaultAutoLightingStatus(),
+  },
+};
+const runningAutoLighting = JSON.parse(JSON.stringify(autoLightingProjectSnapshot));
+Object.assign(runningAutoLighting.auto_lighting.status, { mode: "Running", heard_level: "Peak", current_cue_id: 3, change_count: 9 });
+assert.equal(
+  projectSnapshot.projectSnapshotSignature(autoLightingProjectSnapshot),
+  projectSnapshot.projectSnapshotSignature(runningAutoLighting),
+  "Auto Lighting changing scenes must not dirty the project",
+);
+const changedAutoLighting = JSON.parse(JSON.stringify(autoLightingProjectSnapshot));
+changedAutoLighting.auto_lighting.config.beats_per_change = 16;
+assert.notEqual(
+  projectSnapshot.projectSnapshotSignature(autoLightingProjectSnapshot),
+  projectSnapshot.projectSnapshotSignature(changedAutoLighting),
+  "Auto Lighting settings are project data",
+);
+assert.equal(
+  projectSnapshot.normalizeProjectAutoLightingForPersistence(autoVjProjectSnapshot),
+  autoVjProjectSnapshot,
+  "a project that never used Auto Lighting stays as it is",
 );
 
 const timelineRuntimeProjectSnapshot = JSON.parse(JSON.stringify(autoVjProjectSnapshot));
